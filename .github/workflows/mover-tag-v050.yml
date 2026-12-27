@@ -1,0 +1,26 @@
+name: Limpar tag da release 0.5.0 (temporario)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  limpar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apontar a tag v0.5.0 para o commit limpo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CLEAN="6aa8e34a29c067dbf6c9dd5c7cdb8d55a7a85470"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f v0.5.0 "$CLEAN"
+          git push origin refs/tags/v0.5.0 --force
+          gh release edit v0.5.0 --target "$CLEAN" || true
