@@ -47,10 +47,9 @@ contains integration tests that call Anycubic Slicer Next in headless mode.
 Most failures on a new machine are because Slicer Next is missing or is a
 different version.
 
-One legacy migration test (DeepSeek Harness profile upgrade from 0.3.0) is
-skipped when the historical `programa/plugins/dsh-3mf-prep` directory is not
-present. That historical directory is intentionally not part of this
-repository.
+One legacy migration test runs only when the historical
+`programa/plugins/dsh-3mf-prep` directory exists; that directory is not included
+in this repository.
 
 Fast, Slicer-free subset (also used by CI):
 
@@ -60,6 +59,7 @@ PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_ia.py
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_motor.py
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_mcp.py
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_portatil.py
+PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_idiomas.py
 ```
 
 Static checks:
@@ -69,23 +69,26 @@ python -m compileall -q portatil/fonte/motor portatil/fonte/servidor \
   portatil/fonte/ia portatil/fonte/ponte_slicer portatil/fonte/ferramentas \
   portatil/fonte/testes portatil/fonte/principal.py portatil/fonte/mcp_principal.py \
   portatil/fonte/mcp_servidor.py portatil/fonte/mcp_janela.py
+node --check portatil/fonte/recursos/web/idiomas.js
 node --check portatil/fonte/recursos/web/app.js
 ```
 
-Tests must use temporary data directories (`PREPARAR3MF_DADOS`) and must not
-touch real user data, the Slicer profile store, or a printer. The existing
-tests set up temporary environments; follow that pattern for new tests.
+The test suite uses temporary data directories (`PREPARAR3MF_DADOS`) and does
+not touch real user data, the Slicer profile store or a printer. New tests
+should follow the same pattern.
 
 ## Code style and project conventions
 
 - **Python:** Python 3.12, standard library first, explicit imports, type hints
   where they clarify the public contract. Keep functions small and keep error
-  messages actionable. The project currently uses Portuguese identifiers and
-  messages in product code; follow the surrounding file rather than mixing
-  languages in one module.
+  messages actionable. Internal identifiers, MCP tool names and source comments
+  are mostly in Portuguese; keep new code consistent with the file you are
+  changing.
 - **Web UI:** plain JavaScript, no framework, no CDN and no dynamic HTML
   injection. Reuse the `h(...)` helper and existing error/status patterns.
-  Keep UI text in Portuguese unless the change is specifically a translation.
+  User-facing strings are maintained in Portuguese, English and French in
+  `recursos/web/idiomas.js`. When you change an interface string, update the
+  matching translations or note missing ones in the pull request.
 - **Security:** never log, return or persist API keys in plans, reports, logs or
   test output. Keep the validation of AI responses and the SHA-256 guards when
   changing plan/apply/open behaviour. Nothing in this project may print or send
@@ -104,8 +107,8 @@ tests set up temporary environments; follow that pattern for new tests.
 3. Update the affected documentation (README, source guide, or docstring).
    If the change affects plans, validation or the MCP contract, explain the
    compatibility impact in the pull request.
-4. Do not commit `dados/`, `.env`, keys, logs, `__pycache__/`, `build/`,
-   `dist/`, `portatil/Windows/` or `portatil/Linux/`.
+4. Leave `dados/`, `.env`, keys, logs, caches and generated output out of the
+   commit; `.gitignore` covers the usual paths.
 5. Open a pull request using the template and describe:
    - what changed and why;
    - how it was tested and on which OS/Python/Slicer version;
@@ -123,10 +126,10 @@ tests set up temporary environments; follow that pattern for new tests.
 
 ## Release notes
 
-The project follows a pragmatic semantic versioning approach. User-visible
-features and fixes should be described in the pull request; maintainers update
-the handoff/release notes and rebuild the Windows/Linux packages on a machine
-with Anycubic Slicer Next 2.0.0.7.
+The project follows a pragmatic semantic versioning approach. Describe
+user-visible features and fixes in the pull request; maintainers update the
+release notes and rebuild the Windows and Linux packages on a machine with
+Anycubic Slicer Next 2.0.0.7.
 
 By contributing, you agree that your contribution is licensed under the GNU
 Affero General Public License v3.0 (AGPL-3.0) unless a file explicitly states

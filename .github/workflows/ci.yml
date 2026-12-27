@@ -28,7 +28,9 @@ jobs:
           portatil/fonte/principal.py portatil/fonte/mcp_principal.py
           portatil/fonte/mcp_servidor.py portatil/fonte/mcp_janela.py
       - name: JavaScript syntax
-        run: node --check portatil/fonte/recursos/web/app.js
+        run: |
+          node --check portatil/fonte/recursos/web/idiomas.js
+          node --check portatil/fonte/recursos/web/app.js
 
   unit-noslicer:
     name: Unit tests without Slicer Next
@@ -45,7 +47,7 @@ jobs:
         run: |
           cd portatil/fonte
           set -e
-          for pattern in test_ia.py test_motor.py test_mcp.py test_portatil.py; do
+          for pattern in test_ia.py test_motor.py test_mcp.py test_portatil.py test_idiomas.py; do
             echo "== $pattern (no Slicer CLI) =="
             PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p "$pattern"
           done

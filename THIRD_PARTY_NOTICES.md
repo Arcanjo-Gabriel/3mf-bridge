@@ -19,12 +19,10 @@ AGPL-3.0.
 
 These files are included so that the source can run and be tested when Slicer
 Next is not installed. They remain subject to the upstream licence and terms
-of Anycubic Slicer Next and its components. Before redistributing or reusing
-them outside this repository, verify the upstream terms and keep the required
-attributions and notices. If you do not accept those terms, remove the files
-above and install Anycubic Slicer Next locally; the application reads the
-installed profiles from there. This project is not affiliated with or endorsed
-by Anycubic.
+of Anycubic Slicer Next and its components, including their attribution
+requirements. The application can also read profiles from a local Anycubic
+Slicer Next installation, so the bundled copies are optional at runtime. This
+project is not affiliated with or endorsed by Anycubic.
 
 ## Python packages
 
@@ -38,8 +36,7 @@ required to run the application or the core test suite.
 ## Build and packaging tools
 
 The Linux AppImage build uses `appimagetool` and an AppImage type-2 runtime.
-They are not included in this repository; install them separately and comply
-with their licences.
+They are not included in this repository and remain under their own licences.
 
 ## Artificial-intelligence providers
 
@@ -55,8 +52,7 @@ The `plugin/` directory contains only configuration for a DeepSeek Harness MCP
 connection. Those products and their names belong to their respective owners;
 this project is not affiliated with or endorsed by them.
 
-## Test fixtures and fake credentials
+## Test fixtures
 
-The test suite contains deliberately fake key-like strings (for example
-`sk-teste-...`) to verify that keys are not leaked into payloads or errors.
-They are not real credentials.
+Some test fixtures contain placeholder keys such as `sk-teste-...`. They are not
+real credentials and cannot be used to access any service.

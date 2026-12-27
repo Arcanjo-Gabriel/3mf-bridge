@@ -5,6 +5,7 @@ FONTE := portatil/fonte
 
 static:
 	$(PYTHON) -m compileall -q $(FONTE)/motor $(FONTE)/servidor $(FONTE)/ia $(FONTE)/ponte_slicer $(FONTE)/ferramentas $(FONTE)/testes $(FONTE)/principal.py $(FONTE)/mcp_principal.py $(FONTE)/mcp_servidor.py $(FONTE)/mcp_janela.py
+	node --check $(FONTE)/recursos/web/idiomas.js
 	node --check $(FONTE)/recursos/web/app.js
 
 # Full integration suite. Requires Anycubic Slicer Next 2.0.0.7 (CLI headless),
@@ -14,7 +15,7 @@ test:
 
 # Fast CI subset that does not call the Slicer Next CLI.
 test-noslicer:
-	cd $(FONTE) && set -e; for pattern in test_ia.py test_motor.py test_mcp.py test_portatil.py; do \
+	cd $(FONTE) && set -e; for pattern in test_ia.py test_motor.py test_mcp.py test_portatil.py test_idiomas.py; do \
 		PREPARAR3MF_IGNORAR_SLICER=1 $(PYTHON) -m unittest discover -s testes -p "$$pattern"; \
 	done
 
