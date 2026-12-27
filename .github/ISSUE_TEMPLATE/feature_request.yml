@@ -27,6 +27,7 @@ body:
       label: Area
       options:
         - 3MF/STL analysis or plan
+        - Support preparation or model splitting
         - Apply or validate
         - Printer/nozzle selection
         - AI provider

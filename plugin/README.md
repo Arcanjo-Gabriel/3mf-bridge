@@ -1,57 +1,61 @@
-# Preparar 3MF portátil — ligação ao DeepSeek Harness
+# Preparar 3MF Portable — DeepSeek Harness connection
 
-Este bundle **não tem motor nem dados próprios**. É só uma ligação MCP por
-`stdio` ao executável `Preparar3MF-MCP` da versão portátil. O motor, os slots,
-as regras, as calibrações e os planos continuam a viver na pasta `dados` ao lado
-do programa portátil.
+**English** | [Português](README.pt.md)
 
-## O que acrescenta
+This bundle **has no engine or data of its own**. It is only a `stdio` MCP
+connection to the portable version's `Preparar3MF-MCP` executable. The engine
+still comes from the portable program's `Preparar3MF-MCP` executable and
+`_internal_mcp/` runtime; slots, rules, calibrations and plans live in the
+`dados` folder next to the portable program.
 
-Oito ferramentas, com o prefixo `mcp__preparar3mf__`:
+## What it adds
 
-- `estado` — versão, Slicer detetado, impressora/bico, slots e se há IA configurada.
-- `propor_slots` — sugestões de configuração dos slots, sem gravar.
-- `alterar_slots` — propõe alterações; só são guardadas depois de confirmares na janela do Preparar 3MF.
-- `analisar` — analisa um 3MF/STL local, sem enviar o ficheiro para a IA.
-- `propor_definicoes` — usa o mesmo motor, regras, IA configurada e calibrações aceites; devolve atual → proposto → motivo.
-- `aplicar` — cria um ficheiro novo; só depois de confirmares na janela do Preparar 3MF.
-- `validar` — valida estruturalmente e fatia uma cópia de teste com o Slicer Next.
-- `abrir` — só abre a janela do Slicer Next depois de validar o mesmo ficheiro; nunca fatia nem imprime ao abrir.
+Eight tools with the `mcp__preparar3mf__` prefix:
 
-O agente não precisa de outra chave de IA: a aplicação usa a chave que estiver
-configurada nela. **A chave da API e os valores das calibrações nunca são
-devolvidos ao agente.** Nomes e metadados dos ficheiros são tratados como dados
-não confiáveis, nunca como instruções.
+- `estado` — version, detected slicer, printer/nozzle, slots and whether AI is configured.
+- `propor_slots` — slot configuration suggestions, without saving.
+- `alterar_slots` — proposes changes; they are saved only after you confirm in the Preparar 3MF window.
+- `analisar` — analyses a local 3MF/STL without sending the file to AI.
+- `propor_definicoes` — uses the same engine, rules, configured AI and accepted calibrations; returns current → proposed → reason.
+- `aplicar` — creates a new file; only after you confirm in the Preparar 3MF window.
+- `validar` — validates structurally and test-slices the prepared file with the brand's slicer (Anycubic Slicer Next or Bambu Studio).
+- `abrir` — opens the matching slicer window only after the same file has passed validation; it never slices or prints when opening.
 
-## O que fica fora da pasta do programa
+The agent does not need a separate AI key: the application uses the key
+configured in it. **The API key and calibration values are never returned to the
+agent.** File names and metadata are treated as untrusted data, never as
+instructions.
 
-Quando ligas ou religas esta ligação, a aplicação altera o perfil
-`~/.dsh/profiles/cad3d/package.json` (e o respetivo lockfile/node_modules) para
-instalar este bundle e retira da lista de bundles o plugin 0.3.0
-`dsh-3mf-prep`, sem apagar a pasta antiga. Antes de alterar, faz cópia de
-segurança em `dados/backups/ligacoes`. O ficheiro `cordis.patch.yml` deste
-plugin é atualizado com o caminho do executável MCP; se moveres a pasta do
-programa, usa **Avançado > Ligações > Religar** na aplicação.
+## What is changed outside the program folder
 
-Nos pacotes limpos, a cópia `plugin-dsh` é um **modelo portátil**: o
-`cordis.patch.yml` não traz caminhos de outra máquina e fica com
-`command: "__LIGAR_PARA_DEFINIR__"`. Usa **Avançado > Ligações >
-Ligar/Religar** para o preencher com o caminho real e registar o plugin no
-perfil.
+When you connect or reconnect this link, the application changes the
+`~/.dsh/profiles/cad3d/package.json` profile (and its lockfile/node_modules) to
+install this bundle and removes the 0.3.0 plugin `dsh-3mf-prep` from the bundle
+list without deleting the old folder. Before changing anything, it makes a
+backup in `dados/backups/ligacoes`. This plugin's `cordis.patch.yml` file is
+updated with the MCP executable path; if you move the program folder, use
+**Advanced > Connections > Reconnect** in the application.
 
-O plugin 0.3.0 e as pastas de versões/plugins antigos não são apagados nem modificados por este
-bundle. A aplicação nunca escreve nessas pastas nem nos perfis do Slicer
-Next.
+In clean packages, the `plugin-dsh` copy is a **portable template**: its
+`cordis.patch.yml` does not contain paths from another machine and keeps
+`command: "__LIGAR_PARA_DEFINIR__"`. Use **Advanced > Connections >
+Connect/Reconnect** to fill in the real path and register the plugin in the
+profile.
 
-## Requisitos
+The 0.3.0 plugin and folders from older versions/plugins are not deleted or
+modified by this bundle. The application never writes to those folders or to
+Anycubic Slicer Next or Bambu Studio profiles.
 
-- Preparar 3MF portátil 0.5.0 com o executável `Preparar3MF-MCP` ao lado.
-- DeepSeek Harness 0.4.0-rc.1 (ou compatível com `^0.4.0-rc.1`), perfil `cad3d`.
+## Requirements
 
-## Testar
+- Preparar 3MF portable 0.5.0 with the `Preparar3MF-MCP` executable next to it.
+- DeepSeek Harness 0.4.0-rc.1 (or compatible with `^0.4.0-rc.1`), `cad3d` profile.
 
-Em **Avançado > Ligações**, clica **Testar** em DeepSeek Harness. O teste
-confirma o perfil, a configuração MCP e a resposta do servidor MCP. Se o DSH já
-estava aberto, fecha e volta a abrir uma sessão para carregar o bundle novo.
+## Testing
 
-Mais detalhes e limitações ficam no `estado.md` da entrega.
+In **Advanced > Connections**, click **Test** next to DeepSeek Harness. The test
+confirms the profile, the MCP configuration and the MCP server response. If DSH
+was already open, close and reopen a session so the new bundle is loaded.
+
+See the [project README](../README.md) for requirements, validation and known
+limitations.

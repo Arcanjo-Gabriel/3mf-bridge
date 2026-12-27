@@ -1,8 +1,9 @@
-# Dependências diretas para correr a suite: python -m unittest discover -s testes
-# (testado com Python 3.12.10; o resto é biblioteca padrão).
+# Direct dependencies for running the test suite:
+#   python -m unittest discover -s testes
+# Tested with Python 3.12.10; everything else is in the standard library.
 mcp==2.3.0
 
-# Opcionais (não fazem parte da suite descoberta):
-# - aceitação visual (Selenium/Edge): selenium (não estava instalado no ambiente
-#   desta entrega; fixar a versão quando for instalado);
-# - validação externa de YAML estrito: PyYAML==6.0.5.
+# Optional tools (not discovered as part of the unittest suite):
+# - visual acceptance (Selenium/Edge): selenium (not installed in the verification
+#   environment; pin a version when it is installed);
+# - external strict-YAML validation: PyYAML==6.0.5.

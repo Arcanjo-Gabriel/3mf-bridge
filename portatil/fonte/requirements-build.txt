@@ -1,10 +1,10 @@
-# Dependências diretas para reconstruir os executáveis/MCP do Preparar 3MF 0.5.0
-# (testado em Windows com Python 3.12.10). Instalar com:
+# Direct dependencies for rebuilding the Preparar 3MF 0.5.0 executables and MCP server
+# (tested on Windows with Python 3.12.10). Install with:
 #   python -m pip install -r requirements-build.txt
-# O runtime empacotado é autossuficiente; isto só é necessário para reconstruir.
+# The packaged runtime is self-contained; these packages are only needed to rebuild.
 mcp==2.3.0
 pyinstaller==6.22.3
 
-# Não são pacotes pip desta lista:
-# - Linux/AppImage: appimagetool oficial + runtime type 2 (ver LEIA-ME/estado.md);
-# - validação externa de YAML estrito (opcional): PyYAML==6.0.5.
+# Not pip packages in this list:
+# - Linux/AppImage: official appimagetool + type-2 runtime (see the packaged user guide and build notes);
+# - external strict-YAML validation (optional): PyYAML==6.0.5.

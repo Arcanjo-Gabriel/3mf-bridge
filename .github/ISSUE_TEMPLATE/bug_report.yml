@@ -13,7 +13,7 @@ body:
     attributes:
       label: What happened?
       description: Describe the actual behaviour and the expected behaviour.
-      placeholder: "When I clicked Aplicar on a STL, the app..."
+      placeholder: "When I clicked Apply on an STL, the app..."
     validations:
       required: true
   - type: textarea
@@ -31,7 +31,7 @@ body:
     id: app-version
     attributes:
       label: Preparar 3MF version
-      placeholder: "0.5.0 (revision 2)"
+      placeholder: "0.5.0 (revision 5)"
     validations:
       required: true
   - type: dropdown
@@ -49,8 +49,9 @@ body:
   - type: input
     id: slicer
     attributes:
-      label: Anycubic Slicer Next version
-      placeholder: "2.0.0.7"
+      label: Slicer versions (if relevant)
+      description: Anycubic Slicer Next and/or Bambu Studio.
+      placeholder: "Anycubic Slicer Next 2.0.0.7 / Bambu Studio 02.09.02.65"
   - type: input
     id: python
     attributes:
@@ -62,6 +63,7 @@ body:
       label: Area
       options:
         - 3MF/STL analysis or plan
+        - Support preparation or model splitting
         - Apply or validate
         - Printer/nozzle selection
         - AI provider (OpenAI/Anthropic/Gemini/DeepSeek/OpenRouter)
