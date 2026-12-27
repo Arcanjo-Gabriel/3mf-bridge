@@ -100,9 +100,14 @@ function limpar(n) { while (n && n.firstChild) n.removeChild(n.firstChild); }
 function badge(texto, tipo = 'info') { return h('span', { class: `badge badge-${tipo}` }, texto); }
 function plural(n, singular, pluralForma) { return `${n} ${n === 1 ? singular : pluralForma}`; }
 
+function localeAtual() {
+  const api = window.Preparar3MFIdioma;
+  return api && typeof api.locale === 'function' ? api.locale() : 'pt-PT';
+}
+
 function fmtNum(v, casas = 1) {
   if (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) return '—';
-  return Number(v).toLocaleString('pt-PT', { maximumFractionDigits: casas });
+  return Number(v).toLocaleString(localeAtual(), { maximumFractionDigits: casas });
 }
 
 function fmtValor(v) {
@@ -129,7 +134,7 @@ function fmtDataHora(iso) {
   const d = new Date(String(iso));
   if (Number.isNaN(d.getTime())) return String(iso);
   try {
-    return d.toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleString(localeAtual(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   } catch (e) { return String(iso); }
 }
 

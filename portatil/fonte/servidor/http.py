@@ -265,6 +265,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if rota == "/app.js":
                 self._estatico("app.js", "text/javascript; charset=utf-8"); return
+            if rota == "/idiomas.js":
+                self._estatico("idiomas.js", "text/javascript; charset=utf-8"); return
             if rota == "/estilo.css":
                 self._estatico("estilo.css", "text/css; charset=utf-8"); return
             if rota in ("/favicon.svg", "/favicon.ico"):

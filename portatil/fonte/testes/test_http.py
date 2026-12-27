@@ -106,6 +106,16 @@ class HTTPServidor(unittest.TestCase):
         self.assertEqual(st, 200, obj)
         self.assertFalse(obj["config"]["chave_guardada"])
 
+    def test_1a_recursos_de_idioma(self):
+        st, hd, dados = self.req("GET", "/idiomas.js", {"Cookie": self.cookie})
+        self.assertEqual(st, 200)
+        self.assertIn("javascript", hd.get("Content-Type", "").lower())
+        self.assertIn(b"Preparar3MFIdioma", dados)
+        st, _, dados = self.req("GET", "/", {"Cookie": self.cookie})
+        self.assertEqual(st, 200)
+        self.assertIn(b'id="seletor-idioma"', dados)
+        self.assertIn(b'src="/idiomas.js"', dados)
+
     def test_2_fluxo_completo_3mf(self):
         # Slots e upload de um 3MF real já adaptado à S1 Max (pintura/suportes).
         st, obj = self.json_req("POST", "/api/slots", self.post, {"slots": [

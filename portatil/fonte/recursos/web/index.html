@@ -24,6 +24,14 @@
       <span class="selo-nunca" title="Nunca envia para a impressora nem inicia impressões.">Nunca imprime</span>
     </div>
     <div class="topo-acoes">
+      <label class="campo-idioma" for="seletor-idioma">
+        <span class="sr-only">Idioma</span>
+        <select id="seletor-idioma" class="idioma-select">
+          <option value="pt" lang="pt">Português</option>
+          <option value="en" lang="en">English</option>
+          <option value="fr" lang="fr">Français</option>
+        </select>
+      </label>
       <button id="btn-abrir-pasta" class="btn btn-topo" type="button">Abrir pasta</button>
       <button id="btn-avancado" class="btn btn-topo" type="button" aria-pressed="false">Avançado</button>
       <button id="btn-sair" class="btn btn-topo btn-topo-sair" type="button">Sair</button>
@@ -139,6 +147,7 @@
     </div>
   </div>
 
+  <script src="/idiomas.js" defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>

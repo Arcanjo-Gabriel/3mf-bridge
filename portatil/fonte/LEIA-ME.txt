@@ -7,6 +7,9 @@ Nunca imprime, nunca envia para a impressora e nunca altera o teu ficheiro
 original. Cada Aplicar cria um ficheiro novo; a abertura no Slicer Next só
 acontece depois de validar o mesmo ficheiro.
 
+Podes mudar o idioma da interface no seletor do cabeçalho: Português, English
+ou Français. A escolha fica guardada para as próximas aberturas.
+
 NÃO PRECISA DE INSTALADOR NEM DE PYTHON
 ---------------------------------------
 Extrai a pasta Preparar3MF e abre Preparar3MF.exe. Os dados ficam na pasta
