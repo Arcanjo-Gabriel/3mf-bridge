@@ -36,6 +36,7 @@ from pathlib import Path
 
 from motor.caminhos import app_dir, dados_base_dir, dados_dir, garantir_dados
 from motor.cores import normalizar_cor
+from ponte_slicer.marcas import marca_de_impressora, obter_marca
 
 FICHEIROS = ("slots.json", "regras.yaml", "calibracoes.json")
 FICHEIROS_IA = ("ia_config.json",)
@@ -97,6 +98,16 @@ def normalizar_calibracoes(calibracoes, slots: list[dict], origem: str) -> tuple
         if not isinstance(c, dict):
             continue
         item = dict(c)
+        if not str(item.get("impressora") or "").strip():
+            item["impressora"] = "Anycubic Kobra S1 Max"
+        m = marca_de_impressora(item.get("impressora"), item.get("marca") or item.get("marca_id"))
+        if item.get("marca") != m.id or item.get("backend") != m.backend:
+            item.setdefault("migrada_de", origem)
+            item.setdefault("migrada_em", _agora())
+        item["marca"] = m.id
+        item["marca_nome"] = m.nome
+        item["backend"] = m.backend
+        item["slicer"] = m.slicer_nome
         slot_i = item.get("slot")
         try:
             slot_i = int(slot_i)
@@ -297,7 +308,8 @@ def _atualizar_calibracoes_no_local(destino: Path) -> dict | None:
     if not isinstance(bruto, dict) or not isinstance(bruto.get("calibracoes"), list):
         return None
     precisa = bruto.get("schema") != 2 or any(
-        isinstance(c, dict) and ("bobina_marca" not in c or "bobina_cor" not in c) for c in bruto["calibracoes"])
+        isinstance(c, dict) and ("bobina_marca" not in c or "bobina_cor" not in c or "marca" not in c)
+        for c in bruto["calibracoes"])
     if not precisa:
         return None
     slots = normalizar_slots(_ler_json(destino / "slots.json", []))
@@ -305,6 +317,34 @@ def _atualizar_calibracoes_no_local(destino: Path) -> dict | None:
     _escrever_atomico(p, json.dumps({"schema": 2, "calibracoes": cals, "atualizado_em": _agora()},
                                     ensure_ascii=False, indent=2) + "\n")
     return {"schema": 2, "calibracoes": len(cals), "calibracoes_ligadas_a_bobina": migradas}
+
+
+def _atualizar_assistente_no_local(destino: Path) -> dict | None:
+    """Acrescenta marca/backend/slicer ao assistente antigo sem perder campos."""
+    p = destino / "assistente.json"
+    if not p.is_file():
+        return None
+    bruto = _ler_json(p, None)
+    if not isinstance(bruto, dict):
+        return None
+    from motor.impressoras import base_slicer
+
+    base = base_slicer(bruto.get("impressora")) or base_slicer(bruto.get("impressora_id")) or "Anycubic Kobra S1 Max"
+    m = marca_de_impressora(base, bruto.get("marca") or bruto.get("marca_id"))
+    novo = dict(bruto)
+    novo["impressora_id"] = base
+    novo["marca"] = m.nome
+    novo["marca_id"] = m.id
+    novo["backend"] = m.backend
+    novo["slicer"] = m.slicer_nome
+    novo.setdefault("perfil_id", base)
+    exes = novo.get("slicers_exe") if isinstance(novo.get("slicers_exe"), dict) else {}
+    exes = {"anycubic": str(exes.get("anycubic") or novo.get("slicer_exe") or ""), "bambu": str(exes.get("bambu") or "")}
+    novo["slicers_exe"] = exes
+    mudou = novo != bruto
+    if mudou:
+        _escrever_atomico(p, json.dumps(novo, ensure_ascii=False, indent=2) + "\n")
+    return {"atualizado": mudou, "marca_id": m.id, "impressora_id": base}
 
 
 def _relatorio(destino: Path, rel: dict) -> dict:
@@ -325,10 +365,11 @@ def migrar_dados(origem: str | Path | None = None, forcar: bool = False) -> dict
     existentes = [n for n in FICHEIROS if (destino / n).is_file()]
     if existentes and not forcar:
         atual = _atualizar_calibracoes_no_local(destino)
+        assist = _atualizar_assistente_no_local(destino)
         rel_path = destino / "migracao.json"
         anterior = _ler_json(rel_path, {}) if rel_path.is_file() else {}
         rel = {"schema": 2, "atualizado_em": _agora(), "modo": "dados-existentes",
-               "ficheiros": existentes, "atualizacao_calibracoes": atual}
+               "ficheiros": existentes, "atualizacao_calibracoes": atual, "atualizacao_assistente": assist}
         if isinstance(anterior, dict) and anterior:
             rel["migracao_original"] = anterior
         # Preserva o relatório original (mostra de onde vieram os dados) e
@@ -343,6 +384,7 @@ def migrar_dados(origem: str | Path | None = None, forcar: bool = False) -> dict
         return _relatorio(destino, rel)
     tipo = _tipo_origem(src)
     dados = _migrar_de(src, destino, tipo)
+    _atualizar_assistente_no_local(destino)
     rel = {"schema": 2, "atualizado_em": _agora(), "modo": "migracao", **dados}
     return _relatorio(destino, rel)
 

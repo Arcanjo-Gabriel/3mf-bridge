@@ -1,11 +1,11 @@
 Preparar 3MF 0.5.0 — Linux (AppImage)
 =====================================
 
-Prepara ficheiros 3MF e STL para impressoras Anycubic compatíveis (por omissão,
-Anycubic Kobra S1 Max Combo com ACE 2 Pro).
+Prepara ficheiros 3MF e STL para impressoras Anycubic e Bambu Lab compatíveis
+(por omissão, Anycubic Kobra S1 Max Combo com ACE 2 Pro).
 Nunca imprime, nunca envia para a impressora e nunca altera o original. Cada
-Aplicar cria um ficheiro novo; só abre o Slicer Next depois de validar o mesmo
-ficheiro.
+Aplicar cria um ficheiro novo; só abre o slicer da marca depois de validar o
+mesmo ficheiro.
 
 Podes mudar o idioma da interface no seletor do cabeçalho: Português, English
 ou Français. A escolha fica guardada para as próximas aberturas.
@@ -37,9 +37,12 @@ Chromium 159 dentro de Xvfb; Nobara e Fedora físico não foram testados.
 
 PRIMEIRA ABERTURA
 -----------------
-O assistente deteta o Slicer Next, as impressoras Anycubic com perfis oficiais
-completos e o bico habitual e pede confirmação; escolhe a tua impressora (podes
-mudar depois em Avançado > Máquina). Depois pede material, marca e cor de cada
+O assistente deteta os slicers suportados, as impressoras com perfis oficiais
+completos agrupadas por marca e o bico habitual e pede confirmação; escolhe a
+tua impressora (podes mudar depois em Avançado > Máquina). A Anycubic mantém a
+Kobra S1 Max Combo + ACE 2 Pro como omissão (bicos 0,25/0,4/0,6 mm); a Bambu Lab
+aparece quando o Bambu Studio está instalado (perfis oficiais lidos do
+computador, sem redistribuição; bicos 0,4/0,6 mm neste primeiro lote). Depois pede material, marca e cor de cada
 slot (seletor de cor). A IA é opcional: escolhe fornecedor, cola a chave e clica
 Testar; podes saltar e usar só as regras. Sem chave não há chamada de rede.
 Tudo pode ser mudado depois em Avançado.
@@ -51,15 +54,15 @@ na pasta antiga. A 0.3.0 fica intacta; o histórico dela não é importado.
 USO DIÁRIO
 ----------
 Arrasta o 3MF/STL para a janela ou clica para escolher; escolhe o objetivo;
-Rever resumo; confirma em "Confirmar e abrir no Slicer Next". A aplicação cria
-o ficheiro novo, valida-o (incluindo fatiamento local de teste se o Slicer Next
-estiver instalado) e só abre a janela do Slicer se a validação passar. "Abrir
+Rever resumo; confirma em "Confirmar e abrir no slicer". A aplicação cria
+o ficheiro novo, valida-o (incluindo fatiamento local de teste se o slicer da
+marca estiver instalado) e só abre a janela desse slicer se a validação passar. "Abrir
 pasta" abre a pasta de dados; no resultado há "Abrir pasta" da saída.
 
 Calibrações, regras, histórico, detalhes, IA, ligações e Slicer ficam em
 Avançado. Os erros dizem o que fazer.
 
-No Linux, o Slicer Next pode não estar instalado/testado. Sem Slicer, a
+No Linux, o Slicer Next e o Bambu Studio podem não estar instalados/testados. Sem slicer, a
 validação estrutural passa mas não há fatiamento de teste nem abertura; o
 Aplicar continua a funcionar e cria o ficheiro novo.
 
@@ -97,21 +100,21 @@ AppImage (a variável APPIMAGE é usada para o descobrir; nunca se usa a pasta
 temporária de montagem). Fora de dados/ só são alterados os ficheiros de
 ligação que a aplicação mostra e autorizas (perfil DSH, ~/.claude.json,
 ~/.gemini/config/mcp_config.json), com backup em dados/backups/ligacoes.
-O Slicer Next e o browser têm os seus próprios registos; o Preparar 3MF nunca
-escreve nos perfis do Slicer. O runtime do AppImage pode montar /tmp/.mount_*
+O Slicer Next, o Bambu Studio e o browser têm os seus próprios registos; o
+Preparar 3MF nunca escreve nos perfis dos slicers. O runtime do AppImage pode montar /tmp/.mount_*
 ou extrair para /tmp quando usado sem FUSE. A lista completa está em Avançado >
 Dados > "O que é escrito fora desta pasta" e em estado.md.
 
 O QUE NUNCA É ALTERADO
 ----------------------
-Original 3MF/STL, pastas de versões/plugins antigos (no Windows), perfis do Slicer Next,
+Original 3MF/STL, pastas de versões antigas, perfis do Slicer Next e do Bambu Studio,
 geometria, pintura e G-code personalizado. Sem trimesh. post_process é removido
 da configuração final. A calibração aceite prevalece sobre regras e IA.
 
-CLIQUES PARA CONFIRMAR NO SLICER NEXT
+CLIQUES PARA CONFIRMAR NO SLICER
 --------------------------------------
 1. Impressora selecionada (por omissão, Anycubic Kobra S1 Max) e bico escolhido.
-2. Placa texturizada e processo Standard.
+2. Placa, processo e perfil de filamento oficiais.
 3. Cores de cada objeto, suporte/costura e torre de purga.
 4. Pausas/trocas de cor e suportes.
 5. Primeira camada.
@@ -121,7 +124,7 @@ LIMITAÇÕES DESTA ENTREGA
 ------------------------
 - AppImage compilado e testado em Fedora 45 WSL2, com FUSE normal e janela
   Chromium 159 em Xvfb; não testado em Nobara nem em Fedora físico. O Slicer
-  Next em Linux não foi exercitado; sem Slicer só há validação estrutural.
+  Next e o Bambu Studio em Linux não foram exercitados; sem slicer só há validação estrutural.
 - O Claude Code não estava instalado na máquina de entrega (ligação pronta,
   testada apenas com configuração isolada/simulada; não houve sessão real).
 - A IA real depende da chave do utilizador; os testes automáticos usam
@@ -132,7 +135,11 @@ LIMITAÇÕES DESTA ENTREGA
   foram pensados/medidos para a S1 Max; confirma temperatura, mesa e fluxo para
   a tua impressora. O ACE 2 Pro (multicolor) só está confirmado na S1 Max Combo;
   noutras impressoras, várias cores podem exigir trocas manuais.
-- A aceitação visual humana no Slicer Next continua por fazer.
+- A aceitação visual humana no Slicer Next/Bambu Studio continua por fazer. O
+  suporte Bambu foi validado localmente no Windows com o Bambu Studio 02.09.02.65
+  (A1, bico 0,4 mm, STL e amostra 3MF multicor) através do CLI; a janela do
+  Bambu Studio, o AMS e o multicor físico continuam por confirmar. Bicos Bambu
+  0,2/0,8 mm não são oferecidos nesta versão.
 - O browser é um componente do sistema; o instalador não traz nenhum.
 
 Versão 0.5.0 — ver estado.md para evidências, testes e lista completa.

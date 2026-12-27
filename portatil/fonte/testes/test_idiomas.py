@@ -29,8 +29,20 @@ class IdiomasWeb(unittest.TestCase):
             '"N’imprime jamais"',
             '"Open folder"',
             '"Ouvrir le dossier"',
+            '"Machine and slicers"',
+            '"Machine et slicers"',
+            '"No printers available for this brand"',
+            '"Aucune imprimante disponible pour cette marque"',
         ):
             self.assertIn(marca, catalogo)
+
+    def test_interface_agrupa_impressoras_por_marca(self):
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertIn("function gruposImpressoras", app)
+        self.assertIn("function opcoesImpressoras", app)
+        self.assertIn("optgroup", app)
+        self.assertIn("Bambu Lab", app)
+        self.assertIn("idiomas.js", (WEB / "index.html").read_text(encoding="utf-8"))
 
     def test_formatacao_numérica_usa_o_idioma_ativo(self):
         app = (WEB / "app.js").read_text(encoding="utf-8")

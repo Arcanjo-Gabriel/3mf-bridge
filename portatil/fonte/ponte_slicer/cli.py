@@ -1,10 +1,10 @@
-"""Ligação direta ao Anycubic Slicer Next, sem plugin antigo.
+"""Ligação direta aos slicers suportados, sem plugin antigo.
 
-O Slicer Next é o único programa externo. Este módulo:
+O Anycubic Slicer Next e o Bambu Studio são os programas externos. Este módulo:
 - lê perfis (instalados primeiro, cópia incluída como fallback);
-- chama o CLI do Slicer apenas sobre cópias controladas, para gerar projeto
+- chama o CLI do slicer escolhido apenas sobre cópias controladas, para gerar projeto
   e fatiar localmente;
-- abre a janela do Slicer só quando o motor já validou plano + ficheiro;
+- abre a janela do slicer só quando o motor já validou plano + ficheiro;
 - nunca envia para a impressora, nunca imprime e nunca escreve nos perfis.
 
 Sem Slicer instalado, gera um projeto 3MF com perfis resolvidos e geometria
@@ -30,6 +30,7 @@ from motor.caminhos import dados_dir, recursos_dir
 from motor.cores import normalizar_cor
 from motor.erros import ErroPreparacao
 from .catalogo import KINDS, PresetStore
+from .marcas import fonte_perfis, marca_de_impressora, obter_marca
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 MODEL_SUFFIXES = {".stl", ".3mf"}
@@ -47,6 +48,7 @@ _IDENTITY = {
     "compatible_printers_condition", "compatible_prints", "compatible_prints_condition",
     "filament_colour", "filament_colour_info", "type",
 }
+_EXTRA_OVERRIDE = {"enable_pressure_advance", "pressure_advance"}
 _REFERENCIA_STL = "cubo-referencia.stl"
 _REFERENCIA_3MF = "referencia-anycubic-0.4-pla.3mf"
 
@@ -55,8 +57,8 @@ def _agora() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
-def _novo_store() -> PresetStore:
-    return PresetStore()
+def _novo_store(marca=None) -> PresetStore:
+    return PresetStore(marca)
 
 
 def _sha_curto() -> str:
@@ -64,13 +66,11 @@ def _sha_curto() -> str:
 
 
 def _fonte_perfis(store: PresetStore) -> str:
-    if store.data is not None or store.exe is not None:
-        return "Slicer instalado com cópia incluída de reserva"
-    return "cópia incluída dos perfis (Slicer não instalado)"
+    return fonte_perfis(store.marca, exe=store.exe, data=store.data)
 
 
-def slicker_status(store: PresetStore | None = None) -> dict:
-    store = store or _novo_store()
+def slicker_status(store: PresetStore | None = None, marca=None) -> dict:
+    store = store or _novo_store(marca)
     st = store.status()
     st["slicer_instalado"] = bool(store.exe)
     st["fonte_perfis"] = _fonte_perfis(store)
@@ -79,43 +79,52 @@ def slicker_status(store: PresetStore | None = None) -> dict:
 
 
 def listar_perfis(kind: str, printer: str | None = None, search: str | None = None,
-                  include_incompatible: bool = False) -> dict:
-    store = _novo_store()
+                  include_incompatible: bool = False, marca=None) -> dict:
+    m = marca_de_impressora(printer, marca)
+    store = _novo_store(m.id)
     if kind not in KINDS:
         raise ErroPreparacao("tipo-perfil-invalido", "Tipo de perfil inválido.")
     itens = store.list(kind, printer, search, include_incompatible)
     return {"count": len(itens), "presets": itens, "origem": slicker_status(store)}
 
 
-def verificar(perfil_dir: str | None = None) -> dict:
-    """Compatibilidade no sentido em que o motor a usa: existe alguma Anycubic completa?"""
-    store = _novo_store()
+def verificar(perfil_dir: str | None = None, marca=None) -> dict:
+    """Compatibilidade no sentido em que o motor a usa: existe alguma impressora completa?"""
+    m = obter_marca(marca)
+    store = _novo_store(m.id)
     st = slicker_status(store)
     from motor.impressoras import listar_disponiveis
 
-    disponiveis = listar_disponiveis(store)
+    disponiveis = listar_disponiveis(store=store, marca=m.id)
     maquinas = [x for x in disponiveis if x.get("bicos")]
     problemas = []
     if not maquinas:
-        problemas.append("Não há perfis completos de nenhuma impressora Anycubic suportada (cópia incluída em falta).")
+        if m.bundled:
+            problemas.append(f"Não há perfis completos de nenhuma impressora {m.nome} suportada (cópia incluída em falta).")
+        else:
+            problemas.append(f"Não há perfis completos de nenhuma impressora {m.nome} suportada. Instala o {m.slicer_nome} e confirma os perfis oficiais.")
     for kind in ("process", "filament"):
         if not any(p.visible for p in store.presets[kind].values()):
             problemas.append(f"Não há perfis de {kind}.")
     compat = not problemas
+    if m.id == "anycubic":
+        mensagem_ok = "Ligação direta ao Slicer Next pronta; os perfis do Slicer instalado têm prioridade sobre a cópia incluída."
+    else:
+        mensagem_ok = f"Ligação direta ao {m.slicer_nome} pronta; os perfis oficiais instalados são lidos do computador."
     return {
         "origem_escolhida": "direta", "compativel": compat, "mensagem": (
-            "Ligação direta ao Slicer Next pronta; os perfis do Slicer instalado têm prioridade sobre a cópia incluída."
-            if compat else " ".join(problemas)
+            mensagem_ok if compat else " ".join(problemas)
         ),
         "slicer_status": st, "fonte_perfis": _fonte_perfis(store),
         "slicer_instalado": bool(store.exe), "slicer_exe": str(store.exe) if store.exe else "",
         "impressoras_disponiveis": disponiveis, "perfis": st["perfis"],
-        "nota": "Nunca usa o plugin antigo; lê perfis e chama o Slicer diretamente.",
+        "marca": m.id, "marca_nome": m.nome, "backend": m.backend, "slicer_nome": m.slicer_nome,
+        "nota": "Nunca usa o plugin antigo; lê perfis e chama o slicer diretamente.",
     }
 
 
-def garantir(perfil_dir: str | None = None) -> dict:
-    r = verificar(perfil_dir)
+def garantir(perfil_dir: str | None = None, marca=None) -> dict:
+    r = verificar(perfil_dir, marca=marca)
     if not r.get("compativel"):
         raise ErroPreparacao("perfis-indisponiveis", r.get("mensagem", "Perfis do Slicer indisponíveis."), {"compatibilidade": r})
     return r
@@ -181,7 +190,13 @@ def apply_overrides(configs: dict[str, dict], overrides: dict, extra_filaments: 
     placed: dict[str, str] = {}
     for key, value in overrides.items():
         if not any(key in configs[c] for c in ("process", "filament", "machine")):
-            raise ValueError(f"Definição desconhecida para os perfis da impressora selecionada: {key!r}")
+            if key in _EXTRA_OVERRIDE:
+                # Algumas opções de projeto (por exemplo enable_pressure_advance)
+                # não estão nos perfis resolvidos, mas o CLI aceita-as no
+                # processo; só são escritas quando um plano as pede.
+                configs["process"].setdefault(key, "")
+            else:
+                raise ValueError(f"Definição desconhecida para os perfis da impressora selecionada: {key!r}")
         target = next(c for c in ("process", "filament", "machine") if key in configs[c])
         cfgs = [configs[target], *(extra_filaments if target == "filament" else ())]
         for k in [key, *_variant_keys(configs[target], key, overrides)]:
@@ -216,6 +231,10 @@ def _preset_configs(store: PresetStore, printer: str, process: str, filaments: l
     compat = sorted({system_printer, printer})
     configs["process"]["compatible_printers"] = compat
     configs["process"]["compatible_printers_condition"] = ""
+    # A aplicação apresenta os valores da placa texturizada (padrão nos
+    # perfis usados). Fixar a placa no processo evita que o slicer escolha
+    # outra chapa por omissão e que a tabela mostrada divirja do G-code.
+    configs["process"]["curr_bed_type"] = "Textured PEI Plate"
     fil_cfgs = []
     for f in filaments:
         cfg = store.resolve("filament", f)
@@ -241,9 +260,10 @@ def _write_settings(work: Path, configs: dict[str, dict], fil_cfgs: list[dict]) 
     return ["--load-settings", "machine.json;process.json", "--load-filaments", ";".join(files)]
 
 
-def _run_cli(exe: Path, args: list[str], cwd: Path, timeout_s: int) -> tuple[int, str]:
+def _run_cli(exe: Path, args: list[str], cwd: Path, timeout_s: int, marca=None) -> tuple[int, str]:
+    slicer = obter_marca(marca).slicer_nome
     if not exe.is_file():
-        raise ErroPreparacao("slicer-ausente", "O Anycubic Slicer Next não está instalado nesta máquina.")
+        raise ErroPreparacao("slicer-ausente", f"O {slicer} não está instalado nesta máquina.")
     try:
         proc = subprocess.run(
             [str(exe), *args], cwd=str(cwd), stdin=subprocess.DEVNULL, capture_output=True,
@@ -251,9 +271,9 @@ def _run_cli(exe: Path, args: list[str], cwd: Path, timeout_s: int) -> tuple[int
             creationflags=NO_WINDOW if os.name == "nt" else 0,
         )
     except subprocess.TimeoutExpired as e:
-        raise ErroPreparacao("slicer-tempo-esgotado", f"O Slicer Next demorou mais de {timeout_s} s a fatiar. Nada foi enviado para a impressora.") from e
+        raise ErroPreparacao("slicer-tempo-esgotado", f"O {slicer} demorou mais de {timeout_s} s a fatiar. Nada foi enviado para a impressora.") from e
     except OSError as e:
-        raise ErroPreparacao("slicer-cli-falhou", f"Não foi possível executar o Slicer Next: {e}") from e
+        raise ErroPreparacao("slicer-cli-falhou", f"Não foi possível executar o {slicer}: {e}") from e
     code = proc.returncode
     if code > 0x7FFFFFFF:
         code -= 1 << 32
@@ -269,6 +289,23 @@ def _erros_log(log: str) -> list[str]:
                 continue
             erros.append(txt)
     return erros or [ln.strip() for ln in log.splitlines() if ln.strip()][-6:]
+
+
+def _detalhe_result_json(out_dir: Path) -> str:
+    """O CLI da Bambu escreve result.json com o motivo exato quando falha."""
+    p = out_dir / "result.json"
+    if not p.is_file():
+        return ""
+    try:
+        obj = json.loads(p.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(obj, dict):
+        return ""
+    msg = str(obj.get("error_string") or "").strip()
+    if not msg or msg.casefold() == "success.":
+        return ""
+    return msg
 
 
 def _scripts_in_config(data: bytes) -> bool:
@@ -315,8 +352,13 @@ def garantir_sem_scripts(caminho: Path) -> None:
         raise ErroPreparacao("zip-invalido", "O ficheiro não é um 3MF válido.") from e
 
 
-def consultar_lote(consultas: list[dict], perfil_dir: str | None = None) -> dict:
-    store = _novo_store()
+def consultar_lote(consultas: list[dict], perfil_dir: str | None = None, marca=None) -> dict:
+    # Perfis Bambu e Anycubic vivem em catálogos separados. Sem marca explícita,
+    # um nome Bambu identifica-se pelo prefixo; o resto mantém Anycubic.
+    if marca is None:
+        nomes = " ".join(str(c.get("name") or "") for c in consultas if isinstance(c, dict))
+        marca = "bambu" if "bambu" in nomes.casefold() else "anycubic"
+    store = _novo_store(marca)
     resultados = []
     origens = {}
     for c in consultas:
@@ -383,6 +425,10 @@ def gcode_stats(path: str | Path) -> dict:
                 stats["filament_g"] = v.replace('"', "")
             elif "filament used [mm]" in kl and "filament_mm" not in stats:
                 stats["filament_mm"] = v.replace('"', "")
+            elif "total filament weight [g]" in kl and "filament_g" not in stats:
+                stats["filament_g"] = v.replace('"', "")
+            elif "total filament length [mm]" in kl and "filament_mm" not in stats:
+                stats["filament_mm"] = v.replace('"', "")
             elif "total filament cost" in kl and "filament_cost" not in stats:
                 stats["filament_cost"] = v.replace('"', "")
             elif "total layers count" in kl and "layers" not in stats:
@@ -390,8 +436,17 @@ def gcode_stats(path: str | Path) -> dict:
                     stats["layers"] = int(float(v.split()[0]))
                 except ValueError:
                     pass
+            elif "total layer number" in kl and "layers" not in stats:
+                try:
+                    stats["layers"] = int(float(v.split()[0]))
+                except ValueError:
+                    pass
             elif "estimated printing time (normal mode)" in kl and "time_normal" not in stats:
                 stats["time_normal"] = v.replace('"', "")
+            elif "model printing time" in kl and "time_normal" not in stats:
+                # Formato Bambu Studio: "14m 28s; total estimated time: 20m 44s".
+                partes = re.split(r"total estimated time\s*:\s*", v, flags=re.IGNORECASE)
+                stats["time_normal"] = partes[-1].strip().replace('"', "")
             elif "estimated first layer printing time (normal mode)" in kl and "first_layer_time" not in stats:
                 stats["first_layer_time"] = v.replace('"', "")
     cfg = _ler_config_gcode(path)
@@ -511,6 +566,7 @@ def _config_projeto(store: PresetStore, printer: str, process: str, filaments: l
         cfg[k] = vals
     cfg["printer_settings_id"] = printer
     cfg["print_settings_id"] = process
+    cfg.setdefault("curr_bed_type", "Textured PEI Plate")
     cfg["filament_settings_id"] = filaments
     cfg["filament_colour"] = [c for c in (cores or [])] or [normalizar_cor(fc.get("default_filament_colour", [""])[0]) or "#f2754e" for fc in fil_cfgs]
     cfg["filament_colour_info"] = list(cfg["filament_colour"])
@@ -641,8 +697,10 @@ def _escrever_projeto_puro_sem_cli(destino: Path, modelo: Path | None, config: d
 def gerar_projeto_oficial(printer: str, process: str, filaments: list[str], overrides: dict | None = None,
                           modelo: str | Path | None = None, output_dir: str | Path | None = None,
                           output_name: str = "referencia", timeout_s: int = 240,
-                          perfil_dir: str | None = None, filament_colours: list[str] | None = None) -> dict:
-    store = _novo_store()
+                          perfil_dir: str | None = None, filament_colours: list[str] | None = None,
+                          marca: str | None = None) -> dict:
+    m = marca_de_impressora(printer, marca)
+    store = _novo_store(m.id)
     if not filaments:
         raise ErroPreparacao("sem-filamentos", "É necessário pelo menos um filamento para gerar o projeto.")
     overrides = overrides or {}
@@ -661,6 +719,11 @@ def gerar_projeto_oficial(printer: str, process: str, filaments: list[str], over
     except (LookupError, ValueError) as e:
         raise ErroPreparacao("perfil-oficial-indisponivel", f"Não foi possível preparar os perfis oficiais: {e}") from e
     if store.exe is None:
+        if m.id != "anycubic":
+            raise ErroPreparacao(
+                "slicer-ausente",
+                f"O {m.slicer_nome} não está instalado: não é possível preparar o projeto {m.nome} com os perfis oficiais.",
+            )
         modelo_stl = modelo_path if modelo_path is not None else None
         if modelo_stl is not None and modelo_stl.suffix.lower() != ".stl":
             raise ErroPreparacao("modelo-invalido", "A geração sem Slicer aceita STL (ou o modelo de referência).")
@@ -677,6 +740,7 @@ def gerar_projeto_oficial(printer: str, process: str, filaments: list[str], over
             "plates": [], "editable_3mf": str(editavel), "project_3mf": None,
             "sem_slicer": True, "avisos": ["Sem Slicer Next instalado: o projeto foi preparado com os perfis incluídos, mas não houve fatiamento de teste."],
             "fonte_perfis": _fonte_perfis(store), "overrides_aplicados": placed,
+            "marca": m.id, "marca_nome": m.nome, "backend": m.backend, "slicer_nome": m.slicer_nome,
         }
     # Com Slicer: cópia controlada + CLI local (nunca imprime/envia).
     work = (dados_dir() / "cache" / "trabalho" / _sha_curto()).resolve()
@@ -702,14 +766,18 @@ def gerar_projeto_oficial(printer: str, process: str, filaments: list[str], over
         code, log = _run_cli(store.exe, ["--slice", "0", "--outputdir", "out", *settings,
                                         "--export-3mf", f"{stem}.gcode.3mf",
                                         "--arrange", "1", "--orient", "0", "--ensure-on-bed", local.name],
-                             work, timeout_s)
+                             work, timeout_s, marca=m.id)
         elapsed = round(time.time() - started, 1)
         gcodes = sorted(work_out.glob("plate_*.gcode"))
         projeto = work_out / f"{stem}.gcode.3mf"
         if code != 0 or not gcodes or not projeto.is_file():
+            detalhe = " | ".join(_erros_log(log))
+            extra = _detalhe_result_json(work_out)
+            if extra:
+                detalhe = (detalhe + " | " + extra).strip(" |")
             raise ErroPreparacao("slicer-cli-falhou",
-                "O Slicer Next não conseguiu gerar o projeto oficial. Havia de estar instalado e os perfis da impressora selecionada disponíveis. Nada do original foi alterado. Detalhe: "
-                + " | ".join(_erros_log(log))[:1000], {"exit_code": code})
+                f"O {m.slicer_nome} não conseguiu gerar o projeto oficial. Havia de estar instalado e os perfis da impressora selecionada disponíveis. Nada do original foi alterado. Detalhe: "
+                + detalhe[:1000], {"exit_code": code})
         plates = [{"gcode": str(g), **gcode_stats(g)} for g in gcodes]
         editavel = out / f"{stem}_project.3mf"
         _strip_gcode(projeto, editavel)
@@ -731,17 +799,49 @@ def gerar_projeto_oficial(printer: str, process: str, filaments: list[str], over
             "filaments": filaments, "plates": plates, "editable_3mf": str(editavel),
             "project_3mf": str(copia_projeto), "warnings": warnings,
             "overrides_aplicados": placed, "fonte_perfis": _fonte_perfis(store),
+            "marca": m.id, "marca_nome": m.nome, "backend": m.backend, "slicer_nome": m.slicer_nome,
         }
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
+def _marca_do_3mf(path: Path) -> str | None:
+    """Descobre a marca a partir das identidades embutidas num 3MF (só leitura)."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            nomes = set(z.namelist())
+            if "Metadata/project_settings.config" not in nomes:
+                return None
+            cfg = json.loads(z.read("Metadata/project_settings.config").decode("utf-8-sig"))
+            if not isinstance(cfg, dict):
+                return None
+            for chave in ("printer_settings_id", "printer_model", "printer_vendor"):
+                valor = cfg.get(chave)
+                if isinstance(valor, list):
+                    valor = valor[0] if valor else ""
+                valor = str(valor or "").strip()
+                if valor.casefold().startswith("bambu"):
+                    return "bambu"
+                if valor.casefold().startswith("anycubic"):
+                    return "anycubic"
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+        return None
+    return None
+
+
 def fatiar_teste(caminho_3mf: str | Path, output_dir: str | Path, output_name: str = "validacao",
-                 timeout_s: int = 240, perfil_dir: str | None = None) -> dict:
-    store = _novo_store()
-    if store.exe is None:
-        raise ErroPreparacao("slicer-ausente", "O Anycubic Slicer Next não está instalado: o projeto foi preparado, mas não houve fatiamento de teste.")
+                 timeout_s: int = 240, perfil_dir: str | None = None,
+                 marca: str | None = None, impressora: str | None = None) -> dict:
     src = Path(caminho_3mf).expanduser().resolve()
+    if marca is None and src.is_file() and src.suffix.lower() == ".3mf":
+        marca = _marca_do_3mf(src)
+    m = marca_de_impressora(impressora or (src.name if src.is_file() else ""), marca)
+    store = _novo_store(m.id)
+    if store.exe is None:
+        raise ErroPreparacao(
+            "slicer-ausente",
+            f"O {m.slicer_nome} não está instalado: o projeto foi preparado, mas não houve fatiamento de teste.",
+        )
     if not src.is_file() or src.suffix.lower() != ".3mf":
         raise ErroPreparacao("fatiamento-ficheiro-invalido", "O fatiamento de teste precisa de um 3MF existente.")
     garantir_sem_scripts(src)
@@ -759,12 +859,16 @@ def fatiar_teste(caminho_3mf: str | Path, output_dir: str | Path, output_name: s
         code, log = _run_cli(store.exe, ["--slice", "0", "--outputdir", "out",
                                         "--export-3mf", f"{stem}.gcode.3mf",
                                         "--arrange", "0", "--orient", "0", "entrada.3mf"],
-                             work, timeout_s)
+                             work, timeout_s, marca=m.id)
         gcodes = sorted(work_out.glob("plate_*.gcode"))
         if code != 0 or not gcodes:
+            detalhe = " | ".join(_erros_log(log))
+            extra = _detalhe_result_json(work_out)
+            if extra:
+                detalhe = (detalhe + " | " + extra).strip(" |")
             raise ErroPreparacao("fatiamento-falhou",
-                "O fatiamento local de teste não concluiu. O 3MF pode estar estruturalmente válido mas com definições que o Slicer rejeita. Nada foi enviado para a impressora. Detalhe: "
-                + " | ".join(_erros_log(log))[:1000], {"exit_code": code})
+                f"O fatiamento local de teste não concluiu. O 3MF pode estar estruturalmente válido mas com definições que o {m.slicer_nome} rejeita. Nada foi enviado para a impressora. Detalhe: "
+                + detalhe[:1000], {"exit_code": code})
         if _hash(local) != sha_antes:
             raise ErroPreparacao("fatiamento-alterou-copia", "O Slicer alterou a cópia usada no fatiamento de teste; a validação não é aceite.")
         plates = []
@@ -780,6 +884,7 @@ def fatiar_teste(caminho_3mf: str | Path, output_dir: str | Path, output_name: s
             "ok": True, "printer": cfg.get("printer_settings_id", ""), "process": cfg.get("print_settings_id", ""),
             "filaments": cfg.get("filament_settings_id", ""), "plates": plates, "warnings": [],
             "sem_alteracao_da_copia": True, "fonte_perfis": _fonte_perfis(store),
+            "marca": m.id, "marca_nome": m.nome, "backend": m.backend, "slicer_nome": m.slicer_nome,
         }
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -794,11 +899,14 @@ def _hash(path: Path) -> str:
     return h.hexdigest()
 
 
-def abrir_no_slicer(caminho_3mf: str | Path, perfil_dir: str | None = None) -> dict:
-    store = _novo_store()
-    if store.exe is None:
-        raise ErroPreparacao("slicer-ausente", "O Anycubic Slicer Next não está instalado nesta máquina.")
+def abrir_no_slicer(caminho_3mf: str | Path, perfil_dir: str | None = None, marca: str | None = None) -> dict:
     alvo = Path(caminho_3mf).expanduser().resolve()
+    if marca is None and alvo.is_file() and alvo.suffix.lower() == ".3mf":
+        marca = _marca_do_3mf(alvo)
+    m = marca_de_impressora(alvo.name if alvo.is_file() else "", marca)
+    store = _novo_store(m.id)
+    if store.exe is None:
+        raise ErroPreparacao("slicer-ausente", f"O {m.slicer_nome} não está instalado nesta máquina.")
     if alvo.suffix.lower() != ".3mf" or not alvo.is_file():
         raise ErroPreparacao("abertura-ficheiro-invalido", "Só é possível abrir no Slicer um ficheiro .3mf preparado que exista.")
     garantir_sem_scripts(alvo)
@@ -806,7 +914,8 @@ def abrir_no_slicer(caminho_3mf: str | Path, perfil_dir: str | None = None) -> d
         subprocess.Popen([str(store.exe), str(alvo)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, close_fds=True, cwd=str(alvo.parent))
     except OSError as e:
-        raise ErroPreparacao("slicer-abrir-falhou", f"Não foi possível abrir o Slicer Next: {e}") from e
-    return {"caminho": str(alvo), "mensagem": "Pedido de abertura enviado ao Slicer Next (só a janela; não fatia nem imprime).",
+        raise ErroPreparacao("slicer-abrir-falhou", f"Não foi possível abrir o {m.slicer_nome}: {e}") from e
+    return {"caminho": str(alvo), "mensagem": f"Pedido de abertura enviado ao {m.slicer_nome} (só a janela; não fatia nem imprime).",
             "slicer_versao": slicker_status(store).get("versao", ""), "slicer_exe": str(store.exe),
-            "origem_ponte": "direta", "nunca_impresso": True, "nao_fatiado_ao_abrir": True}
+            "origem_ponte": "direta", "nunca_impresso": True, "nao_fatiado_ao_abrir": True,
+            "marca": m.id, "marca_id": m.id, "marca_nome": m.nome, "backend": m.backend, "slicer_nome": m.slicer_nome}

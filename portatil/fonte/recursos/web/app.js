@@ -270,7 +270,10 @@ function bicoAssistente() {
 
 function impressorasDeteccao(det) {
   const l = det && Array.isArray(det.impressoras) ? det.impressoras : [];
-  return l.length ? l : [{ id: IMPRESSORA_BASE_PADRAO, rotulo: IMPRESSORA, bicos: ['0.25', '0.4', '0.6'], ace: true }];
+  return l.length ? l : [{
+    id: IMPRESSORA_BASE_PADRAO, rotulo: IMPRESSORA, bicos: ['0.25', '0.4', '0.6'], ace: true,
+    marca: 'Anycubic', marca_id: 'anycubic', backend: 'anycubic-slicer-next', slicer: 'Anycubic Slicer Next',
+  }];
 }
 
 function impressoraAssistenteId() {
@@ -285,14 +288,58 @@ function impressoraBaseAtual() {
 
 function rotuloImpressoraAtual() {
   const d = (estado.assistente && estado.assistente.deteccao) || {};
-  const item = impressorasDeteccao(d).find((x) => x.id === impressoraBaseAtual());
+  const item = impressorasDeteccao(d).find((x) => x.id === impressoraBaseAtual() && (!x.marca_id || x.marca_id === (d.marca_id || 'anycubic')));
   return (item && item.rotulo) || String(d.impressora || IMPRESSORA);
 }
 
 function bicosDaImpressora(det, id) {
-  const item = impressorasDeteccao(det).find((x) => x.id === id);
+  const mid = (det && det.marca_id) || 'anycubic';
+  const item = impressorasDeteccao(det).find((x) => x.id === id && (!x.marca_id || x.marca_id === mid)) ||
+    impressorasDeteccao(det).find((x) => x.id === id);
   const bicos = item && Array.isArray(item.bicos) && item.bicos.length ? item.bicos.map(String) : ['0.25', '0.4', '0.6'];
   return bicos.filter((b) => ['0.25', '0.4', '0.6'].includes(b));
+}
+
+function marcasDeteccao(det) {
+  const sl = det && det.slicers && typeof det.slicers === 'object' ? det.slicers : {};
+  const lista = Object.values(sl).filter((x) => x && x.marca_id);
+  if (lista.length) return lista;
+  const s = (det && det.slicer) || {};
+  return [{
+    marca_id: 'anycubic', marca_nome: 'Anycubic', slicer_nome: 'Anycubic Slicer Next',
+    slicer_instalado: Boolean(s.slicer_instalado), versao: s.versao || '', exe: s.exe || '',
+    fonte_perfis: s.fonte_perfis || '', perfis: s.perfis || {},
+  }];
+}
+
+function marcaAtualId() {
+  const d = (estado.assistente && estado.assistente.deteccao) || {};
+  return String(d.marca_id || 'anycubic');
+}
+
+function nomeSlicerAtual() {
+  const d = (estado.assistente && estado.assistente.deteccao) || {};
+  const m = marcasDeteccao(d).find((x) => x.marca_id === marcaAtualId());
+  return String((m && m.slicer_nome) || d.slicer_nome || 'Slicer');
+}
+
+function gruposImpressoras(det) {
+  const grupos = [];
+  for (const item of impressorasDeteccao(det)) {
+    const nome = item.marca || item.marca_nome || 'Impressoras';
+    let g = grupos.find((x) => x.nome === nome);
+    if (!g) { g = { nome, itens: [] }; grupos.push(g); }
+    g.itens.push(item);
+  }
+  return grupos;
+}
+
+function opcoesImpressoras(det, selecionada) {
+  return gruposImpressoras(det).map((g) => h('optgroup', { label: g.nome },
+    g.itens.map((x) => h('option', {
+      value: x.id,
+      selected: x.id === selecionada && (!x.marca_id || x.marca_id === ((det && det.marca_id) || x.marca_id)),
+    }, x.rotulo || x.id))));
 }
 
 function assistenteConcluido() {
@@ -526,7 +573,7 @@ function contextoErroPadrao(contexto) {
     revisao: 'Não consegui concluir a revisão',
     aplicar: 'Não consegui criar o ficheiro novo',
     validar: 'Não consegui validar o ficheiro',
-    abrir: 'Não consegui abrir o Slicer Next',
+    abrir: 'Não consegui abrir o slicer',
     resultado: 'Não consegui concluir a operação',
     'abrir-pasta': 'Não consegui abrir a pasta',
     slots: 'Não consegui guardar os slots',
@@ -601,49 +648,49 @@ function diagnosticarErro(erro, opcoes) {
     retry = null;
   } else if (codigo === 'sem-slicer-next' || codigo === 'slicer-ausente' || codigo === 'slicer-nao-instalado') {
     if (ctx === 'abrir' || ctx === 'resultado') {
-      titulo = 'Não consegui abrir o Slicer Next';
-      texto = 'O ficheiro está validado. Confirma que o Slicer Next está instalado em Avançado > Máquina.';
+      titulo = 'Não consegui abrir o slicer';
+      texto = 'O ficheiro está validado. Confirma que o slicer está instalado em Avançado > Máquina.';
       icone = 'aviso';
       mostrarAvancado = true;
       avancado = 'maquina';
       origemAvancado = origemAvancado || 'resultado';
     } else if (ctx === 'validar' || ctx === 'validacao') {
-      titulo = 'Sem Slicer Next não consigo validar';
-      texto = 'O ficheiro novo foi criado, mas não foi possível validar o fatiamento sem o Slicer Next. Por segurança, não abri o Slicer Next. Instala-o ou indica o caminho em Avançado > Máquina e tenta validar outra vez.';
+      titulo = 'Sem slicer não consigo validar';
+      texto = 'O ficheiro novo foi criado, mas não foi possível validar o fatiamento sem o slicer. Por segurança, não abri o slicer. Instala-o ou indica o caminho em Avançado > Máquina e tenta validar outra vez.';
       icone = 'aviso';
       mostrarAvancado = true;
       avancado = 'maquina';
       origemAvancado = origemAvancado || 'resultado';
     } else if (ctx === 'maquina' || ctx === 'assistente') {
-      titulo = 'Não encontrei o Slicer Next nesse caminho';
-      texto = servidor || 'Confirma que escolheste o executável do Slicer Next e tenta outra vez.';
+      titulo = 'Não encontrei o slicer nesse caminho';
+      texto = servidor || 'Confirma que escolheste o executável do slicer e tenta outra vez.';
       icone = 'aviso';
       retry = null;
     } else {
-      titulo = 'Slicer Next não encontrado';
-      texto = servidor || 'O Slicer Next não está instalado ou não foi encontrado neste computador. Podes indicar o caminho em Avançado > Máquina.';
+      titulo = 'slicer não encontrado';
+      texto = servidor || 'O slicer não está instalado ou não foi encontrado neste computador. Podes indicar o caminho em Avançado > Máquina.';
       icone = 'aviso';
       mostrarAvancado = true;
       avancado = 'maquina';
     }
   } else if (codigo === 'slicer-nao-encontrado') {
-    titulo = 'Não encontrei o Slicer Next nesse caminho';
-    texto = servidor || 'Confirma que escolheste o executável do Slicer Next e tenta outra vez.';
+    titulo = 'Não encontrei o slicer nesse caminho';
+    texto = servidor || 'Confirma que escolheste o executável do slicer e tenta outra vez.';
     icone = 'aviso';
     retry = null;
   } else if (codigo === 'validacao-fatiamento-falhou' || codigo === 'validacao-estrutural-falhou') {
     titulo = 'A validação não permite abrir';
-    texto = 'O fatiamento local de teste não passou, por isso não abri o Slicer Next. Volta a validar depois de reveres os detalhes do resultado.';
+    texto = 'O fatiamento local de teste não passou, por isso não abri o slicer. Volta a validar depois de reveres os detalhes do resultado.';
     icone = 'aviso';
     retry = null;
   } else if (codigo === 'validacao-em-falta' || codigo === 'validacao-de-outro-plano') {
     titulo = 'Falta validar o ficheiro';
-    texto = servidor || 'Este ficheiro ainda não tem uma validação válida. Valida-o antes de abrir o Slicer Next.';
+    texto = servidor || 'Este ficheiro ainda não tem uma validação válida. Valida-o antes de abrir o slicer.';
     icone = 'aviso';
     retry = null;
   } else if (codigo === 'saida-alterada-desde-validar') {
     titulo = 'O ficheiro mudou depois de ser validado';
-    texto = 'Por segurança, o Slicer Next não foi aberto. Volta a validar o mesmo ficheiro antes de abrir.';
+    texto = 'Por segurança, o slicer não foi aberto. Volta a validar o mesmo ficheiro antes de abrir.';
     icone = 'aviso';
     retry = null;
   } else if (codigo === 'ia-sem-chave') {
@@ -1139,7 +1186,7 @@ function renderRetomar() {
   if (!p || !p.aplicado_em || !p.saida_3mf) return;
   const valido = Boolean(p.validacao && p.validacao.valido === true);
   const texto = valido
-    ? 'Tens um ficheiro validado pronto para abrir no Slicer Next.'
+    ? 'Tens um ficheiro validado pronto para abrir no slicer.'
     : 'Tens um ficheiro criado à espera de validação.';
   const btn = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button' }, 'Ver resultado');
   btn.addEventListener('click', irParaResultadoAtual);
@@ -1251,7 +1298,7 @@ async function reverResumo() {
     if (!trabalho || !trabalho.trabalho_id) throw Object.assign(new Error('O programa não devolveu os dados do ficheiro carregado.'), { codigo: 'resposta-invalida' });
     estado.trabalho = trabalho;
     etapa = 'propor';
-    ocupado(true, 'A analisar e a comparar no Slicer Next… Isto pode demorar alguns minutos.');
+    ocupado(true, 'A analisar e a comparar no slicer… Isto pode demorar alguns minutos.');
     const dados = await api('POST', '/api/propor', {
       trabalho_id: trabalho.trabalho_id,
       bico_mm: bicoAssistente(),
@@ -1362,32 +1409,41 @@ function vistaSlicer(deteccao) {
 
 function renderWizardPasso1() {
   const det = (estado.assistente && estado.assistente.deteccao) || {};
-  const slicer = vistaSlicer(det);
   const impressoras = impressorasDeteccao(det);
   let impressoraId = String(estado.wizard.impressora || det.impressora_id || IMPRESSORA_BASE_PADRAO);
   if (!impressoras.some((x) => x.id === impressoraId)) impressoraId = impressoras[0].id;
   estado.wizard.impressora = impressoraId;
   const bicos = bicosDaImpressora(det, impressoraId);
   if (!bicos.includes(String(estado.wizard.bico))) estado.wizard.bico = bicos.includes('0.4') ? '0.4' : bicos[0];
+  const marcas = marcasDeteccao(det);
+  const itemSel = impressoras.find((x) => x.id === impressoraId) || {};
+  const slicerAtual = marcas.find((x) => x.marca_id === (itemSel.marca_id || det.marca_id)) || marcas[0] || {};
 
   const btnProcurar = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', id: 'btn-procurar-slicer' }, 'Procurar de novo');
   btnProcurar.addEventListener('click', procurarSlicerNovamente);
 
-  const itemSlicer = h('div', { class: `deteccao-item${slicer.instalado ? '' : ' aviso'}` },
-    h('span', { class: `deteccao-icone${slicer.instalado ? '' : ' aviso'}`, 'aria-hidden': 'true' }, slicer.instalado ? '✓' : '!'),
-    h('div', { class: 'deteccao-corpo' },
-      h('p', { class: 'deteccao-rotulo' }, 'Slicer Next'),
-      h('p', { class: 'deteccao-valor' }, slicer.instalado
-        ? [h('span', {}, `Slicer Next${slicer.versao ? ' ' + slicer.versao : ''}`), ' ', badge('detetado', 'ok')]
-        : 'Não encontrei o Slicer Next neste computador.'),
-      slicer.instalado && slicer.exe ? h('code', { class: 'caminho' }, slicer.exe) : null,
-      slicer.instalado
-        ? h('p', { class: 'deteccao-extra' }, 'A deteção é automática. Vou usar este Slicer para validar e abrir o ficheiro.')
-        : h('p', { class: 'deteccao-extra' }, 'Podes continuar: o ficheiro será preparado com os perfis incluídos, mas não será validado nem aberto automaticamente. Se o instalares, podes indicar o caminho depois em Avançado > Máquina.'),
-      h('div', { class: 'deteccao-acoes' }, btnProcurar)));
+  const itensSlicer = marcas.map((m, idx) => {
+    const instalado = Boolean(m.slicer_instalado);
+    const versao = String(m.versao || '').trim();
+    const nome = String(m.slicer_nome || m.marca_nome || 'Slicer');
+    return h('div', { class: `deteccao-item${instalado ? '' : ' aviso'}` },
+      h('span', { class: `deteccao-icone${instalado ? '' : ' aviso'}`, 'aria-hidden': 'true' }, instalado ? '✓' : '!'),
+      h('div', { class: 'deteccao-corpo' },
+        h('p', { class: 'deteccao-rotulo' }, nome),
+        h('p', { class: 'deteccao-valor' }, instalado
+          ? [h('span', {}, `${nome}${versao ? ' ' + versao : ''}`), ' ', badge('detetado', 'ok')]
+          : 'Não encontrei o slicer neste computador.'),
+        instalado && m.exe ? h('code', { class: 'caminho' }, m.exe) : null,
+        h('p', { class: 'deteccao-extra' }, instalado
+          ? 'A deteção é automática. Os perfis oficiais são lidos do slicer instalado e nunca são escritos por esta aplicação.'
+          : (m.marca_id === 'anycubic'
+            ? 'Podes continuar: o ficheiro será preparado com os perfis incluídos, mas não será validado nem aberto automaticamente. Se o instalares, podes indicar o caminho depois em Avançado > Máquina.'
+            : 'Esta marca usa os perfis oficiais do respetivo slicer instalado. Sem ele a marca não é oferecida; podes indicar o caminho em Avançado > Máquina.')),
+        idx === 0 ? h('div', { class: 'deteccao-acoes' }, btnProcurar) : null));
+  });
 
   const selectImpressora = h('select', { id: 'wiz-impressora', 'aria-describedby': 'wiz-impressora-ajuda' },
-    impressoras.map((x) => h('option', { value: x.id, selected: x.id === impressoraId }, x.rotulo || x.id)));
+    opcoesImpressoras(det, impressoraId));
   selectImpressora.addEventListener('change', () => {
     estado.wizard.impressora = selectImpressora.value;
     const novosBicos = bicosDaImpressora(det, selectImpressora.value);
@@ -1402,7 +1458,7 @@ function renderWizardPasso1() {
       h('label', { class: 'deteccao-rotulo', for: 'wiz-impressora', style: { display: 'block' } }, 'Impressora'),
       h('div', { class: 'campo-bico' }, selectImpressora),
       h('p', { class: 'deteccao-extra', id: 'wiz-impressora-ajuda' },
-        `${impressoras.length} impressora(s) Anycubic com perfis oficiais completos. O sistema multicor ACE 2 Pro só está confirmado na Kobra S1 Max Combo.`)));
+        'Impressoras com perfis oficiais completos, agrupadas por marca. A Kobra S1 Max Combo + ACE 2 Pro continua a ser a omissão; a Bambu Lab usa os perfis oficiais do Bambu Studio instalado.')));
 
   const selectBico = h('select', { id: 'wiz-bico', 'aria-describedby': 'wiz-bico-ajuda' },
     bicos.map((b) => h('option', { value: b, selected: String(estado.wizard.bico) === b }, `${fmtNum(Number(b), 2)} mm`)));
@@ -1415,8 +1471,8 @@ function renderWizardPasso1() {
       h('p', { class: 'deteccao-extra', id: 'wiz-bico-ajuda' }, 'É este o bico que vou usar nas propostas. Podes mudar depois em Avançado > Máquina.')));
 
   const corpo = h('div', {},
-    h('div', { class: 'deteccao-lista' }, itemSlicer, itemImpressora, itemBico),
-    h('p', { class: 'nota', style: { marginTop: '16px' } }, 'A impressão só é iniciada por ti no Slicer Next. Eu só preparo e abro o ficheiro validado.'));
+    h('div', { class: 'deteccao-lista' }, ...itensSlicer, itemImpressora, itemBico),
+    h('p', { class: 'nota', style: { marginTop: '16px' } }, 'A impressão só é iniciada por ti no slicer. Eu só preparo e abro o ficheiro validado.'));
 
   const estadoLinha = h('span', { class: 'estado-inline', id: 'wizard-estado-passos', 'aria-live': 'polite' });
   const btnContinuar = h('button', { class: 'btn btn-primario', type: 'button', id: 'btn-wizard-passo1' }, 'Confirmar e continuar');
@@ -1432,7 +1488,7 @@ async function procurarSlicerNovamente() {
   const btn = $('#btn-procurar-slicer');
   if (btn) { btn.disabled = true; btn.textContent = 'A procurar…'; }
   const estadoEl = $('#wizard-estado');
-  if (estadoEl) estadoEl.textContent = 'A procurar o Slicer Next…';
+  if (estadoEl) estadoEl.textContent = 'A procurar os slicers…';
   try {
     const resposta = await api('GET', '/api/assistente');
     estado.assistente = resposta;
@@ -1449,14 +1505,14 @@ async function procurarSlicerNovamente() {
     const novoEstado = $('#wizard-estado');
     if (novoEstado) novoEstado.textContent = 'Deteção atualizada.';
     const det = resposta.deteccao || {};
-    const vista = vistaSlicer(det);
-    toast(vista.instalado ? 'Slicer Next encontrado.' : 'Não encontrei o Slicer Next. Podes continuar com os perfis incluídos.', vista.instalado ? 'ok' : 'ok', 3800);
+    const detetados = marcasDeteccao(det).filter((x) => x.slicer_instalado).map((x) => x.slicer_nome);
+    toast(detetados.length ? 'Slicer encontrado.' : 'Não encontrei nenhum slicer. Podes continuar com os perfis incluídos da Anycubic.', 'ok', 3800);
   } catch (e) {
     if (btn) { btn.disabled = false; btn.textContent = 'Procurar de novo'; }
     if (e && e.codigo === 'sem-servidor') {
       mostrarErro(e, { contexto: 'assistente', tentar: procurarSlicerNovamente });
     } else {
-      erroWizardInline('Não consegui procurar o Slicer Next', limparMensagem(e && e.message) || 'Tenta outra vez.');
+      erroWizardInline('Não consegui procurar os slicers', limparMensagem(e && e.message) || 'Tenta outra vez.');
       if (estadoEl) estadoEl.textContent = '';
     }
   }
@@ -1473,9 +1529,12 @@ async function confirmarDeteccao() {
   const btn = $('#btn-wizard-passo1');
   if (btn) { btn.disabled = true; btn.textContent = 'A confirmar…'; }
   try {
+    const det = (estado.assistente && estado.assistente.deteccao) || {};
+    const item = impressorasDeteccao(det).find((x) => x.id === (estado.wizard.impressora || impressoraAssistenteId())) || {};
     const resposta = await api('POST', '/api/assistente', {
       bico_mm: bico,
       impressora: estado.wizard.impressora || impressoraAssistenteId(),
+      marca: item.marca_id || marcaAtualId(),
     });
     estado.assistente = resposta;
     estado.wizard.bico = bicoAssistente();
@@ -1869,7 +1928,12 @@ function resumoSlotsHTML(slots) {
 
 function renderWizardPasso4() {
   const det = (estado.assistente && estado.assistente.deteccao) || {};
-  const slicer = vistaSlicer(det);
+  const marcaId = String(det.marca_id || 'anycubic');
+  const marcaSt = marcasDeteccao(det).find((x) => x.marca_id === marcaId) || vistaSlicer(det);
+  const slicerNome = String(marcaSt.slicer_nome || det.slicer_nome || 'Slicer');
+  const slicerInstalado = Boolean(marcaSt.slicer_instalado || (marcaSt.exe && marcaSt.exe_existe));
+  const slicerVersao = String(marcaSt.versao || '').trim();
+  const slicerExe = String(marcaSt.exe || det.slicer_exe || '');
   const ia = estado.ia || {};
   const iaLigada = iaAtiva();
   const iaTexto = iaLigada
@@ -1880,10 +1944,12 @@ function renderWizardPasso4() {
 
   const resumo = h('div', { class: 'resumo-final' },
     h('div', { class: 'resumo-item' },
-      h('span', { class: 'resumo-rotulo' }, 'Slicer Next'),
-      h('span', { class: 'resumo-valor' }, slicer.instalado
-        ? `Slicer Next${slicer.versao ? ' ' + slicer.versao : ''}${slicer.exe ? ' · ' + slicer.exe : ''}`
-        : 'Sem Slicer Next. Preparo com os perfis incluídos, mas não valido nem abro automaticamente.')),
+      h('span', { class: 'resumo-rotulo' }, 'Slicer'),
+      h('span', { class: 'resumo-valor' }, slicerInstalado
+        ? `${slicerNome}${slicerVersao ? ' ' + slicerVersao : ''}${slicerExe ? ' · ' + slicerExe : ''}`
+        : (marcaId === 'anycubic'
+          ? 'Sem slicer. Preparo com os perfis incluídos, mas não valido nem abro automaticamente.'
+        : 'Sem slicer instalado. A marca não é oferecida até o instalares.'))),
     h('div', { class: 'resumo-item' },
       h('span', { class: 'resumo-rotulo' }, 'Impressora e bico'),
       h('span', { class: 'resumo-valor' }, `${String(det.impressora || IMPRESSORA)} · bico ${bicoTxt}`)),
@@ -2161,7 +2227,7 @@ function blocoComparacao(plano) {
     h('p', { class: 'comp-linha' }, 'Consumo: ', fmtDelta(dif.consumo_g, 'g')));
   const secao = h('section', { class: 'bloco-revisao', 'aria-labelledby': 'comparacao-titulo' },
     h('h3', { id: 'comparacao-titulo' }, 'Tempo e consumo estimados'),
-    h('p', { class: 'ajuda', style: { marginBottom: '10px' } }, 'O Slicer Next fatiou uma cópia antes e outra depois, neste computador. São estimativas, não medições da impressora.'),
+    h('p', { class: 'ajuda', style: { marginBottom: '10px' } }, 'O slicer fatiou uma cópia antes e outra depois, neste computador. São estimativas, não medições da impressora.'),
     h('div', { class: 'comparacao' }, cartao('antes', 'Antes', antes), cartao('depois', 'Depois', depois), delta));
   if (comp.nota) secao.append(h('p', { class: 'comparacao-nota' }, String(comp.nota)));
   return secao;
@@ -2283,7 +2349,7 @@ function renderRevisao() {
     class: 'btn btn-primario btn-grande', type: 'button', id: 'btn-confirmar-revisao',
     disabled: !podeConfirmar,
     title: podeConfirmar ? '' : 'Resolve os bloqueios assinalados antes de continuares.',
-  }, aplicado ? 'Validar e abrir no Slicer Next' : 'Confirmar e abrir no Slicer Next');
+  }, aplicado ? 'Validar e abrir no slicer' : 'Confirmar e abrir no slicer');
   btnConfirmar.addEventListener('click', confirmarRevisao);
   wrapp.append(h('div', { class: 'revisao-fim' },
     h('p', { class: 'nota-confirmacao' }, nota),
@@ -2314,7 +2380,7 @@ const PASSOS_PROGRESSO = [
   { id: 'analise', rotulo: 'Análise e regras', sub: 'A proposta e os avisos estão prontos.' },
   { id: 'ficheiro', rotulo: 'Ficheiro criado', sub: 'A criar um ficheiro novo, sem tocar no original.' },
   { id: 'validar', rotulo: 'A validar', sub: 'Estrutura, pintura, G-code e fatiamento de teste.' },
-  { id: 'abrir', rotulo: 'A abrir no Slicer Next', sub: 'Só depois de a validação passar.' },
+  { id: 'abrir', rotulo: 'A abrir no slicer', sub: 'Só depois de a validação passar.' },
 ];
 const SIMBOLO_PASSO = { pendente: '○', ativo: '◌', ok: '✓', erro: '✕' };
 const TEXTO_PASSO = { pendente: 'pendente', ativo: 'em curso', ok: 'concluído', erro: 'falhou' };
@@ -2329,7 +2395,7 @@ function abrirProgresso(opcoes = {}) {
   caixa.setAttribute('tabindex', '-1');
   caixa.append(
     h('h2', { class: 'modal-titulo', id: 'progresso-titulo' }, aplicar ? 'A preparar o teu ficheiro' : 'A validar o teu ficheiro'),
-    h('p', { class: 'modal-sub' }, 'Não feches esta janela. Valido o mesmo ficheiro antes de o abrir no Slicer Next.'));
+    h('p', { class: 'modal-sub' }, 'Não feches esta janela. Valido o mesmo ficheiro antes de o abrir no slicer.'));
   const lista = h('ol', { class: 'progresso-lista', 'aria-live': 'polite' });
   for (const passo of PASSOS_PROGRESSO) {
     let estadoInicial = 'pendente';
@@ -2402,14 +2468,14 @@ function dialogoValidacaoFalhou(validacao) {
   const est = (validacao && validacao.estrutural) || {};
   const fat = (validacao && validacao.fatiamento) || {};
   if (semSlicer) {
-    mostrarErro(Object.assign(new Error('Sem Slicer Next'), { codigo: 'sem-slicer-next' }), {
+    mostrarErro(Object.assign(new Error('Sem slicer'), { codigo: 'sem-slicer-next' }), {
       contexto: 'validar',
       tentar: validarResultado,
       avancadoAba: 'maquina',
       origemAvancado: 'resultado',
       mostrarAvancado: true,
-      titulo: 'Sem Slicer Next não consigo validar',
-      texto: 'O ficheiro novo foi criado, mas não foi possível validar o fatiamento sem o Slicer Next. Por segurança, não abri o Slicer Next. Instala-o ou indica o caminho em Avançado > Máquina e tenta validar outra vez.',
+      titulo: 'Sem slicer não consigo validar',
+      texto: 'O ficheiro novo foi criado, mas não foi possível validar o fatiamento sem o slicer. Por segurança, não abri o slicer. Instala-o ou indica o caminho em Avançado > Máquina e tenta validar outra vez.',
     });
     return;
   }
@@ -2422,7 +2488,7 @@ function dialogoValidacaoFalhou(validacao) {
     tentar: validarResultado,
     retryLabel: 'Tentar de novo',
     titulo: 'A validação não passou',
-    texto: 'O ficheiro novo foi criado, mas a validação não passou. Por segurança, não abri o Slicer Next. Vê os detalhes no resultado; podes tentar validar outra vez.',
+    texto: 'O ficheiro novo foi criado, mas a validação não passou. Por segurança, não abri o slicer. Vê os detalhes no resultado; podes tentar validar outra vez.',
     icone: 'aviso',
   });
 }
@@ -2437,7 +2503,7 @@ function tratarResultadoFluxo(resultado) {
     estado.erroValidacaoMensagem = null;
     renderResultado();
     mostrarTela('resultado');
-    toast('Slicer Next aberto com o ficheiro validado. Nada foi impresso.');
+    toast('slicer aberto com o ficheiro validado. Nada foi impresso.');
     return;
   }
   if (resultado.tipo === 'invalido') {
@@ -2466,7 +2532,7 @@ function tratarResultadoFluxo(resultado) {
     estado.erroValidacaoMensagem = null;
     renderResultado();
     mostrarTela('resultado');
-    mostrarErro(resultado.erro || new Error('Não consegui abrir o Slicer Next.'), {
+    mostrarErro(resultado.erro || new Error('Não consegui abrir o slicer.'), {
       contexto: 'abrir', tentar: abrirResultado, avancadoAba: 'maquina', origemAvancado: 'resultado',
     });
   }
@@ -2571,7 +2637,7 @@ async function abrirResultado() {
   if (!plano || !plano.plano_id) return;
   if (!plano.aplicado_em || !plano.validacao || plano.validacao.valido !== true) {
     if (plano.aplicado_em && plano.validacao && plano.validacao.valido !== true) dialogoValidacaoFalhou(plano.validacao);
-    else mostrarErro(Object.assign(new Error('Só abro o Slicer Next depois de uma validação válida do mesmo ficheiro.'), { codigo: 'validacao-em-falta' }), { contexto: 'abrir' });
+    else mostrarErro(Object.assign(new Error('Só abro o slicer depois de uma validação válida do mesmo ficheiro.'), { codigo: 'validacao-em-falta' }), { contexto: 'abrir' });
     return;
   }
   estado.fluxoAtivo = true;
@@ -2583,10 +2649,10 @@ async function abrirResultado() {
     estado.abertoAgora = true;
     estado.fluxoAtivo = false;
     renderResultado();
-    toast('Slicer Next aberto com o ficheiro validado. Nada foi impresso.');
+    toast('slicer aberto com o ficheiro validado. Nada foi impresso.');
   } catch (e) {
     estado.fluxoAtivo = false;
-    if (btn) { btn.disabled = false; btn.textContent = 'Abrir no Slicer Next'; btn.removeAttribute('aria-busy'); }
+    if (btn) { btn.disabled = false; btn.textContent = 'Abrir no slicer'; btn.removeAttribute('aria-busy'); }
     mostrarErro(e, { contexto: 'abrir', tentar: abrirResultado, avancadoAba: 'maquina', origemAvancado: 'resultado' });
   }
 }
@@ -2690,19 +2756,19 @@ function renderResultado() {
     wrapp.append(h('div', { class: 'resultado-cabeca' },
       h('div', { class: 'resultado-icone', 'aria-hidden': 'true' }, '✓'),
       h('p', { class: 'sobretitulo' }, 'Resultado'),
-      h('h2', { id: 'resultado-titulo' }, 'Pronto para fatiar no Slicer Next'),
+      h('h2', { id: 'resultado-titulo' }, 'Pronto para fatiar no slicer'),
       h('p', { class: 'resultado-sub' }, 'O ficheiro novo está validado e o original ficou intacto.')));
 
     if (aberto) {
       wrapp.append(h('div', { class: 'estado-abertura ok', role: 'status' },
         h('span', { class: 'estado-ponto', 'aria-hidden': 'true' }, '✓'),
-        h('div', {}, h('strong', {}, 'Slicer Next aberto'),
-          h('p', {}, 'O Slicer Next foi aberto com o ficheiro validado. A ordem de impressão é tua.'))));
+        h('div', {}, h('strong', {}, 'slicer aberto'),
+          h('p', {}, 'O slicer foi aberto com o ficheiro validado. A ordem de impressão é tua.'))));
     } else {
       wrapp.append(h('div', { class: 'estado-abertura aviso', role: 'status' },
         h('span', { class: 'estado-ponto', 'aria-hidden': 'true' }, '!'),
-        h('div', {}, h('strong', {}, 'Slicer Next ainda não aberto'),
-          h('p', {}, 'O ficheiro está validado, mas o Slicer Next não abriu automaticamente. Usa o botão «Abrir no Slicer Next» ou confirma o caminho em Avançado > Máquina.'))));
+        h('div', {}, h('strong', {}, 'slicer ainda não aberto'),
+          h('p', {}, 'O ficheiro está validado, mas o slicer não abriu automaticamente. Usa o botão «Abrir no slicer» ou confirma o caminho em Avançado > Máquina.'))));
     }
 
     const fat = validacao.fatiamento || {};
@@ -2714,10 +2780,10 @@ function renderResultado() {
       metricas.append(h('div', { class: 'metrica' }, h('span', { class: 'metrica-rotulo' }, 'Camadas'), h('span', { class: 'metrica-valor' }, fmtNum(placasResumo.camadas, 0))));
     }
     if (placasResumo.tempo !== null) {
-      metricas.append(h('div', { class: 'metrica' }, h('span', { class: 'metrica-rotulo' }, 'Tempo estimado'), h('span', { class: 'metrica-valor' }, fmtDuracaoSegundos(placasResumo.tempo)), h('span', { class: 'metrica-sub' }, 'estimativa do Slicer Next')));
+      metricas.append(h('div', { class: 'metrica' }, h('span', { class: 'metrica-rotulo' }, 'Tempo estimado'), h('span', { class: 'metrica-valor' }, fmtDuracaoSegundos(placasResumo.tempo)), h('span', { class: 'metrica-sub' }, 'estimativa do slicer')));
     }
     if (placasResumo.gramas !== null) {
-      metricas.append(h('div', { class: 'metrica' }, h('span', { class: 'metrica-rotulo' }, 'Filamento'), h('span', { class: 'metrica-valor' }, `${fmtNum(placasResumo.gramas, 2)} g`), h('span', { class: 'metrica-sub' }, 'estimativa do Slicer Next')));
+      metricas.append(h('div', { class: 'metrica' }, h('span', { class: 'metrica-rotulo' }, 'Filamento'), h('span', { class: 'metrica-valor' }, `${fmtNum(placasResumo.gramas, 2)} g`), h('span', { class: 'metrica-sub' }, 'estimativa do slicer')));
     }
     wrapp.append(metricas);
     if (placasResumo.itens.length > 1) {
@@ -2729,27 +2795,27 @@ function renderResultado() {
     }
     wrapp.append(cartaoFicheiroResultado(plano));
 
-    const btnAbrir = h('button', { class: 'btn btn-primario btn-grande', type: 'button', id: 'btn-resultado-abrir' }, 'Abrir no Slicer Next');
+    const btnAbrir = h('button', { class: 'btn btn-primario btn-grande', type: 'button', id: 'btn-resultado-abrir' }, 'Abrir no slicer');
     btnAbrir.addEventListener('click', abrirResultado);
     const btnPasta = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-resultado-pasta' }, 'Abrir pasta');
     btnPasta.addEventListener('click', abrirPastaSaida);
     const btnOutro = h('button', { class: 'btn btn-fantasma', type: 'button', id: 'btn-resultado-outro' }, 'Preparar outro ficheiro');
     btnOutro.addEventListener('click', prepararOutro);
     wrapp.append(h('div', { class: 'resultado-acoes' }, btnAbrir, btnPasta, btnOutro));
-    wrapp.append(h('p', { class: 'resultado-nota' }, 'Nunca imprimi nem enviei nada para a impressora. A validação estrutural e o fatiamento de teste foram feitos sobre o mesmo ficheiro que o Slicer Next vai abrir.'));
+    wrapp.append(h('p', { class: 'resultado-nota' }, 'Nunca imprimi nem enviei nada para a impressora. A validação estrutural e o fatiamento de teste foram feitos sobre o mesmo ficheiro que o slicer vai abrir.'));
   } else {
     wrapp.append(h('div', { class: 'resultado-cabeca' },
       h('div', { class: 'resultado-icone falha', 'aria-hidden': 'true' }, '!'),
       h('p', { class: 'sobretitulo' }, 'Resultado'),
       h('h2', { id: 'resultado-titulo' }, semSlicer ? 'Ficheiro criado, sem validação de fatiamento' : 'A validação não passou'),
-      h('p', { class: 'resultado-sub' }, 'O ficheiro novo foi criado e o original ficou intacto. Por segurança, o Slicer Next não foi aberto.')));
+      h('p', { class: 'resultado-sub' }, 'O ficheiro novo foi criado e o original ficou intacto. Por segurança, o slicer não foi aberto.')));
 
     const bloco = h('div', { class: 'bloco-falha' }, h('h3', {}, 'O que falhou'));
     const est = (validacao && validacao.estrutural) || {};
     const fat = (validacao && validacao.fatiamento) || {};
     if (semSlicer) {
-      bloco.append(h('p', {}, 'O Slicer Next não está instalado ou não foi encontrado, por isso não foi possível fazer o fatiamento de teste. O ficheiro existe e está guardado, mas não foi validado nem aberto.'));
-      bloco.append(h('p', {}, 'Instala o Slicer Next ou indica o caminho do executável em Avançado > Máquina e valida outra vez.'));
+      bloco.append(h('p', {}, 'O slicer não está instalado ou não foi encontrado, por isso não foi possível fazer o fatiamento de teste. O ficheiro existe e está guardado, mas não foi validado nem aberto.'));
+      bloco.append(h('p', {}, 'Instala o slicer ou indica o caminho do executável em Avançado > Máquina e valida outra vez.'));
     } else if (validacao) {
       if (fat && fat.mensagem) bloco.append(h('p', {}, limparMensagem(fat.mensagem)));
       if (Array.isArray(est.erros) && est.erros.length) {
@@ -2758,7 +2824,7 @@ function renderResultado() {
       if (!fat.mensagem && (!est.erros || !est.erros.length)) bloco.append(h('p', {}, 'A validação não devolveu detalhes. Podes tentar validar outra vez.'));
     } else {
       bloco.append(h('p', {}, estado.erroValidacaoMensagem || 'A validação ainda não foi concluída. Tenta validar outra vez.'));
-      bloco.append(h('p', {}, 'O ficheiro novo está guardado na pasta de saída. Nada foi aberto no Slicer Next.'));
+      bloco.append(h('p', {}, 'O ficheiro novo está guardado na pasta de saída. Nada foi aberto no slicer.'));
     }
     const btnValidar = h('button', { class: 'btn btn-primario', type: 'button', id: 'btn-resultado-validar' }, 'Validar outra vez');
     btnValidar.addEventListener('click', validarResultado);
@@ -2776,7 +2842,7 @@ function renderResultado() {
     btnPasta.addEventListener('click', abrirPastaSaida);
     const btnOutro = h('button', { class: 'btn btn-fantasma', type: 'button', id: 'btn-resultado-outro' }, 'Preparar outro ficheiro');
     btnOutro.addEventListener('click', prepararOutro);
-    const btnAbrir = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-resultado-abrir', disabled: true, title: 'Só abre depois de uma validação válida do mesmo ficheiro.' }, 'Abrir no Slicer Next');
+    const btnAbrir = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-resultado-abrir', disabled: true, title: 'Só abre depois de uma validação válida do mesmo ficheiro.' }, 'Abrir no slicer');
     wrapp.append(h('div', { class: 'resultado-acoes' }, btnValidar, btnPasta, btnOutro, btnAbrir));
     wrapp.append(h('p', { class: 'resultado-nota' }, 'Nunca imprimi nem enviei nada para a impressora. O ficheiro novo está guardado e o original ficou intacto.'));
   }
@@ -3430,7 +3496,7 @@ function renderPainelCalibracoes(painel) {
   form.append(g4);
 
   const g5 = h('div', { class: 'form-grelha', style: { marginTop: '14px' } });
-  g5.append(h('div', { class: 'campo' }, h('label', { for: 'cal-fonte' }, 'Fonte / como foi medido'), h('input', { type: 'text', id: 'cal-fonte', maxlength: '400', placeholder: 'Ex.: torre de temperatura + teste de fluxo no Slicer Next', required: true, autocomplete: 'off' })));
+  g5.append(h('div', { class: 'campo' }, h('label', { for: 'cal-fonte' }, 'Fonte / como foi medido'), h('input', { type: 'text', id: 'cal-fonte', maxlength: '400', placeholder: 'Ex.: torre de temperatura + teste de fluxo no slicer', required: true, autocomplete: 'off' })));
   form.append(g5);
 
   const checkAceite = h('input', { type: 'checkbox', id: 'cal-aceite' });
@@ -3972,64 +4038,99 @@ function renderPainelMaquina(painel) {
   const dados = estado.assistente || {};
   const det = dados.deteccao || {};
   const cfg = dados.assistente || {};
-  const slicer = vistaSlicer(det);
+  const marcas = marcasDeteccao(det);
   const impressoras = impressorasDeteccao(det);
+  let marcaId = String(cfg.marca_id || det.marca_id || 'anycubic');
+  if (!marcas.some((m) => m.marca_id === marcaId)) marcaId = det.marca_id || 'anycubic';
   let impressoraId = String(cfg.impressora_id || det.impressora_id || IMPRESSORA_BASE_PADRAO);
-  if (!impressoras.some((x) => x.id === impressoraId)) impressoraId = impressoras[0].id;
-  const bicos = bicosDaImpressora(det, impressoraId);
+  const daMarca = (mid) => impressoras.filter((x) => (x.marca_id || 'anycubic') === mid);
+  if (!daMarca(marcaId).some((x) => x.id === impressoraId)) impressoraId = (daMarca(marcaId)[0] || {}).id || '';
+  const bicos = impressoraId ? bicosDaImpressora(det, impressoraId) : [];
   const bicoAtual = bicos.includes(String(cfg.bico_mm || '')) ? String(cfg.bico_mm) : (bicos.includes('0.4') ? '0.4' : bicos[0]);
-  const impressoraAtual = (impressoras.find((x) => x.id === impressoraId) || {}).rotulo || String(det.impressora || IMPRESSORA);
-  const exeAtual = String(cfg.slicer_exe || '');
+  const exeDe = (mid) => String((cfg.slicers_exe && cfg.slicers_exe[mid]) || (mid === cfg.marca_id ? (det.slicer_exe || cfg.slicer_exe || '') : '') || '');
+  const exeAtual = exeDe(marcaId);
 
   painel.append(
     h('div', { class: 'aba-cabeca' },
       h('div', {},
-        h('h3', {}, 'Máquina e Slicer Next'),
-        h('p', { class: 'aba-ajuda', style: { marginBottom: '0' } }, 'A deteção é automática. Só precisas de indicar um caminho se o Slicer Next estiver instalado num sítio invulgar.'))));
-  painel.append(h('p', { class: 'aba-ajuda' }, 'São oferecidas as impressoras Anycubic com perfis oficiais completos no Slicer Next. Por omissão: Kobra S1 Max Combo + ACE 2 Pro. O sistema multicor ACE 2 Pro só está confirmado nessa configuração; o Slicer Next só é aberto depois de o ficheiro passar a validação.'));
+        h('h3', {}, 'Máquina e slicers'),
+        h('p', { class: 'aba-ajuda', style: { marginBottom: '0' } }, 'A deteção é automática. Só precisas de indicar um caminho se o slicer estiver instalado num sítio invulgar.'))));
+  painel.append(h('p', { class: 'aba-ajuda' }, 'São oferecidas as impressoras com perfis oficiais completos de cada slicer instalado, agrupadas por marca. Por omissão: Anycubic Kobra S1 Max Combo + ACE 2 Pro. A compatibilidade física com o AMS da Bambu não foi validada por esta aplicação; o slicer só é aberto depois de o ficheiro passar a validação.'));
 
   const lista = h('div', { class: 'maquina-deteccao' },
-    h('div', { class: `deteccao-item${slicer.instalado ? '' : ' aviso'}` },
-      h('span', { class: `deteccao-icone${slicer.instalado ? '' : ' aviso'}`, 'aria-hidden': 'true' }, slicer.instalado ? '✓' : '!'),
-      h('div', { class: 'deteccao-corpo' },
-        h('p', { class: 'deteccao-rotulo' }, 'Slicer Next'),
-        h('p', { class: 'deteccao-valor' }, slicer.instalado
-          ? [h('span', {}, `Slicer Next${slicer.versao ? ' ' + slicer.versao : ''}`), ' ', badge('detetado', 'ok')]
-          : 'Não encontrei o Slicer Next neste computador.'),
-        slicer.instalado && slicer.exe ? h('code', { class: 'caminho' }, slicer.exe) : null,
-        h('p', { class: 'deteccao-extra' }, slicer.instalado
-          ? 'A validação e a abertura usam este executável. O Slicer Next é lido e chamado diretamente.'
-          : 'Sem Slicer Next, o ficheiro pode ser criado, mas não é validado por fatiamento nem aberto automaticamente.'))),
-    h('div', { class: 'deteccao-item' },
-      h('span', { class: 'deteccao-icone', 'aria-hidden': 'true' }, '✓'),
-      h('div', { class: 'deteccao-corpo' },
-        h('p', { class: 'deteccao-rotulo' }, 'Impressora'),
-        h('p', { class: 'deteccao-valor' }, impressoraAtual),
-        h('p', { class: 'deteccao-extra' }, 'A impressão só é iniciada por ti no Slicer Next. Eu nunca envio nada para a impressora.'))));
+    ...marcas.map((m) => {
+      const instalado = Boolean(m.slicer_instalado);
+      const nome = String(m.slicer_nome || m.marca_nome || 'Slicer');
+      const versao = String(m.versao || '').trim();
+      const perfis = m.perfis || {};
+      const contagem = `${fmtNum(Number(perfis.machine || 0), 0)} máquinas, ${fmtNum(Number(perfis.process || 0), 0)} processos e ${fmtNum(Number(perfis.filament || 0), 0)} filamentos`;
+      return h('div', { class: `deteccao-item${instalado ? '' : ' aviso'}` },
+        h('span', { class: `deteccao-icone${instalado ? '' : ' aviso'}`, 'aria-hidden': 'true' }, instalado ? '✓' : '!'),
+        h('div', { class: 'deteccao-corpo' },
+          h('p', { class: 'deteccao-rotulo' }, `${m.marca_nome || 'Marca'} — ${nome}`),
+          h('p', { class: 'deteccao-valor' }, instalado
+            ? [h('span', {}, `${nome}${versao ? ' ' + versao : ''}`), ' ', badge('detetado', 'ok')]
+            : 'Não encontrei o slicer neste computador.'),
+          instalado && m.exe ? h('code', { class: 'caminho' }, m.exe) : null,
+          h('p', { class: 'deteccao-extra' }, 'Origem dos perfis: ', String(m.fonte_perfis || '—'), ' · Perfis visíveis: ', contagem),
+          h('p', { class: 'deteccao-extra' }, instalado
+            ? 'A validação e a abertura usam este executável. O slicer é lido e chamado diretamente; os perfis oficiais nunca são escritos por esta aplicação.'
+            : (m.marca_id === 'anycubic'
+              ? 'Sem slicer, o ficheiro pode ser criado com os perfis incluídos, mas não é validado por fatiamento nem aberto automaticamente.'
+              : 'A Bambu Lab usa os perfis oficiais lidos do Bambu Studio instalado; sem ele a marca não é oferecida.'))));
+    }));
   painel.append(lista);
 
+  const selectMarca = h('select', { id: 'maq-marca' },
+    marcas.map((m) => h('option', { value: m.marca_id, selected: m.marca_id === marcaId },
+      `${m.marca_nome || m.marca_id}${m.slicer_instalado ? '' : ' (slicer não detetado)'}`)));
+  selectMarca.value = marcaId;
   const selectBico = h('select', { id: 'maq-bico' },
     bicos.map((b) => h('option', { value: b, selected: bicoAtual === b }, `${fmtNum(Number(b), 2)} mm`)));
   selectBico.value = bicoAtual;
   const selectImpressora = h('select', { id: 'maq-impressora' },
-    impressoras.map((x) => h('option', { value: x.id, selected: x.id === impressoraId }, x.rotulo || x.id)));
+    opcoesImpressoras({ ...det, marca_id: marcaId }, impressoraId));
   selectImpressora.value = impressoraId;
   const exeInput = h('input', {
     type: 'text', id: 'maq-exe', maxlength: '500', value: exeAtual, autocomplete: 'off', spellcheck: 'false',
     placeholder: 'Deixa vazio para a deteção automática',
   });
   const status = h('div', { class: 'aviso-inline oculto', id: 'maquina-status', role: 'status', 'aria-live': 'polite' });
+  const ajudaExe = h('p', { class: 'ajuda' }, 'Deixa vazio para deteção automática. Só é guardado se o ficheiro existir.');
 
   function marcarSujo() {
     estado.avancado.maquinaSujo = true;
     limpar(status); status.className = 'aviso-inline aviso'; status.append(h('p', {}, 'Tens alterações por guardar.'));
   }
-  selectImpressora.addEventListener('change', () => {
-    const novos = bicosDaImpressora(det, selectImpressora.value);
+  function preencherImpressoras(mid) {
+    limpar(selectImpressora);
+    const listaM = daMarca(mid);
+    if (!listaM.length) {
+      selectImpressora.append(h('option', { value: '' }, 'Sem impressoras disponíveis para esta marca'));
+    } else {
+      selectImpressora.append(...opcoesImpressoras({ ...det, marca_id: mid }, listaM[0].id));
+    }
+    selectImpressora.value = listaM.length ? listaM[0].id : '';
+    preencherBicos(mid);
+  }
+  function preencherBicos(mid) {
+    const atualImp = selectImpressora.value;
+    const novos = atualImp ? bicosDaImpressora({ ...det, marca_id: mid }, atualImp) : [];
     const atual = selectBico.value;
     limpar(selectBico);
     for (const b of novos) selectBico.append(h('option', { value: b }, `${fmtNum(Number(b), 2)} mm`));
-    selectBico.value = novos.includes(atual) ? atual : (novos.includes('0.4') ? '0.4' : novos[0]);
+    selectBico.value = novos.includes(atual) ? atual : (novos.includes('0.4') ? '0.4' : (novos[0] || ''));
+    selectBico.disabled = !novos.length;
+  }
+  selectMarca.addEventListener('change', () => {
+    marcaId = selectMarca.value;
+    preencherImpressoras(marcaId);
+    exeInput.value = exeDe(marcaId);
+    ajudaExe.textContent = 'Deixa vazio para deteção automática. Só é guardado se o ficheiro existir.';
+    marcarSujo();
+  });
+  selectImpressora.addEventListener('change', () => {
+    preencherBicos(marcaId);
     marcarSujo();
   });
   selectBico.addEventListener('change', marcarSujo);
@@ -4041,23 +4142,25 @@ function renderPainelMaquina(painel) {
   btnProcurar.addEventListener('click', procurarMaquinaNovamente);
 
   painel.append(h('div', { class: 'form-grelha dois' },
+    h('div', { class: 'campo' }, h('label', { for: 'maq-marca' }, 'Marca'), selectMarca,
+      h('p', { class: 'ajuda' }, 'A Anycubic mantém a Kobra S1 Max Combo + ACE 2 Pro como omissão. A Bambu Lab usa os perfis oficiais do Bambu Studio instalado.')),
     h('div', { class: 'campo' }, h('label', { for: 'maq-impressora' }, 'Impressora'), selectImpressora,
       h('p', { class: 'ajuda' }, 'Lista calculada com os perfis oficiais disponíveis. Ao mudar de impressora, os perfis do plano passam a ser os dela.')),
     h('div', { class: 'campo' }, h('label', { for: 'maq-bico' }, 'Bico habitual'), selectBico,
       h('p', { class: 'ajuda' }, 'Usado nas propostas do Início. Podes mudar quando trocares de bico.')),
-    h('div', { class: 'campo' }, h('label', { for: 'maq-exe' }, 'Caminho do executável do Slicer (opcional)'), exeInput,
-      h('p', { class: 'ajuda' }, 'Deixa vazio para deteção automática. Só é guardado se o ficheiro existir.'))));
+    h('div', { class: 'campo' }, h('label', { for: 'maq-exe' }, 'Caminho do executável do Slicer (opcional)'), exeInput, ajudaExe)));
   painel.append(status);
   painel.append(h('div', { class: 'operacao-linha' }, btnGuardar, btnProcurar));
-  painel.append(h('p', { class: 'observacao' }, 'Guardar aqui não altera o assistente nem repõe a configuração inicial. O Slicer Next nunca é escrito por esta aplicação.'));
+  painel.append(h('p', { class: 'observacao' }, 'Guardar aqui não altera o assistente nem repõe a configuração inicial. Os perfis e as pastas dos slicers nunca são escritos por esta aplicação.'));
 }
 
 async function salvarMaquinaAvancado() {
   if (estado.avancado.maquinaSalvando) return;
+  const marca = $('#maq-marca') ? $('#maq-marca').value : marcaAtualId();
   const impressora = $('#maq-impressora') ? $('#maq-impressora').value : impressoraBaseAtual();
   const bico = $('#maq-bico') ? $('#maq-bico').value : '0.4';
   const exe = $('#maq-exe') ? $('#maq-exe').value.trim() : '';
-  if (!['0.25', '0.4', '0.6'].includes(bico)) {
+  if (impressora && !['0.25', '0.4', '0.6'].includes(bico)) {
     definirStatusMaquina('erro', 'O bico tem de ser 0,25, 0,4 ou 0,6 mm.');
     return;
   }
@@ -4065,7 +4168,9 @@ async function salvarMaquinaAvancado() {
   const btn = $('#btn-guardar-maq');
   if (btn) { btn.disabled = true; btn.textContent = 'A guardar…'; btn.setAttribute('aria-busy', 'true'); }
   try {
-    const resp = await api('POST', '/api/assistente', { impressora, bico_mm: bico, slicer_exe: exe });
+    const payload = { marca, slicer_exe: exe };
+    if (impressora) { payload.impressora = impressora; payload.bico_mm = bico; }
+    const resp = await api('POST', '/api/assistente', payload);
     estado.assistente = resp;
     estado.avancado.maquinaSalvando = false;
     estado.avancado.maquinaSujo = false;
@@ -4104,7 +4209,7 @@ async function procurarMaquinaNovamente() {
   const exeAntes = $('#maq-exe') ? $('#maq-exe').value : null;
   const sujoAntes = Boolean(estado.avancado.maquinaSujo);
   estado.avancado.maquinaProcurando = true;
-  definirStatusMaquina('aviso', 'A procurar o Slicer Next…');
+  definirStatusMaquina('aviso', 'A procurar os slicers…');
   const btn = $('#btn-procurar-maq');
   if (btn) { btn.disabled = true; btn.textContent = 'A procurar…'; }
   try {
@@ -4125,16 +4230,17 @@ async function procurarMaquinaNovamente() {
       definirStatusMaquina('aviso', 'Deteção atualizada. As tuas alterações por guardar mantêm-se.');
     } else {
       const det = resp.deteccao || {};
-      const vista = vistaSlicer(det);
-      definirStatusMaquina(vista.instalado ? 'ok' : 'aviso', vista.instalado ? 'Deteção atualizada: Slicer Next encontrado.' : 'Deteção atualizada: não encontrei o Slicer Next neste computador.');
-      toast(vista.instalado ? 'Slicer Next encontrado.' : 'Não encontrei o Slicer Next neste computador.');
+      const detetados = marcasDeteccao(det).filter((x) => x.slicer_instalado).map((x) => x.slicer_nome);
+      definirStatusMaquina(detetados.length ? 'ok' : 'aviso',
+        detetados.length ? 'Deteção atualizada: slicer encontrado.' : 'Deteção atualizada: não encontrei nenhum slicer neste computador.');
+      toast(detetados.length ? 'Slicer encontrado.' : 'Não encontrei nenhum slicer neste computador.');
     }
   } catch (e) {
     if (e && e.codigo === 'sem-servidor') {
       definirStatusMaquina('');
       mostrarErro(e, { contexto: 'maquina', tentar: procurarMaquinaNovamente });
     } else {
-      definirStatusMaquina('erro', limparMensagem(e && e.message) || 'Não consegui procurar o Slicer Next.');
+      definirStatusMaquina('erro', limparMensagem(e && e.message) || 'Não consegui procurar os slicers.');
     }
   } finally {
     estado.avancado.maquinaProcurando = false;
@@ -4720,7 +4826,7 @@ function blocoValidacaoHistorico(plano) {
     badge(fat.ok ? 'Fatiamento OK' : (fat.sem_slicer ? 'Sem Slicer' : 'Fatiamento não passou'), fat.ok ? 'ok' : (fat.sem_slicer ? 'aviso' : 'erro'))));
   if (plano.validado_em || v.validado_em) caixa.append(h('p', {}, `Validado em ${fmtDataHora(plano.validado_em || v.validado_em)}.`));
   if (fat.sem_slicer) {
-    caixa.append(h('p', {}, 'Sem Slicer Next instalado: o ficheiro foi preparado, mas não houve fatiamento de teste nem validação para abertura.'));
+    caixa.append(h('p', {}, 'Sem slicer instalado: o ficheiro foi preparado, mas não houve fatiamento de teste nem validação para abertura.'));
   } else if (fat.ok === false && fat.mensagem) {
     caixa.append(h('p', {}, limparMensagem(fat.mensagem)));
   }
@@ -4738,7 +4844,7 @@ function blocoValidacaoHistorico(plano) {
     if (r.gramas !== null) partes.push(`${fmtNum(r.gramas, 2)} g`);
     if (partes.length) caixa.append(h('p', {}, `Fatiamento de teste: ${partes.join(' · ')}.`));
   }
-  if (plano.aberto_em) caixa.append(h('p', {}, `Slicer Next aberto em ${fmtDataHora(plano.aberto_em)}.`));
+  if (plano.aberto_em) caixa.append(h('p', {}, `slicer aberto em ${fmtDataHora(plano.aberto_em)}.`));
   return caixa;
 }
 
@@ -4840,11 +4946,11 @@ function renderPainelHistorico(painel) {
       class: `btn btn-pequeno ${podeAbrir ? 'btn-primario' : 'btn-secundario'}`, type: 'button',
       disabled: !podeAbrir,
       title: podeAbrir ? '' : 'Só abre depois de uma validação válida do mesmo ficheiro.',
-    }, 'Abrir no Slicer Next');
+    }, 'Abrir no slicer');
     btnAbrir.addEventListener('click', () => abrirPlanoHistorico(p, painel));
     acoes.append(btnAbrir);
     direita.append(acoes);
-    if (!podeAbrir) direita.append(h('p', { class: 'ajuda' }, '«Abrir no Slicer Next» só fica disponível depois de uma validação válida do mesmo ficheiro.'));
+    if (!podeAbrir) direita.append(h('p', { class: 'ajuda' }, '«Abrir no slicer» só fica disponível depois de uma validação válida do mesmo ficheiro.'));
   }
   painel.append(h('div', { class: 'historico' }, esquerda, direita));
 }
@@ -4888,15 +4994,15 @@ async function validarPlanoHistorico(plano, painel) {
   const novoPlano = (dados && dados.plano) || { ...plano, validacao: v };
   atualizarPlanoNoHistorico(novoPlano, painel);
   if (v && v.valido === true) {
-    toast('Validação concluída com sucesso. O ficheiro já pode ser aberto no Slicer Next.');
+    toast('Validação concluída com sucesso. O ficheiro já pode ser aberto no slicer.');
     return;
   }
   const semSlicer = validacaoSemSlicer(v);
   if (semSlicer) {
-    mostrarErro(Object.assign(new Error('Sem Slicer Next'), { codigo: 'sem-slicer-next' }), {
+    mostrarErro(Object.assign(new Error('Sem slicer'), { codigo: 'sem-slicer-next' }), {
       contexto: 'validar', tentar: () => validarPlanoHistorico(novoPlano, painel), avancadoAba: 'maquina',
-      titulo: 'Sem Slicer Next não consigo validar',
-      texto: 'O ficheiro novo foi criado, mas não foi possível validar o fatiamento sem o Slicer Next. Por segurança, não abri o Slicer Next. Indica o caminho em Avançado > Máquina e tenta validar outra vez.',
+      titulo: 'Sem slicer não consigo validar',
+      texto: 'O ficheiro novo foi criado, mas não foi possível validar o fatiamento sem o slicer. Por segurança, não abri o slicer. Indica o caminho em Avançado > Máquina e tenta validar outra vez.',
       mostrarAvancado: true,
     });
   } else {
@@ -4906,7 +5012,7 @@ async function validarPlanoHistorico(plano, painel) {
     mostrarErro(Object.assign(new Error(detalhe), { codigo: 'validacao-fatiamento-falhou' }), {
       contexto: 'validar', tentar: () => validarPlanoHistorico(novoPlano, painel),
       titulo: 'A validação não passou',
-      texto: 'O ficheiro novo foi criado, mas a validação não passou. Por segurança, não abri o Slicer Next. Vê os detalhes no histórico; podes tentar validar outra vez.',
+      texto: 'O ficheiro novo foi criado, mas a validação não passou. Por segurança, não abri o slicer. Vê os detalhes no histórico; podes tentar validar outra vez.',
       icone: 'aviso',
     });
   }
@@ -4914,7 +5020,7 @@ async function validarPlanoHistorico(plano, painel) {
 
 async function abrirPlanoHistorico(plano, painel) {
   if (!podeAbrirPlano(plano)) return;
-  ocupado(true, 'A abrir o Slicer Next com o ficheiro validado…');
+  ocupado(true, 'A abrir o slicer com o ficheiro validado…');
   let erro = null;
   let dados = null;
   try {
@@ -4933,7 +5039,7 @@ async function abrirPlanoHistorico(plano, painel) {
   }
   const novoPlano = (dados && dados.plano) || { ...plano, aberto_em: new Date().toISOString() };
   atualizarPlanoNoHistorico(novoPlano, painel);
-  toast('Slicer Next aberto com o ficheiro validado. Nada foi impresso.');
+  toast('slicer aberto com o ficheiro validado. Nada foi impresso.');
 }
 
 /* ---------- Avançado: dados ---------- */
@@ -5294,7 +5400,7 @@ function renderCorpoPendenteAplicar(corpo, pedido, plano, shaPedido) {
     h('div', { class: 'ficha-item' }, h('p', { class: 'ficha-rotulo' }, 'Objetivo'), h('p', { class: 'ficha-valor' }, rotuloObjetivo(opcoes.objetivo || '—'))),
     h('div', { class: 'ficha-item' }, h('p', { class: 'ficha-rotulo' }, 'Bico'), h('p', { class: 'ficha-valor' }, `${fmtNum(Number(opcoes.bico_mm || 0), 2)} mm`))));
   corpo.append(h('p', { class: 'nota', style: { marginBottom: '12px' } },
-    'Este pedido só cria o ficheiro novo. A validação e a abertura no Slicer Next são pedidas pelo assistente depois; o Slicer só abre se a validação passar. O original fica intacto.'));
+    'Este pedido só cria o ficheiro novo. A validação e a abertura no slicer são pedidas pelo assistente depois; o Slicer só abre se a validação passar. O original fica intacto.'));
 
   if (bloqueios.length) {
     const bloco = h('div', { class: 'aviso-inline erro', role: 'status' },

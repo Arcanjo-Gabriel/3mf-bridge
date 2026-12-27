@@ -192,11 +192,11 @@ def _sha256(caminho: Path) -> str:
 
 # ---- estado ----------------------------------------------------------------
 def _estado() -> dict[str, Any]:
+    assist = assistente.ler()
     try:
-        slicer = slicer_cli.slicker_status()
+        slicer = slicer_cli.slicker_status(marca=assist.get("marca_id"))
     except Exception:
         slicer = {"slicer_instalado": False, "versao": "", "slicer_pode_fatiar": False, "fonte_perfis": "indisponível"}
-    assist = assistente.ler()
     bico = _bico_padrao()
     impressora = _impressora_atual()
     slots = mcp_vista.vista_slots(servico.ler_slots(), bico, impressora=impressora)
@@ -217,6 +217,11 @@ def _estado() -> dict[str, Any]:
         "assistente": {
             "impressora": str(assist.get("impressora") or ""),
             "impressora_id": str(assist.get("impressora_id") or ""),
+            "marca": str(assist.get("marca") or ""),
+            "marca_id": str(assist.get("marca_id") or ""),
+            "backend": str(assist.get("backend") or ""),
+            "slicer": str(assist.get("slicer") or ""),
+            "perfil_id": str(assist.get("perfil_id") or ""),
             "bico_mm": bico,
             "concluido": bool(assist.get("concluido")),
         },
@@ -306,7 +311,8 @@ def _avisos_alterar_slots(atuais: list[dict], propostos: dict[int, dict], mudanc
         ativa_antes = False
         for bico in BICOS:
             try:
-                e = estado_calibracao_slot(antes, str(antes.get("material") or "").strip().upper(), bico)
+                e = estado_calibracao_slot(antes, str(antes.get("material") or "").strip().upper(), bico,
+                                           impressora=_impressora_atual())
                 if e.get("estado") == "ativa":
                     ativa_antes = True
                     break
@@ -598,8 +604,8 @@ def _abrir(plano_id: str) -> dict[str, Any]:
 # ---- descrições e instruções ----------------------------------------------
 DESCRICOES = {
     "estado": (
-        "Passo 1 — Estado do Preparar 3MF. Devolve versão, pasta de dados, Slicer instalado/versão, "
-        "impressora e bico do assistente, os 4 slots (nome, marca, cor, material, calibracao_ativa) e se a "
+        "Passo 1 — Estado do Preparar 3MF. Devolve versão, pasta de dados, slicer instalado/versão, "
+        "marca, impressora e bico do assistente, os 4 slots (nome, marca, cor, material, calibracao_ativa) e se a "
         "IA está configurada/disponível. Não devolve a chave da API nem valores, nomes, fontes ou datas de "
         "calibração. Usa primeiro; não altera nada."
     ),
@@ -640,19 +646,19 @@ DESCRICOES = {
     ),
     "validar": (
         "Passo 6 — Valida o plano já aplicado: estrutura, integridade do ficheiro e fatiamento local de "
-        "teste com o Slicer CLI (pode demorar). Devolve valido, estrutural, fatiamento, "
+        "teste com o CLI do slicer da marca do plano (pode demorar). Devolve valido, estrutural, fatiamento, "
         "arquivo_saida_sha256 e camadas/placa/tempo quando existirem, sem valores de calibração. Não abre o "
-        "Slicer nem imprime. Só depois de valido=true chama abrir."
+        "slicer nem imprime. Só depois de valido=true chama abrir."
     ),
     "abrir": (
-        "Passo 7 (só se o utilizador pedir) — Abre no Slicer Next o 3MF preparado, apenas se a validação "
+        "Passo 7 (só se o utilizador pedir) — Abre no slicer correspondente (Anycubic Slicer Next ou Bambu Studio) o 3MF preparado, apenas se a validação "
         "válida for do mesmo ficheiro. Só abre a janela; não fatia nem imprime. Se ainda não estiver "
         "validado, devolve erro claro e não abre. Nunca chames abrir sem o utilizador pedir."
     ),
 }
 
 INSTRUCTIONS = (
-    "Servidor MCP do Preparar 3MF 0.5.0 para impressoras Anycubic compatíveis (por omissão: Anycubic Kobra S1 Max Combo + ACE 2 Pro).\n\n"
+    "Servidor MCP do Preparar 3MF 0.5.0 para impressoras Anycubic e Bambu Lab compatíveis (por omissão: Anycubic Kobra S1 Max Combo + ACE 2 Pro; a Bambu lê os perfis oficiais do Bambu Studio instalado).\n\n"
     "ORDEM DE USO: 1) estado(); 2) propor_slots() e/ou alterar_slots() se for preciso comparar ou acertar "
     "slots; 3) analisar(caminho) para copiar o ficheiro e obter o trabalho_id; 4) propor_definicoes(trabalho_id) "
     "para gerar o plano; 5) mostra ao utilizador o diff atual→proposto→motivo, os bloqueios e os avisos; "
@@ -667,7 +673,7 @@ INSTRUCTIONS = (
     "CONFIRMAÇÕES: alterar_slots e aplicar criam um pedido e exigem um clique humano na janela; o MCP nunca "
     "confirma nem aplica sozinho. Se a janela estiver fechada, o MCP abre o executável irmão do Preparar 3MF "
     "e espera. Se o utilizador rejeitar, não insistas; devolve estado 'rejeitado'. Sem confirmação, nada é "
-    "guardado nem aplicado. validar pode demorar (Slicer CLI); abrir só é permitido depois de validar com "
+    "guardado nem aplicado. validar pode demorar (CLI do slicer); abrir só é permitido depois de validar com "
     "sucesso o mesmo ficheiro e só quando o utilizador pedir. Cada alteração de slot mostra "
     "atual→proposto→motivo. Se estado() disser assistente.concluido=false, pede ao utilizador para abrir o "
     "Preparar 3MF e concluir o assistente inicial (Slicer, bico e slots) antes de pedir alterar_slots ou "

@@ -211,8 +211,8 @@ def _analisar_cores(cores, tipos, slots) -> tuple[list[dict], list[dict]]:
             cores_src = ", ".join(str(x["cor"]) for x in itens)
             avisos.append(_aviso(
                 "slot-com-varias-cores",
-                f"As cores {cores_src} do ficheiro foram associadas ao mesmo slot físico {slot_i} da ACE. "
-                "O Slicer vai usar a cor do slot nesse slot; duas cores de origem no mesmo slot saem com a mesma cor. Confirma se é intencional.",
+                f"As cores {cores_src} do ficheiro foram associadas ao mesmo slot físico configurado {slot_i}. "
+                "O slicer vai usar a cor do slot nesse slot; duas cores de origem no mesmo slot saem com a mesma cor. Confirma se é intencional.",
                 "aviso",
             ))
     familia_pla = {str(x).strip().upper() for x in tipos if str(x).strip().upper() in ("PLA", "PLA+")}
@@ -220,7 +220,7 @@ def _analisar_cores(cores, tipos, slots) -> tuple[list[dict], list[dict]]:
     if familia_pla and familia_petg:
         avisos.append(_aviso(
             "mistura-pla-petg",
-            "Esta impressão mistura PLA/PLA+ com PETG. Confirma no Slicer Next que os dois materiais têm perfis, temperaturas e ventoinhas próprios, e que a torre de purga está ativa para evitar contaminação.",
+            "Esta impressão mistura PLA/PLA+ com PETG. Confirma no slicer que os dois materiais têm perfis, temperaturas e ventoinhas próprios, e que a torre de purga está ativa para evitar contaminação.",
             "aviso",
         ))
     return resultados, avisos
@@ -669,7 +669,7 @@ def _analisar_stl(path: Path, bico_mm: str = "0.4") -> dict:
             "definicoes": {"presentes": False, "campos": {}, "total_chaves": 0, "metadados_modelo": {}},
             "cores": {"filamentos": [], "correspondencias": [], "limite_delta_e_provisorio": obter_regras()["cor"]["delta_e_maximo"]},
             "gcode_personalizado": {"presente": False, "total": 0, "pausas": 0, "trocas_cor": 0, "trocas_ferramenta": 0, "outros": 0, "itens": []},
-            "avisos": [_aviso("stl-sem-cores", "O STL não contém cores nem definições de impressão; serão necessários o bico, os slots e o perfil no Slicer Next.", "info")] + avisos_geo,
+            "avisos": [_aviso("stl-sem-cores", "O STL não contém cores nem definições de impressão; serão necessários o bico, os slots e o perfil no slicer.", "info")] + avisos_geo,
             "hashes": {"ficheiro_sha256": hashlib.sha256(dados).hexdigest(), "geometria_sha256": h.hexdigest(), "pintura_sha256": hashlib.sha256(b"").hexdigest()},
         }
     # ASCII: análise conservadora, sem tentar corrigir geometria.
@@ -723,7 +723,7 @@ def _analisar_stl(path: Path, bico_mm: str = "0.4") -> dict:
         "definicoes": {"presentes": False, "campos": {}, "total_chaves": 0, "metadados_modelo": {}},
         "cores": {"filamentos": [], "correspondencias": [], "limite_delta_e_provisorio": obter_regras()["cor"]["delta_e_maximo"]},
         "gcode_personalizado": {"presente": False, "total": 0, "pausas": 0, "trocas_cor": 0, "trocas_ferramenta": 0, "outros": 0, "itens": []},
-        "avisos": [_aviso("stl-sem-cores", "O STL não contém cores nem definições de impressão; serão necessários o bico, os slots e o perfil no Slicer Next.", "info")] + avisos_geo,
+        "avisos": [_aviso("stl-sem-cores", "O STL não contém cores nem definições de impressão; serão necessários o bico, os slots e o perfil no slicer.", "info")] + avisos_geo,
         "hashes": {"ficheiro_sha256": hashlib.sha256(dados).hexdigest(), "geometria_sha256": h.hexdigest(), "pintura_sha256": hashlib.sha256(b"").hexdigest()},
     }
 

@@ -26,6 +26,7 @@ from motor import VERSAO
 from motor.analisar import analisar
 from motor.caminhos import app_dir, backups_dir, cache_dir, logs_dir, temp_dir
 from motor.calibracoes import estado_calibracao_slot, guardar_calibracao, listar_calibracoes, remover_calibracao
+from motor.impressoras import marcas_disponiveis
 from motor.caminhos import dados_dir, dados_base_dir, dados_base_dir as _db
 from motor.comparacao import comparar_plano
 from motor.cores import normalizar_cor
@@ -34,6 +35,7 @@ from motor.abrir import abrir_plano
 from motor.preparar import _sha_file, _escrever_json, _relatorio_plano, aplicar, propor, validar
 from motor.regras import _validar as validar_regras, caminho_regras, ler_yaml, limpar_cache as limpar_cache_regras, resumo_regras, obter_regras
 from ponte_slicer import cli
+from ponte_slicer.marcas import marca_de_impressora
 from . import assistente, escritas
 from .migracao import normalizar_slots
 
@@ -211,6 +213,23 @@ def carregar_plano(pid: str) -> dict:
         raise ErroPreparacao("plano-inexistente", "O plano já não existe ou não é legível. Propõe de novo.") from e
     if not isinstance(plano, dict) or plano.get("plano_id") != pid:
         raise ErroPreparacao("plano-invalido", "O ficheiro de plano não é válido.")
+    # Planos antigos não traziam marca/backend; a omissão histórica é Anycubic.
+    op = plano.get("opcoes")
+    if isinstance(op, dict):
+        m = marca_de_impressora(op.get("impressora"), op.get("marca_id") or op.get("marca"))
+        op.setdefault("marca", m.nome)
+        op.setdefault("marca_id", m.id)
+        op.setdefault("backend", m.backend)
+        op.setdefault("slicer", m.slicer_nome)
+        op.setdefault("perfil_id", op.get("impressora") or "")
+    fonte = plano.get("fonte")
+    if isinstance(fonte, dict):
+        m2 = marca_de_impressora(op.get("impressora") if isinstance(op, dict) else None,
+                                 (op or {}).get("marca_id") if isinstance(op, dict) else None)
+        fonte.setdefault("marca", m2.nome)
+        fonte.setdefault("marca_id", m2.id)
+        fonte.setdefault("backend", m2.backend)
+        fonte.setdefault("slicer_nome", m2.slicer_nome)
     return plano
 
 
@@ -236,6 +255,14 @@ def _anexar_sha(plano: dict, p: Path) -> dict:
 
 
 def estado() -> dict:
+    marcas = []
+    try:
+        marcas = marcas_disponiveis()
+    except Exception:
+        marcas = []
+    slicers = {m.get("marca_id"): m for m in marcas if isinstance(m, dict)}
+    slicer_padrao = cli.slicker_status()
+    slicer_actual = slicers.get(assistente.ler().get("marca_id")) or slicer_padrao
     return {
         "versao": VERSAO, "dados_dir": str(dados_dir()), "dados_base_dir": str(dados_base_dir()),
         "programa_dir": str(app_dir()), "cache_dir": str(cache_dir()), "tmp_dir": str(temp_dir()),
@@ -243,13 +270,14 @@ def estado() -> dict:
         "appimage": bool(os.environ.get("APPIMAGE")),
         "modo": "appimage" if os.environ.get("APPIMAGE") else ("portatil" if getattr(sys, "frozen", False) else "fonte"),
         "slicer": cli.slicker_status(), "ia": config_publica(),
+        "marcas": marcas, "slicers": slicers, "slicer_atual": slicer_actual,
         "calibracoes_total": len(listar_calibracoes()),
         "assistente_concluido": bool(assistente.ler().get("concluido")),
         "nunca_imprime": True, "nunca_altera_original": True, "nunca_escreve_no_slicer": True,
         "avisos": [
-            "O programa nunca envia para a impressora nem inicia impressões; a ordem de impressão é dada por ti no Slicer Next.",
+            "O programa nunca envia para a impressora nem inicia impressões; a ordem de impressão é dada por ti no slicer.",
             "O original nunca é alterado; cada Aplicar cria uma nova pasta de saída.",
-            "O Slicer Next é lido e chamado diretamente; os perfis instalados têm prioridade sobre a cópia incluída.",
+            "Os slicers suportados são lidos e chamados diretamente; os perfis oficiais instalados são usados sem escrita.",
         ],
     }
 
@@ -316,6 +344,8 @@ def listar_planos(limite: int = 30) -> list[dict]:
                 "plano_id": pl["plano_id"], "criado_em": pl.get("criado_em"), "atualizado_em": pl.get("atualizado_em"),
                 "tipo": pl.get("tipo"), "objetivo": (pl.get("opcoes") or {}).get("objetivo"),
                 "bico_mm": (pl.get("opcoes") or {}).get("bico_mm"),
+                "marca": (pl.get("opcoes") or {}).get("marca") or (pl.get("fonte") or {}).get("marca") or "Anycubic",
+                "marca_id": (pl.get("opcoes") or {}).get("marca_id") or (pl.get("fonte") or {}).get("marca_id") or "anycubic",
                 "nome_ficheiro": ((pl.get("analise") or {}).get("ficheiro") or {}).get("nome", ""),
                 "pode_aplicar": bool(pl.get("pode_aplicar")), "ia": (pl.get("ia") or {}).get("estado"),
                 "aplicado": bool(pl.get("aplicado_em")), "validado": bool((pl.get("validacao") or {}).get("valido")),
@@ -370,11 +400,15 @@ def propor_trabalho(tid: str, bico: str, objetivo: str, usar_ia: bool = True) ->
     except Exception as e:
         comp = {"disponivel": False, "executado": False, "motivo": f"A comparação de fatiamento falhou ({type(e).__name__}); o plano por regras mantém-se.", "antes": None, "depois": None, "diferenca": None}
     plano["comparacao"] = comp
-    if not comp.get("disponivel") and "Sem Slicer" in str(comp.get("motivo") or ""):
-        if not any(a.get("codigo") == "sem-slicer-next" for a in plano.get("avisos", []) if isinstance(a, dict)):
+    if not comp.get("disponivel") and ("Sem Slicer" in str(comp.get("motivo") or "") or "Sem Bambu Studio" in str(comp.get("motivo") or "")):
+        m = marca_de_impressora((plano.get("opcoes") or {}).get("impressora"), (plano.get("opcoes") or {}).get("marca_id"))
+        codigo_aviso = "sem-slicer-next" if m.id == "anycubic" else "sem-slicer"
+        if not any(a.get("codigo") == codigo_aviso for a in plano.get("avisos", []) if isinstance(a, dict)):
+            texto = ("Sem Slicer Next instalado: o ficheiro foi preparado com os perfis incluídos, mas não houve fatiamento de teste nem comparação antes/depois."
+                     if m.id == "anycubic" else
+                     f"Sem {m.slicer_nome} instalado: o ficheiro foi preparado com os perfis oficiais, mas não houve fatiamento de teste nem comparação antes/depois.")
             plano.setdefault("avisos", []).append({
-                "codigo": "sem-slicer-next", "nivel": "aviso",
-                "mensagem": "Sem Slicer Next instalado: o ficheiro foi preparado com os perfis incluídos, mas não houve fatiamento de teste nem comparação antes/depois.",
+                "codigo": codigo_aviso, "nivel": "aviso", "mensagem": texto,
             })
     plano["ficheiro_original"] = {"nome": t["nome"], "trabalho_id": t["trabalho_id"]}
     p, sha = salvar_plano(plano)

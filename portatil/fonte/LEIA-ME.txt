@@ -1,10 +1,10 @@
 Preparar 3MF 0.5.0 — Windows portátil
 ======================================
 
-Prepara ficheiros 3MF e STL para impressoras Anycubic compatíveis (por omissão,
-Anycubic Kobra S1 Max Combo com ACE 2 Pro).
+Prepara ficheiros 3MF e STL para impressoras Anycubic e Bambu Lab compatíveis
+(por omissão, Anycubic Kobra S1 Max Combo com ACE 2 Pro).
 Nunca imprime, nunca envia para a impressora e nunca altera o teu ficheiro
-original. Cada Aplicar cria um ficheiro novo; a abertura no Slicer Next só
+original. Cada Aplicar cria um ficheiro novo; a abertura no slicer da marca só
 acontece depois de validar o mesmo ficheiro.
 
 Podes mudar o idioma da interface no seletor do cabeçalho: Português, English
@@ -14,8 +14,10 @@ NÃO PRECISA DE INSTALADOR NEM DE PYTHON
 ---------------------------------------
 Extrai a pasta Preparar3MF e abre Preparar3MF.exe. Os dados ficam na pasta
 dados ao lado do executável. Não há instalação, registry nem atalhos criados
-pelo programa. Para usar sozinho só precisas do Anycubic Slicer Next instalado
-e do browser que já vem com o Windows (Edge). O Preparar 3MF usa o browser do
+pelo programa. Para usar sozinho precisas do Anycubic Slicer Next (perfis
+Anycubic incluídos como reserva) e, se quiseres impressoras Bambu Lab, do Bambu
+Studio instalado (os perfis oficiais Bambu são lidos do teu computador e não
+são redistribuídos no pacote), além do browser que já vem com o Windows (Edge). O Preparar 3MF usa o browser do
 sistema como janela da aplicação, com um perfil isolado dentro de dados\navegador.
 
 A pasta inclui também Preparar3MF-MCP.exe, o executável de consola usado pelo
@@ -23,9 +25,12 @@ DeepSeek Harness, Claude Code e Antigravity. Não é preciso abri-lo à mão.
 
 PRIMEIRA ABERTURA
 -----------------
-1. O assistente procura o Slicer Next, as impressoras Anycubic com perfis
-   oficiais completos e o bico habitual (0,25/0,4/0,6 mm). Escolhe a tua
-   impressora e confirma com um clique; podes mudar depois em Avançado > Máquina.
+1. O assistente procura os slicers suportados, as impressoras com perfis
+   oficiais completos agrupadas por marca e o bico habitual. A Anycubic mantém
+   a Kobra S1 Max Combo + ACE 2 Pro como omissão (bicos 0,25/0,4/0,6 mm); a
+   Bambu Lab aparece quando o Bambu Studio está instalado (primeiro lote:
+   bicos 0,4/0,6 mm). Escolhe a tua impressora e confirma com um clique; podes
+   mudar depois em Avançado > Máquina.
 2. Preenche material, marca e cor de cada slot (na S1 Max Combo + ACE 2 Pro são
    4 slots). As cores têm seletor. Marca é opcional; "Sem bobina" deixa o slot livre.
 3. A IA é opcional: escolhe o fornecedor, cola a chave e clica Testar. Podes
@@ -40,9 +45,9 @@ na pasta original; o histórico dela não é importado.
 USO DIÁRIO
 ----------
 Arrasta o 3MF/STL para a janela (ou clica para escolher), escolhe o objetivo e
-clica Rever resumo. Confirma uma vez em "Confirmar e abrir no Slicer Next".
+clica Rever resumo. Confirma uma vez em "Confirmar e abrir no slicer".
 O programa cria um ficheiro novo, valida-o (incluindo fatiamento local de teste,
-se o Slicer Next estiver instalado) e só abre a janela do Slicer se a validação
+se o slicer da marca estiver instalado) e só abre a janela desse slicer se a validação
 passar. O botão Abrir pasta abre a pasta de dados; no resultado há também
 "Abrir pasta" da saída.
 
@@ -61,7 +66,7 @@ IA E PRIVACIDADE
 - A IA recebe só um resumo da análise, nunca o ficheiro nem o caminho local.
   Valores fora dos limites, campos desconhecidos ou propostas sobre campos com
   calibração aceite são recusados; a calibração aceite prevalece sempre.
-- A aplicação nunca imprime nem envia para a impressora. O Slicer Next é aberto
+- A aplicação nunca imprime nem envia para a impressora. O slicer da marca é aberto
   apenas na janela; fatiar e mandar imprimir são cliques teus.
 
 LIGAÇÕES A ASSISTENTES
@@ -73,7 +78,7 @@ O botão Testar confirma a configuração e fala com o servidor MCP.
 
 No DeepSeek Harness, Ligar substitui na lista de bundles do perfil cad3d o
 plugin 0.3.0 (dsh-3mf-prep) por este plugin (dsh-3mf-portable), sem apagar a
-pasta antiga nem pastas de versões/plugins antigos. O plugin novo está em ..\plugin (ou numa
+pasta antiga. O plugin novo está em ..\plugin (ou numa
 cópia plugin-dsh dentro desta pasta) e não contém motor nem dados.
 Nos pacotes limpos (zip/tar), a cópia plugin-dsh é um modelo portátil sem
 caminhos de outra máquina: usa Avançado > Ligações > Ligar/Religar para
@@ -104,27 +109,28 @@ Fora dessa pasta só toca nos ficheiros de ligação que mostra e autorizas:
   cordis.patch.yml do plugin;
 - ~/.claude.json (Claude Code);
 - ~/.gemini/config/mcp_config.json (Antigravity).
-Cópias de segurança ficam em dados\backups\ligacoes. O Slicer Next escreve os
-seus próprios perfis/cache/logs quando é aberto; o Preparar 3MF só lê perfis
-e nunca escreve na pasta do Slicer. O browser pode escrever os seus próprios
+Cópias de segurança ficam em dados\backups\ligacoes. O Slicer Next e o Bambu
+Studio escrevem os seus próprios perfis/cache/logs quando são abertos; o Preparar
+3MF só lê perfis oficiais e nunca escreve nas pastas dos slicers. O browser pode escrever os seus próprios
 registos de atualização/crash fora do perfil isolado. A lista completa está
 em Avançado > Dados > "O que é escrito fora desta pasta".
 
 O QUE NUNCA É ALTERADO
 ----------------------
-- O ficheiro original (3MF/STL) e pastas de versões/plugins antigos.
-- Os perfis do Anycubic Slicer Next.
+- O ficheiro original (3MF/STL) e pastas de versões/plugins antigas.
+- Os perfis do Anycubic Slicer Next e do Bambu Studio.
 - Geometria, pintura e G-code personalizado do 3MF (os membros não alterados
   são copiados byte a byte; sem trimesh).
 - post_process é removido da configuração final, como na 0.4.0.
 - A calibração aceite não é substituída por regras nem pela IA.
 
-TESTAR NO SLICER NEXT (cliques)
--------------------------------
-Depois de abrir o 3MF preparado no Slicer Next:
+TESTAR NO SLICER (cliques)
+--------------------------
+Depois de abrir o 3MF preparado no slicer da marca (Anycubic Slicer Next ou
+Bambu Studio):
 1. Confirma a impressora selecionada (por omissão, Anycubic Kobra S1 Max) e o
    bico escolhido.
-2. Confirma a placa texturizada e o processo Standard.
+2. Confirma a placa, o processo e o perfil de filamento oficiais.
 3. Confirma as cores de cada objeto, torre de purga/suportes e costuras.
 4. Confirma pausas/trocas de cor e suportes.
 5. Confirma a primeira camada.
@@ -132,14 +138,21 @@ Depois de abrir o 3MF preparado no Slicer Next:
 
 TESTES E LIMITAÇÕES CONHECIDAS
 ------------------------------
-- A suite automática inclui os 86 testes herdados da 0.4.0 (adaptados à remoção
-  do fornecedor sem chave) e testes novos de portabilidade, migração, IA,
-  pedidos pendentes, MCP, ligações, OpenRouter e impressoras: 165 testes. Ver estado.md.
+- A suite automática tem 179 testes: inclui os testes herdados, portabilidade,
+  migração, IA, pedidos pendentes, MCP, ligações, OpenRouter, impressoras,
+  idiomas e os novos testes multi-marca/Bambu (alguns saltam se o Bambu Studio
+  não estiver instalado). Ver HANDOFF.md e estado.md.
 - O executável Windows foi testado sem Python no PATH; o AppImage Linux foi
   compilado/testado em Fedora 45 WSL2 (e não em Nobara nem num Fedora físico).
-  O Slicer Next em Linux não foi testado; sem Slicer a validação estrutural
+  O Slicer Next e o Bambu Studio em Linux não foram testados; sem slicer a validação estrutural
   passa mas não há fatiamento de teste nem abertura.
-- A aceitação visual humana no Slicer Next continua a ser necessária.
+- A aceitação visual humana no Slicer Next/Bambu Studio continua a ser necessária.
+- O suporte Bambu foi validado localmente com o Bambu Studio 02.09.02.65 (A1,
+  bico 0,4 mm): um STL e a amostra 3MF multicor foram gerados, aplicados,
+  validados e fatiados pelo CLI; o original ficou intacto. A aceitação visual na
+  janela do Bambu Studio e a impressão física continuam por fazer. O AMS e o
+  multicor físico não foram validados; os bicos Bambu 0,2/0,8 mm não são
+  oferecidos nesta versão.
 - O Claude Code foi instalado para teste; a configuração foi reconhecida pelo
   CLI e o MCP respondeu à sonda, mas não foi feita uma sessão real de modelo
   nem o health-check do Claude Code.

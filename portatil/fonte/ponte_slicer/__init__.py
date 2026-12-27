@@ -1,1 +1,1 @@
-"""Ligação direta ao Anycubic Slicer Next (perfis + CLI)."""
+"""Ligação direta aos slicers suportados (perfis + CLI): Anycubic Slicer Next e Bambu Studio."""

@@ -1,119 +1,61 @@
-"""Catálogo de perfis do Slicer Next, só de leitura.
+"""Catálogo de perfis dos slicers suportados, só de leitura.
 
-Prioridade:
-1. perfis do Slicer instalado (recursos da instalação e pasta de sistema do
-   utilizador, apenas lidos);
-2. perfis do utilizador do Slicer instalado (apenas lidos);
-3. cópia incluída no pacote (usada quando o Slicer não está instalado).
+A Anycubic Slicer Next mantém a prioridade histórica: perfis do Slicer
+instalado, pasta do utilizador e cópia incluída como fallback. A Bambu Studio
+lê os perfis oficiais BBL da instalação local e da pasta do utilizador; não há
+cópia incluída de perfis Bambu no pacote.
 
-Nunca se lê nem escreve em pastas de plugins/dados externos nem no plugin antigo. A pasta de
-dados do Slicer nunca é escrita por este módulo.
+Nunca se escreve na pasta de dados dos slicers nem se usam dados de projetos
+antigos. A escolha de marca é explícita; sem marca, a omissão é Anycubic.
 """
 
 from __future__ import annotations
 
+import copy
 import json
-import os
 import re
-import shutil
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from motor.caminhos import recursos_dir
+from .marcas import (
+    Marca, fonte_perfis, localizar_dados as _localizar_dados, localizar_exe as _localizar_exe,
+    marca_de_impressora, obter_marca, versao_slicer,
+)
 
 KINDS = ("machine", "process", "filament")
 NOMES_EXE = {"nt": "AnycubicSlicerNext.exe", "posix": "AnycubicSlicerNext"}
+_IDENTIDADE_INCLUDE = {
+    "name", "type", "from", "inherits", "instantiation", "include", "setting_id",
+}
 
 
 def _windows_data_candidates() -> list[Path]:
-    out = []
-    if os.environ.get("APPDATA"):
-        out.append(Path(os.environ["APPDATA"]) / "AnycubicSlicerNext")
-    if os.environ.get("LOCALAPPDATA"):
-        out.append(Path(os.environ["LOCALAPPDATA"]) / "AnycubicSlicerNext")
-    return out
+    # Compatibilidade com código/testes antigos: dados da omissão Anycubic.
+    from .marcas import _anycubic_data_candidates
+    return _anycubic_data_candidates()
 
 
 def _linux_data_candidates() -> list[Path]:
-    home = Path.home()
-    return [home / ".config" / "AnycubicSlicerNext",
-            home / ".var" / "app" / "AnycubicSlicerNext" / "config" / "AnycubicSlicerNext",
-            home / "snap" / "anycubicslicernext" / "current" / ".config" / "AnycubicSlicerNext"]
+    from .marcas import _anycubic_data_candidates
+    return _anycubic_data_candidates()
 
 
 def _exe_candidates() -> list[Path]:
-    envs = [os.environ.get("PREPARAR3MF_SLICER_EXE"), os.environ.get("ANYCUBIC_SLICER_EXE")]
-    out = [Path(e).expanduser() for e in envs if e]
-    if os.name == "nt":
-        for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
-            if base:
-                out.append(Path(base) / "AnycubicSlicerNext" / "AnycubicSlicerNext.exe")
-        out.append(Path("C:/Program Files/AnycubicSlicerNext/AnycubicSlicerNext.exe"))
-    else:
-        which = shutil.which("AnycubicSlicerNext") or shutil.which("anycubicslicernext")
-        if which:
-            out.append(Path(which))
-        home = Path.home()
-        out += [Path("/opt/AnycubicSlicerNext/AnycubicSlicerNext"),
-                Path("/opt/anycubic-slicer-next/AnycubicSlicerNext"),
-                Path("/usr/bin/AnycubicSlicerNext"),
-                Path("/usr/local/bin/AnycubicSlicerNext"),
-                home / ".local" / "bin" / "AnycubicSlicerNext",
-                home / "Applications" / "AnycubicSlicerNext.AppImage"]
-    return out
+    from .marcas import _anycubic_exe_candidates
+    return _anycubic_exe_candidates()
 
 
-def _data_candidates() -> list[Path]:
-    env = os.environ.get("ANYCUBIC_SLICER_DATA") or os.environ.get("PREPARAR3MF_SLICER_DATA")
-    out = [Path(env).expanduser()] if env else []
-    out += _windows_data_candidates() if os.name == "nt" else _linux_data_candidates()
-    return out
+def localizar_exe(marca=None) -> Path | None:
+    return _localizar_exe(marca)
 
 
-def localizar_exe() -> Path | None:
-    if os.environ.get("PREPARAR3MF_IGNORAR_SLICER") == "1":
-        return None
-    for p in _exe_candidates():
-        try:
-            if p.is_file():
-                return p.resolve()
-        except OSError:
-            continue
-    return None
+def localizar_dados_instalados(marca=None) -> Path | None:
+    return _localizar_dados(marca)
 
 
-def localizar_dados_instalados() -> Path | None:
-    if os.environ.get("PREPARAR3MF_IGNORAR_SLICER") == "1":
-        return None
-    for p in _data_candidates():
-        try:
-            if p.is_dir() and ((p / "system").is_dir() or (p / "AnycubicSlicerNext.conf").is_file()):
-                return p.resolve()
-        except OSError:
-            continue
-    return None
-
-
-@dataclass
-class Preset:
-    name: str
-    kind: str
-    source: str          # "pacote" | "slicer-instalado" | "utilizador"
-    path: Path
-    raw: dict = field(repr=False)
-
-    @property
-    def visible(self) -> bool:
-        return self.source == "utilizador" or str(self.raw.get("instantiation", "true")).lower() == "true"
-
-    @property
-    def installed(self) -> bool:
-        return self.source in ("slicer-instalado", "utilizador")
-
-
-def _ler_conf(data: Path) -> dict:
-    path = data / "AnycubicSlicerNext.conf"
+def _ler_conf(data: Path, nome_conf: str) -> dict:
+    path = data / nome_conf
     try:
         text = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
@@ -126,74 +68,98 @@ def _ler_conf(data: Path) -> dict:
     return conf if isinstance(conf, dict) else {}
 
 
+@dataclass
+class Preset:
+    name: str
+    kind: str
+    source: str          # "pacote" | "slicer-instalado" | "utilizador"
+    path: Path
+    raw: dict = field(repr=False)
+    marca: str = "anycubic"
+
+    @property
+    def visible(self) -> bool:
+        return self.source == "utilizador" or str(self.raw.get("instantiation", "true")).lower() == "true"
+
+    @property
+    def installed(self) -> bool:
+        return self.source in ("slicer-instalado", "utilizador")
+
+
 class PresetStore:
-    def __init__(self) -> None:
+    def __init__(self, marca=None) -> None:
+        self.marca_obj: Marca = obter_marca(marca)
+        self.marca = self.marca_obj.id
+        self._resolve_cache: dict[tuple[int, str], dict] = {}
         self.reload()
 
     def reload(self) -> None:
-        self.exe = localizar_exe()
-        self.data = localizar_dados_instalados()
-        self.bundled_root = recursos_dir() / "perfis-slicer"
-        self.conf = _ler_conf(self.data) if self.data else {}
+        self._resolve_cache = {}
+        self.exe = _localizar_exe(self.marca)
+        self.data = _localizar_dados(self.marca)
+        self.bundled_root = (recursos_dir() / "perfis-slicer") if self.marca_obj.bundled else None
+        self.conf = _ler_conf(self.data, self.marca_obj.conf_nome) if self.data else {}
         user_folder = (self.conf.get("app") or {}).get("preset_folder") or "default"
         presets: dict[str, dict[str, Preset]] = {k: {} for k in KINDS}
         shadowed: dict[str, dict[str, Preset]] = {k: {} for k in KINDS}
         origens: list[str] = []
 
-        def scan_root(root: Path, source: str, kinds: tuple[str, ...] = KINDS) -> None:
+        def carregar(kind: str, path: Path, source: str) -> None:
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                return
+            if not isinstance(raw, dict) or raw.get("type") == "machine_model":
+                return
+            name = raw.get("name") or path.stem
+            if isinstance(name, str):
+                presets[kind][name] = Preset(name, kind, source, path, raw, self.marca)
+
+        def scan_vendor(root: Path, source: str, kinds: tuple[str, ...] = KINDS) -> None:
+            """root contém diretamente machine/process/filament."""
             if not root.is_dir():
                 return
             origens.append(str(root))
-            for vendor in sorted(p for p in root.iterdir() if p.is_dir()):
-                for kind in kinds:
-                    for path in sorted((vendor / kind).rglob("*.json")):
-                        try:
-                            raw = json.loads(path.read_text(encoding="utf-8-sig"))
-                        except (OSError, ValueError):
-                            continue
-                        if not isinstance(raw, dict) or raw.get("type") == "machine_model":
-                            continue
-                        name = raw.get("name") or path.stem
-                        if isinstance(name, str):
-                            presets[kind][name] = Preset(name, kind, source, path, raw)
+            for kind in kinds:
+                pasta = root / kind
+                if not pasta.is_dir():
+                    continue
+                for path in sorted(pasta.rglob("*.json")):
+                    carregar(kind, path, source)
 
-        # 1. Cópia incluída primeiro (fallback), 2. instalação por cima.
-        if self.bundled_root.is_dir():
-            scan_root(self.bundled_root, "pacote")
+        def scan_vendors(root: Path, source: str) -> None:
+            """root contém pastas por fabricante; lê só a pasta da marca."""
+            if not root.is_dir():
+                return
+            vendor = root / self.marca_obj.vendor
+            if vendor.is_dir():
+                scan_vendor(vendor, source)
+                return
+            # Alguns perfis antigos guardam o fabricante com outra capitalização.
+            for filho in sorted(p for p in root.iterdir() if p.is_dir()):
+                if filho.name.casefold() == self.marca_obj.vendor.casefold():
+                    scan_vendor(filho, source)
+                    return
+
+        # 1. Cópia incluída (só Anycubic), 2. instalação por cima.
+        if self.bundled_root is not None:
+            scan_vendors(self.bundled_root, "pacote")
         if self.exe is not None:
-            scan_root(self.exe.parent / "resources" / "profiles", "slicer-instalado")
+            scan_vendors(self.exe.parent / "resources" / "profiles", "slicer-instalado")
         if self.data is not None:
             system_dir = self.data / "system"
-            if system_dir.is_dir():
-                origens.append(str(system_dir))
-                for vendor in sorted(p for p in system_dir.iterdir() if p.is_dir()):
-                    for kind in KINDS:
-                        for path in sorted((vendor / kind).rglob("*.json")):
-                            try:
-                                raw = json.loads(path.read_text(encoding="utf-8-sig"))
-                            except (OSError, ValueError):
-                                continue
-                            if not isinstance(raw, dict) or raw.get("type") == "machine_model":
-                                continue
-                            name = raw.get("name") or path.stem
-                            if isinstance(name, str):
-                                presets[kind][name] = Preset(name, kind, "slicer-instalado", path, raw)
+            scan_vendors(system_dir, "slicer-instalado")
             user_root = self.data / "user" / user_folder
             if user_root.is_dir():
                 for kind in KINDS:
                     system = dict(presets[kind])
                     origens.append(str(user_root / kind))
-                    for path in sorted((user_root / kind).rglob("*.json")):
-                        try:
-                            raw = json.loads(path.read_text(encoding="utf-8-sig"))
-                        except (OSError, ValueError):
-                            continue
-                        if not isinstance(raw, dict) or raw.get("type") == "machine_model":
-                            continue
-                        name = raw.get("name") or path.stem
-                        if isinstance(name, str):
-                            presets[kind][name] = Preset(name, kind, "utilizador", path, raw)
-                    shadowed[kind] = {n: p for n, p in system.items() if presets[kind][n] is not p}
+                    pasta = user_root / kind
+                    if not pasta.is_dir():
+                        continue
+                    for path in sorted(pasta.rglob("*.json")):
+                        carregar(kind, path, "utilizador")
+                    shadowed[kind] = {n: p for n, p in system.items() if presets[kind].get(n) is not p}
         self.user_folder = user_folder
         self.presets = presets
         self.shadowed = shadowed
@@ -227,37 +193,64 @@ class PresetStore:
                 return fitting[0]
             base = [p for p in fitting if p.name.split(" @")[0].strip().lower() == lowered]
             if len(base) > 1:
-                base = [p for p in base if not p.installed or p.name.startswith("Anycubic")]
+                base = [p for p in base if not p.installed or p.name.startswith(self.marca_obj.prefixo_perfis)]
             if len(base) == 1:
                 return base[0]
             matches = fitting or matches
         nomes = ", ".join(sorted(p.name for p in matches)[:15])
         raise LookupError(f"'{name}' é ambíguo para {kind}; candidatos: {nomes}")
 
-    def resolve(self, kind: str, name: str) -> dict:
+    def _resolve_preset(self, kind: str, preset: Preset, ativos: set[int]) -> dict:
+        """Resolve herança e includes de um preset, com deteção de ciclos."""
+        cache_key = (id(preset), kind)
+        if cache_key in self._resolve_cache:
+            return copy.deepcopy(self._resolve_cache[cache_key])
+        if id(preset) in ativos:
+            raise ValueError(f"Ciclo de herança no perfil '{preset.name}'.")
+        ativos = set(ativos)
+        ativos.add(id(preset))
         chain: list[Preset] = []
-        seen: set[int] = set()
-        preset: Preset | None = self.get(kind, name)
-        while preset is not None:
-            if id(preset) in seen:
-                raise ValueError(f"Ciclo de herança no perfil '{preset.name}'.")
-            seen.add(id(preset))
-            chain.append(preset)
-            parent = preset.raw.get("inherits") or ""
-            preset = self._parent(kind, preset)
-            if parent and preset is None:
+        p: Preset | None = preset
+        vistos: set[int] = set()
+        while p is not None:
+            if id(p) in vistos:
+                raise ValueError(f"Ciclo de herança no perfil '{p.name}'.")
+            vistos.add(id(p))
+            chain.append(p)
+            parent = p.raw.get("inherits") or ""
+            p = self._parent(kind, p)
+            if parent and p is None:
                 raise LookupError(f"{kind} '{chain[-1].name}' herda de '{parent}', que não existe.")
         merged: dict = {}
-        for p in reversed(chain):
-            merged.update(p.raw)
+        for base in reversed(chain):
+            for inc in base.raw.get("include") or []:
+                if not isinstance(inc, str) or not inc.strip():
+                    continue
+                inc_preset = self.presets[kind].get(inc)
+                if inc_preset is None or id(inc_preset) in ativos:
+                    continue
+                inc_cfg = self._resolve_preset(kind, inc_preset, ativos)
+                for k, v in inc_cfg.items():
+                    if k not in _IDENTIDADE_INCLUDE and not k.startswith("_"):
+                        merged[k] = copy.deepcopy(v)
+            for k, v in base.raw.items():
+                if k == "include":
+                    continue
+                merged[k] = copy.deepcopy(v)
         top = chain[0]
         merged["name"] = top.name
         merged["type"] = kind
         merged["inherits"] = ""
-        # O CLI do Slicer (BambuStudio) só aceita "system" ou "User" aqui.
+        merged.pop("include", None)
+        # O CLI só aceita "system" ou "User" aqui.
         merged["from"] = "system" if top.source != "utilizador" else "User"
         merged["_origem_pacote"] = top.source
+        self._resolve_cache[cache_key] = copy.deepcopy(merged)
         return merged
+
+    def resolve(self, kind: str, name: str) -> dict:
+        preset = self.get(kind, name)
+        return self._resolve_preset(kind, preset, set())
 
     def system_root_name(self, kind: str, name: str) -> str:
         seen: set[int] = set()
@@ -275,6 +268,8 @@ class PresetStore:
         except (LookupError, ValueError):
             return False
         compatible = cfg.get("compatible_printers") or []
+        if isinstance(compatible, str):
+            compatible = [compatible]
         if not compatible:
             return True
         return printer in compatible or self.system_root_name("machine", printer) in compatible
@@ -293,7 +288,7 @@ class PresetStore:
                 if not compatible and not include_incompatible:
                     continue
             item = {"name": p.name, "source": p.source, "origem_instalada": p.installed,
-                    "caminho": str(p.path)}
+                    "caminho": str(p.path), "marca": self.marca}
             if p.source == "utilizador":
                 item["inherits"] = p.raw.get("inherits", "")
             if printer and kind != "machine" and not compatible:
@@ -303,10 +298,16 @@ class PresetStore:
         return out
 
     def status(self) -> dict:
-        version = (self.conf.get("app") or {}).get("version") or ""
+        version = (self.conf.get("app") or {}).get("version") or versao_slicer(
+            self.marca, conf=self.conf, exe=self.exe)
         counts = {k: sum(p.visible for p in self.presets[k].values()) for k in KINDS}
         instalados = sum(1 for k in KINDS for p in self.presets[k].values() if p.installed and p.visible)
         return {
+            "marca": self.marca,
+            "marca_id": self.marca_obj.id,
+            "marca_nome": self.marca_obj.nome,
+            "backend": self.marca_obj.backend,
+            "slicer_nome": self.marca_obj.slicer_nome,
             "exe": str(self.exe) if self.exe else "",
             "exe_existe": bool(self.exe),
             "versao": version,
@@ -314,8 +315,9 @@ class PresetStore:
             "perfis": counts,
             "perfis_instalados_visiveis": instalados,
             "perfis_do_pacote": sum(p.visible for k in KINDS for p in self.presets[k].values() if p.source == "pacote"),
-            "prioridade": "Slicer instalado > cópia incluída",
+            "prioridade": "Slicer instalado > cópia incluída" if self.marca_obj.bundled else "Perfis oficiais instalados localmente (só leitura)",
             "origens": self.origens[:12],
+            "fonte_perfis": fonte_perfis(self.marca, exe=self.exe, data=self.data),
         }
 
     def defaults_for(self, machine: str) -> dict:

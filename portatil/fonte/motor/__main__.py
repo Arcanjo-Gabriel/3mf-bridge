@@ -23,8 +23,8 @@ def executar(pedido: dict) -> dict:
     if acao == "analisar":
         return analisar(pedido.get("caminho", ""), pedido.get("slots") or [], pedido.get("bico") or "0.4", pedido.get("objetivo") or "funcional", pedido.get("perfil_dir"), impressora=pedido.get("impressora"))
     if acao == "compatibilidade":
-        from ponte_slicer import cli as anycubic
-        return anycubic.verificar(pedido.get("perfil_dir"))
+        from ponte_slicer import cli as slicer_cli
+        return slicer_cli.verificar(pedido.get("perfil_dir"), marca=pedido.get("marca"))
     if acao == "propor":
         from .preparar import propor
         return propor(pedido.get("caminho", ""), pedido.get("slots") or [], pedido.get("bico") or "0.4", pedido.get("objetivo") or "funcional", pedido.get("perfil_dir"), impressora=pedido.get("impressora"))

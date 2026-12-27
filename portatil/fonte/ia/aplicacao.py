@@ -79,7 +79,7 @@ def _motivo(motivos: dict, nome: str, i: int | None = None) -> str:
     for c in candidatos:
         if isinstance(motivos.get(c), str) and motivos[c].strip():
             return motivos[c].strip()
-    return "Proposta da IA validada pelo código; testa e confirma no Slicer Next."
+    return "Proposta da IA validada pelo código; testa e confirma no slicer."
 
 
 def _avisos_base(plano: dict) -> list:

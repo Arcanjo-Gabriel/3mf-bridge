@@ -12,7 +12,7 @@ import copy
 import math
 
 from motor.regras import obter_regras
-from motor.impressoras import IMPRESSORA_PADRAO, base_slicer, rotulo, tem_ace_2_pro
+from motor.impressoras import IMPRESSORA_PADRAO, base_slicer, rotulo, tem_ace_2_pro, marca_id as _marca_id, info_marca as _info_marca
 
 # nome da IA -> chave no projeto Slicer / rótulo / unidade
 CAMPOS_PRO = {
@@ -84,6 +84,7 @@ def contexto_ia(plano: dict) -> dict:
     obj = plano.get("opcoes", {}).get("objetivo", "equilibrado")
     bico = str(plano.get("opcoes", {}).get("bico_mm") or "0.4").replace(",", ".")
     base_imp = base_slicer(plano.get("opcoes", {}).get("impressora")) or IMPRESSORA_PADRAO
+    info_m = _info_marca(_marca_id(base_imp))
     nozzle = float(bico)
     ia_lim = r["ia"]
     mapeamento = plano.get("mapeamento_filamentos") if plano.get("tipo") == "3mf" else []
@@ -240,6 +241,7 @@ def contexto_ia(plano: dict) -> dict:
     return {
         "tipo_plano": plano.get("tipo"), "objetivo": obj, "objetivo_rotulo": r["stl"]["objetivos"].get(obj, {}).get("rotulo", obj),
         "impressora": base_imp, "impressora_rotulo": rotulo(base_imp),
+        "marca": info_m["nome"], "marca_id": info_m["id"], "backend": info_m["backend"],
         "bico_mm": bico, "n_filamentos": n, "materiais": materiais, "chave_mesa": bed_key,
         "valores_atuais": {"parametros": atual_pro, "filamentos": atual_fil},
         "limites": {"parametros": lim_pro, "filamentos": lim_fil},
@@ -483,9 +485,10 @@ def resumo_para_ia(plano: dict, ctx: dict | None = None) -> dict:
         },
         "impressora": {
             "modelo": ctx.get("impressora_rotulo") or ctx.get("impressora") or IMPRESSORA_PADRAO,
+            "marca": ctx.get("marca") or "Anycubic",
             "sistema_cores": ("ACE 2 Pro (4 slots físicos)" if tem_ace_2_pro(ctx.get("impressora"))
-                              else "slots configurados na app; confirma no Slicer o sistema multicor/ACE desta impressora"),
-            "bico_mm": ctx["bico_mm"], "mesa": "placa texturizada; confirma no Slicer",
+                              else "slots configurados na app; confirma no slicer o sistema multicor/AMS desta impressora"),
+            "bico_mm": ctx["bico_mm"], "mesa": "placa texturizada; confirma no slicer",
             "limites_adicionais": {
                 "temperatura_bico_min_c": min(p["min"] for p in ctx["limites"]["filamentos"]["temperatura_bico"]["por_filamento"]),
                 "temperatura_bico_max_c": max(p["max"] for p in ctx["limites"]["filamentos"]["temperatura_bico"]["por_filamento"]),

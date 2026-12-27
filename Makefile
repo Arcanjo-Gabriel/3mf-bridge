@@ -9,13 +9,14 @@ static:
 	node --check $(FONTE)/recursos/web/app.js
 
 # Full integration suite. Requires Anycubic Slicer Next 2.0.0.7 (CLI headless),
-# mcp, and the bundled profile/reference resources.
+# optionally Bambu Studio 02.09.02.65 for the Bambu tests, mcp, and the bundled
+# Anycubic profile/reference resources. Bambu tests skip without Bambu Studio.
 test:
 	cd $(FONTE) && $(PYTHON) -m unittest discover -s testes
 
-# Fast CI subset that does not call the Slicer Next CLI.
+# Fast CI subset that does not call either slicer CLI.
 test-noslicer:
-	cd $(FONTE) && set -e; for pattern in test_ia.py test_motor.py test_mcp.py test_portatil.py test_idiomas.py; do \
+	cd $(FONTE) && set -e; for pattern in test_ia.py test_motor.py test_mcp.py test_portatil.py test_idiomas.py test_marcas.py; do \
 		PREPARAR3MF_IGNORAR_SLICER=1 $(PYTHON) -m unittest discover -s testes -p "$$pattern"; \
 	done
 

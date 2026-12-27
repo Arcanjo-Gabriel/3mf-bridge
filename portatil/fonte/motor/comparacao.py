@@ -50,7 +50,7 @@ def _gramas(valor) -> float | None:
     return sum(float(x) for x in nums)
 
 
-def _resumo(plates: list[dict]) -> dict:
+def _resumo(plates: list[dict], slicer_curto: str = "Slicer Next") -> dict:
     tempos, gramas, camadas = [], 0.0, 0
     tem_g, tem_t = False, False
     for p in plates or []:
@@ -67,7 +67,7 @@ def _resumo(plates: list[dict]) -> dict:
     tempo = sum(tempos) if tem_t else None
     return {"tempo_s": round(tempo, 1) if tempo is not None else None, "tempo_texto": _texto_tempo(tempo),
             "consumo_g": round(gramas, 3) if tem_g else None, "camadas": camadas or None,
-            "placas": len(plates or []), "fonte": "estimativas do G-code do Slicer Next",
+             "placas": len(plates or []), "fonte": f"estimativas do G-code do {slicer_curto}",
             "detalhe_por_placa": [{k: p.get(k) for k in ("printer", "process", "filament", "time_normal", "filament_g", "layers", "bed_temperature")} for p in plates or []]}
 
 
@@ -86,13 +86,18 @@ def _indisponivel(motivo: str, **extra) -> dict:
 
 def comparar_plano(plano: dict, perfil_dir: str | None = None) -> dict:
     """Fatia antes e depois em cópias de cache. Devolve um relatório comparável."""
-    from ponte_slicer import cli as anycubic
+    from ponte_slicer import cli as slicer_cli
     from ponte_slicer.catalogo import localizar_exe
+    from ponte_slicer.marcas import marca_de_impressora
 
     if plano.get("tipo") not in ("3mf", "stl") or not plano.get("pode_aplicar"):
         return _indisponivel("O plano tem bloqueios ou tipo desconhecido; não há comparação de fatiamento.")
-    if localizar_exe() is None:
-        return _indisponivel("Sem Slicer Next instalado: o ficheiro pode ser preparado, mas não houve fatiamento de teste nem comparação antes/depois.")
+    opcoes = plano.get("opcoes") or {}
+    marca_obj = marca_de_impressora(opcoes.get("impressora"), opcoes.get("marca_id"))
+    marca_id = marca_obj.id
+    slicer_curto = "Slicer Next" if marca_id == "anycubic" else marca_obj.slicer_nome
+    if localizar_exe(marca_id) is None:
+        return _indisponivel(f"Sem {slicer_curto} instalado: o ficheiro pode ser preparado, mas não houve fatiamento de teste nem comparação antes/depois.")
     pid = str(plano.get("plano_id") or uuid.uuid4())
     base = (dados_dir() / "cache" / "comparacao" / (pid + "-" + uuid.uuid4().hex[:6])).resolve()
     base.mkdir(parents=True, exist_ok=True)
@@ -108,11 +113,11 @@ def comparar_plano(plano: dict, perfil_dir: str | None = None) -> dict:
             _escrever_3mf(entrada, pa, cfg_antes)
             _escrever_3mf(entrada, pd, cfg_final)
             try:
-                ra = anycubic.fatiar_teste(pa, base / "out_antes", output_name="antes", perfil_dir=perfil_dir)
-                rd = anycubic.fatiar_teste(pd, base / "out_depois", output_name="depois", perfil_dir=perfil_dir)
+                ra = slicer_cli.fatiar_teste(pa, base / "out_antes", output_name="antes", perfil_dir=perfil_dir, marca=marca_id)
+                rd = slicer_cli.fatiar_teste(pd, base / "out_depois", output_name="depois", perfil_dir=perfil_dir, marca=marca_id)
             except ErroPreparacao as e:
                 if e.codigo in ("slicer-ausente",):
-                    return _indisponivel("Sem Slicer Next instalado: o ficheiro pode ser preparado, mas não houve fatiamento de teste nem comparação antes/depois.")
+                    return _indisponivel(f"Sem {slicer_curto} instalado: o ficheiro pode ser preparado, mas não houve fatiamento de teste nem comparação antes/depois.")
                 return _indisponivel("O fatiamento local de comparação não concluiu: " + e.mensagem[:600], codigo=e.codigo)
             plates_a, plates_d = ra.get("plates") or [], rd.get("plates") or []
         else:
@@ -123,20 +128,20 @@ def comparar_plano(plano: dict, perfil_dir: str | None = None) -> dict:
             slot = next((s for s in (plano.get("opcoes") or {}).get("slots", []) if int(s.get("indice", 0)) == int(slot_i or 0)), {})
             cor = normalizar_cor(str(slot.get("cor") or "")) or "#f2754e"
             try:
-                ra = anycubic.gerar_projeto_oficial(maquina, processo, filamentos, overrides={}, modelo=entrada,
+                ra = slicer_cli.gerar_projeto_oficial(maquina, processo, filamentos, overrides={}, modelo=entrada,
                                                     output_dir=str(base / "antes"), output_name="antes", perfil_dir=perfil_dir,
-                                                    filament_colours=[cor])
-                rd = anycubic.gerar_projeto_oficial(maquina, processo, filamentos, overrides=intern.get("overrides") or {}, modelo=entrada,
+                                                    filament_colours=[cor], marca=marca_id)
+                rd = slicer_cli.gerar_projeto_oficial(maquina, processo, filamentos, overrides=intern.get("overrides") or {}, modelo=entrada,
                                                     output_dir=str(base / "depois"), output_name="depois", perfil_dir=perfil_dir,
-                                                    filament_colours=[cor])
+                                                    filament_colours=[cor], marca=marca_id)
             except ErroPreparacao as e:
                 if e.codigo in ("slicer-ausente", "perfil-oficial-indisponivel"):
-                    return _indisponivel("Sem Slicer Next instalado: o ficheiro pode ser preparado, mas não houve fatiamento de teste nem comparação antes/depois.")
+                    return _indisponivel(f"Sem {slicer_curto} instalado: o ficheiro pode ser preparado, mas não houve fatiamento de teste nem comparação antes/depois.")
                 return _indisponivel("O fatiamento local de comparação não concluiu: " + e.mensagem[:600], codigo=e.codigo)
             if ra.get("sem_slicer") or rd.get("sem_slicer"):
-                return _indisponivel("Sem Slicer Next instalado: o ficheiro pode ser preparado, mas não houve fatiamento de teste nem comparação antes/depois.")
+                return _indisponivel(f"Sem {slicer_curto} instalado: o ficheiro pode ser preparado, mas não houve fatiamento de teste nem comparação antes/depois.")
             plates_a, plates_d = ra.get("plates") or [], rd.get("plates") or []
-        antes, depois = _resumo(plates_a), _resumo(plates_d)
+        antes, depois = _resumo(plates_a, slicer_curto), _resumo(plates_d, slicer_curto)
         if antes.get("tempo_s") is None or depois.get("tempo_s") is None:
             return _indisponivel("O Slicer fatiou mas não devolveu tempo estimado em G-code; não é possível comparar tempo/consumo.")
         return {
@@ -149,7 +154,7 @@ def comparar_plano(plano: dict, perfil_dir: str | None = None) -> dict:
             "significado_antes": ("Projeto adaptado à impressora selecionada, com o processo do autor e os perfis oficiais, antes de calibração/IA." if plano["tipo"] == "3mf"
                                   else "Modelo STL com o processo e os perfis oficiais do objetivo, sem ajustes de regras/calibração/IA."),
             "significado_depois": "Configuração final proposta (regras, calibração aceite e IA validada, quando existirem).",
-            "nota": "Tempo e consumo são estimativas do Slicer Next para este ficheiro; não são medições da impressora. As duas cópias são fatiadas localmente, sem impressão nem envio.",
+            "nota": f"Tempo e consumo são estimativas do {slicer_curto} para este ficheiro; não são medições da impressora. As duas cópias são fatiadas localmente, sem impressão nem envio.",
         }
     finally:
         shutil.rmtree(base, ignore_errors=True)

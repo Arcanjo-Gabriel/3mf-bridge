@@ -24,6 +24,27 @@ requirements. The application can also read profiles from a local Anycubic
 Slicer Next installation, so the bundled copies are optional at runtime. This
 project is not affiliated with or endorsed by Anycubic.
 
+## Bambu Studio profiles and instalment
+
+- Preparar 3MF does **not** bundle Bambu Lab/Bambu Studio printer, process or
+  filament profile JSON files. The Bambu adapter reads the official profiles
+  from the Bambu Studio installation already present on the user's computer
+  (typically `resources/profiles/BBL/` and the user's `system/BBL/` folder) and
+  only reads them.
+- `bambu-studio.exe` and `BambuStudio.dll` are not distributed with this
+  project. When the user asks for slicing or opening, the application calls the
+  locally installed executable; it never sends a file to a printer.
+- The `bambu-multicor-pintado.3mf` sample under `amostras/` and any test
+  fixtures that carry embedded settings are interoperability test material.
+  They are not relicensed by AGPL-3.0 and remain subject to the terms of the
+  tools that produced them.
+
+Bambu Lab, Bambu Studio and related names are trademarks of their respective
+owners. This project is not affiliated with or endorsed by Bambu Lab. Redistributing
+Bambu Studio profiles in a package requires checking the upstream licence and
+permission; until that is confirmed, the application deliberately relies on the
+user's local installation.
+
 ## Python packages
 
 The source uses the Python `mcp` SDK (`mcp==2.3.0`) for the stdio MCP server.

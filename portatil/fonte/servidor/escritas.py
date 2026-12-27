@@ -103,6 +103,12 @@ def manifesto() -> dict:
             "motivo": "o próprio Slicer escreve os seus perfis de utilizador, cache e logs; o Preparar 3MF só lê perfis e nunca escreve nesta pasta",
         },
         {
+            "quem": "Bambu Studio",
+            "caminho": "%APPDATA%\\BambuStudio (Windows) ou ~/.config/BambuStudio (Linux)",
+            "quando": "quando abres o Bambu Studio ou o CLI fatia uma cópia de teste",
+            "motivo": "o próprio Bambu Studio escreve os seus perfis de utilizador, cache e logs; o Preparar 3MF só lê perfis oficiais e nunca escreve nesta pasta",
+        },
+        {
             "quem": "Browser do sistema (janela da aplicação)",
             "caminho": "perfil em dados/navegador; o browser pode ainda escrever os seus próprios registos de atualização/crash fora do perfil",
             "quando": "enquanto a janela da aplicação está aberta",
@@ -119,7 +125,7 @@ def manifesto() -> dict:
         "dados_dir": str(dados_dir()),
         "dentro": dentro,
         "fora": fora,
-        "nota": "O programa nunca escreve em pastas de versões antigas nem nos perfis do Slicer Next. O browser e o Slicer Next são programas externos: os registos próprios deles podem ficar fora desta lista. As cópias de segurança dos ficheiros de ligação (por exemplo ~/.claude.json) podem conter credenciais desses harnesses; ficam só em dados/backups, com permissões do utilizador, e não entram nos pacotes.",
+        "nota": "O programa nunca escreve em pastas de versões antigas nem nos perfis do Slicer Next ou do Bambu Studio. O browser, o Slicer Next e o Bambu Studio são programas externos: os registos próprios deles podem ficar fora desta lista. As cópias de segurança dos ficheiros de ligação (por exemplo ~/.claude.json) podem conter credenciais desses harnesses; ficam só em dados/backups, com permissões do utilizador, e não entram nos pacotes.",
     }
 
 

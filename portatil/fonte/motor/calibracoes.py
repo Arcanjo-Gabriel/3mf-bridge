@@ -18,7 +18,11 @@ from pathlib import Path
 
 from .caminhos import dados_dir
 from .erros import ErroPreparacao
-from .impressoras import IMPRESSORA_PADRAO, base_slicer as _base_impressora
+from .impressoras import (
+    IMPRESSORA_PADRAO, base_slicer as _base_impressora, marca_id as _marca_id,
+    perfil_base_calibracao as _perfil_base_calibracao,
+)
+from ponte_slicer.marcas import marca_de_impressora, normalizar_marca
 
 MATERIAIS = ("PLA", "PLA+", "PETG")
 BICOS = ("0.25", "0.4", "0.6")
@@ -51,10 +55,7 @@ def caminho_calibracoes() -> Path:
 def perfil_base_para(material: str, bico: str, impressora: str | None = None) -> str | None:
     """Perfil oficial de partida quando o material/bico não tem perfil próprio."""
     material, bico = str(material).strip().upper(), str(bico).replace(",", ".")
-    base = _base_impressora(impressora) or IMPRESSORA_PADRAO
-    if material == "PLA+" and bico == "0.25":
-        return f"Anycubic PLA @{base} 0.25 nozzle"
-    return None
+    return _perfil_base_calibracao(material, bico, _base_impressora(impressora) or IMPRESSORA_PADRAO)
 
 
 def _numero(dados: dict, campo: str) -> float:
@@ -84,7 +85,11 @@ def _validar_item(dados: dict, *, id_existente: str | None = None, criado_em: st
     imp_raw = dados.get("impressora")
     impressora = _base_impressora(imp_raw) if str(imp_raw or "").strip() else IMPRESSORA_PADRAO
     if not impressora:
-        raise _erro("A impressora da calibração tem de ser uma Anycubic suportada.")
+        raise _erro("A impressora da calibração tem de ser de uma marca suportada.")
+    marca_obj = marca_de_impressora(impressora, dados.get("marca") or dados.get("marca_id"))
+    marca_pedida = normalizar_marca(dados.get("marca") or dados.get("marca_id"))
+    if marca_pedida and marca_pedida != marca_obj.id:
+        raise _erro("A marca da calibração não corresponde à impressora indicada.")
     aceite = dados.get("aceite") is True
     if not aceite:
         raise _erro(
@@ -113,10 +118,14 @@ def _validar_item(dados: dict, *, id_existente: str | None = None, criado_em: st
         "material": material,
         "bico_mm": bico,
         "impressora": impressora,
+        "marca": marca_obj.id,
+        "marca_nome": marca_obj.nome,
+        "backend": marca_obj.backend,
+        "slicer": marca_obj.slicer_nome,
         "aceite": True,
         "fonte": fonte,
         "data": data_cal,
-        "perfil_base": perfil_base_para(material, bico, impressora),
+        "perfil_base": _perfil_base_calibracao(material, bico, impressora, marca=marca_obj.id),
         "criado_em": criado_em or _agora(),
         "atualizado_em": _agora(),
         "bobina_marca": marca,
@@ -172,7 +181,7 @@ def listar_calibracoes(caminho: str | Path | None = None) -> list[dict]:
     p = Path(caminho).expanduser().resolve() if caminho else caminho_calibracoes()
     bruto = _ler_bruto(p)
     saida = []
-    vistos: set[tuple[int, str, str]] = set()
+    vistos: set[tuple[int, str, str, str, str]] = set()
     for item in bruto["calibracoes"]:
         if not isinstance(item, dict):
             raise _erro("O ficheiro de calibrações contém um item que não é objeto.", "calibracoes-invalidas")
@@ -180,7 +189,7 @@ def listar_calibracoes(caminho: str | Path | None = None) -> list[dict]:
         valido = _validar_item(item, id_existente=id_existente, criado_em=item.get("criado_em"))
         if "atualizado_em" in item and isinstance(item["atualizado_em"], str):
             valido["atualizado_em"] = item["atualizado_em"]
-        chave = (valido["slot"], valido["material"], valido["bico_mm"], valido["impressora"])
+        chave = (valido["slot"], valido["material"], valido["bico_mm"], valido["impressora"], valido["marca"])
         if chave in vistos:
             raise _erro("Há mais de uma calibração para o mesmo slot, material, bico e impressora.", "calibracoes-duplicadas")
         vistos.add(chave)
@@ -194,9 +203,11 @@ def obter_calibracao(slot: int, material: str, bico: str, caminho: str | Path | 
     material = str(material or "").strip().upper()
     bico = str(bico or "").replace(",", ".").strip()
     alvo_imp = _base_impressora(impressora) or IMPRESSORA_PADRAO
+    alvo_m = _marca_id(alvo_imp)
     for c in listar_calibracoes(caminho):
         if (c["slot"] == slot and c["material"] == material and c["bico_mm"] == bico
-                and c.get("impressora", IMPRESSORA_PADRAO) == alvo_imp and c["aceite"]):
+                and c.get("impressora", IMPRESSORA_PADRAO) == alvo_imp
+                and c.get("marca", "anycubic") == alvo_m and c["aceite"]):
             if marca is not None or cor is not None:
                 from .cores import normalizar_cor
                 cor_ok = normalizar_cor(str(cor or "")) == normalizar_cor(str(c.get("bobina_cor") or ""))
@@ -220,9 +231,11 @@ def estado_calibracao_slot(slot: dict, material: str, bico: str, caminho: str | 
     material = str(material or slot.get("material") or "").strip().upper()
     bico = str(bico or "").replace(",", ".").strip()
     alvo_imp = _base_impressora(impressora) or IMPRESSORA_PADRAO
+    alvo_m = _marca_id(alvo_imp)
     atual = next((c for c in listar_calibracoes(caminho)
                   if (c["slot"] == indice and c["material"] == material and c["bico_mm"] == bico
-                      and c.get("impressora", IMPRESSORA_PADRAO) == alvo_imp)), None)
+                      and c.get("impressora", IMPRESSORA_PADRAO) == alvo_imp
+                      and c.get("marca", "anycubic") == alvo_m)), None)
     if atual is None:
         return {"estado": "nenhuma", "calibracao": None}
     cor_atual = normalizar_cor(str(slot.get("cor") or "")) or str(slot.get("cor") or "")
@@ -252,21 +265,23 @@ def guardar_calibracao(dados: dict, caminho: str | Path | None = None, slots: li
     dados = dict(dados) if isinstance(dados, dict) else dados
     alvo_imp = _base_impressora(dados.get("impressora")) if isinstance(dados, dict) else None
     alvo_imp = alvo_imp or IMPRESSORA_PADRAO
+    alvo_m = _marca_id(alvo_imp, dados.get("marca") if isinstance(dados, dict) else None)
     chave = None
     id_pedido = dados.get("id") if isinstance(dados, dict) else None
     if id_pedido:
         for atual in calibracoes:
             if atual["id"] == id_pedido:
                 chave = (atual["slot"], atual["material"], atual["bico_mm"],
-                         atual.get("impressora", IMPRESSORA_PADRAO))
+                         atual.get("impressora", IMPRESSORA_PADRAO), atual.get("marca", "anycubic"))
                 break
         if chave is None:
             raise _erro("A calibração a atualizar não existe. Recarrega a lista.", "calibracao-nao-encontrada")
     existente = None
     if chave is None:
         for atual in calibracoes:
-            if (str(dados.get("slot")), str(dados.get("material", "")).upper(), str(dados.get("bico_mm", "")).replace(",", "."), alvo_imp) == (
-                str(atual["slot"]), atual["material"], atual["bico_mm"], atual.get("impressora", IMPRESSORA_PADRAO)
+            if (str(dados.get("slot")), str(dados.get("material", "")).upper(), str(dados.get("bico_mm", "")).replace(",", "."), alvo_imp, alvo_m) == (
+                str(atual["slot"]), atual["material"], atual["bico_mm"],
+                atual.get("impressora", IMPRESSORA_PADRAO), atual.get("marca", "anycubic")
             ):
                 existente = atual
                 break
@@ -316,13 +331,14 @@ def guardar_calibracao(dados: dict, caminho: str | Path | None = None, slots: li
     item = _validar_item(dados, id_existente=existente["id"] if existente else None, criado_em=existente["criado_em"] if existente else None)
     if existente:
         # Atualizar a chave pode colidir com outra entrada.
-        chave_item = (item["slot"], item["material"], item["bico_mm"], item["impressora"])
+        chave_item = (item["slot"], item["material"], item["bico_mm"], item["impressora"], item["marca"])
         if chave is not None and chave != chave_item:
             raise _erro("Não é possível alterar slot/material/bico/impressora de uma calibração existente. Remove-a e cria outra.")
         calibracoes = [x for x in calibracoes if x["id"] != existente["id"]]
     for outro in calibracoes:
-        if ((outro["slot"], outro["material"], outro["bico_mm"], outro.get("impressora", IMPRESSORA_PADRAO))
-                == (item["slot"], item["material"], item["bico_mm"], item["impressora"])):
+        if ((outro["slot"], outro["material"], outro["bico_mm"],
+             outro.get("impressora", IMPRESSORA_PADRAO), outro.get("marca", "anycubic"))
+                == (item["slot"], item["material"], item["bico_mm"], item["impressora"], item["marca"])):
             calibracoes = [x for x in calibracoes if x["id"] != outro["id"]]
     calibracoes.append(item)
     _gravar(p, sorted(calibracoes, key=lambda x: x["id"]))

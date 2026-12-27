@@ -155,12 +155,12 @@ def main(argv=None) -> int:
                 body = drv.find_element(By.TAG_NAME, "body").text
             except Exception:
                 continue
-            if "Pronto para fatiar no Slicer Next" in body or "A validação não passou" in body or "Ficheiro criado, sem validação" in body:
+            if "Pronto para fatiar no slicer" in body or "A validação não passou" in body or "Ficheiro criado, sem validação" in body:
                 break
-        assert "Pronto para fatiar no Slicer Next" in body, body[:1200]
-        assert "Slicer Next aberto" in body and "Nunca imprimi" in body, body[:1200]
+        assert "Pronto para fatiar no slicer" in body, body[:1200]
+        assert "slicer aberto" in body.lower() and "Nunca imprimi" in body, body[:1200]
         screenshot("ui-04-resultado.png")
-        logs_verificar(); ev["passos"].append("Confirmar criou ficheiro novo, validou com fatiamento real e abriu o Slicer Next")
+        logs_verificar(); ev["passos"].append("Confirmar criou ficheiro novo, validou com fatiamento real e abriu o slicer")
         assert hashlib.sha256(ficheiro.read_bytes()).hexdigest() == h_antes
         ev["passos"].append("Original do teste não foi alterado")
 

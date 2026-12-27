@@ -16,7 +16,8 @@ fixes, tests, translations and focused code changes are all welcome.
 ## Development setup
 
 Requirements: Python 3.12+, Node.js 20+ (only for the JavaScript syntax check),
-Anycubic Slicer Next 2.0.0.7 for the full integration suite, and optionally a C
+Anycubic Slicer Next 2.0.0.7 for the Anycubic integration tests, Bambu Studio
+02.09.02.65 (optional) for the Bambu integration tests, and optionally a C
 compiler/toolchain only if your platform needs one for wheels.
 
 ```bash
@@ -42,10 +43,12 @@ From `portatil/fonte`:
 python -m unittest discover -s testes
 ```
 
-The full suite takes about a minute on the reference Windows machine and
-contains integration tests that call Anycubic Slicer Next in headless mode.
-Most failures on a new machine are because Slicer Next is missing or is a
-different version.
+The full suite takes about two minutes on the reference Windows machine and
+contains integration tests that call Anycubic Slicer Next and Bambu Studio in
+headless mode. Bambu tests skip when Bambu Studio or its official BBL profiles
+are absent; the adapter logic is still covered by synthetic-fixture tests. Most
+failures on a new machine are because a slicer is missing or is a different
+version.
 
 One legacy migration test runs only when the historical
 `programa/plugins/dsh-3mf-prep` directory exists; that directory is not included
@@ -60,6 +63,7 @@ PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_motor
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_mcp.py
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_portatil.py
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_idiomas.py
+PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_marcas.py
 ```
 
 Static checks:
@@ -129,7 +133,8 @@ should follow the same pattern.
 The project follows a pragmatic semantic versioning approach. Describe
 user-visible features and fixes in the pull request; maintainers update the
 release notes and rebuild the Windows and Linux packages on a machine with
-Anycubic Slicer Next 2.0.0.7.
+Anycubic Slicer Next 2.0.0.7 (and, for the Bambu validation, Bambu Studio
+02.09.02.65).
 
 By contributing, you agree that your contribution is licensed under the GNU
 Affero General Public License v3.0 (AGPL-3.0) unless a file explicitly states

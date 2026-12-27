@@ -272,7 +272,7 @@ def empacotar_linux() -> None:
         shutil.copy2(icon, appdir / "preparar3mf.png")
         shutil.copy2(icon, appdir / ".DirIcon")
     (appdir / "preparar3mf.desktop").write_text(
-        "[Desktop Entry]\nType=Application\nName=Preparar 3MF\nComment=Preparar 3MF/STL para impressoras Anycubic compatíveis\n"
+        "[Desktop Entry]\nType=Application\nName=Preparar 3MF\nComment=Preparar 3MF/STL para impressoras Anycubic e Bambu Lab compatíveis\n"
         "Exec=Preparar3MF\nIcon=preparar3mf\nTerminal=false\nCategories=Graphics;\n", encoding="utf-8")
     apprun = appdir / "AppRun"
     apprun.write_text("#!/bin/sh\nHERE=\"$(dirname \"$(readlink -f \"$0\")\")\"\nexec \"$HERE/usr/bin/Preparar3MF\" \"$@\"\n", encoding="utf-8")

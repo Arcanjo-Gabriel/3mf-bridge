@@ -19,7 +19,11 @@ from datetime import date
 from .calibracoes import aplicar_em_linhas, estado_calibracao_slot, listar_calibracoes, obter_calibracao, perfil_base_para
 from .cores import normalizar_cor
 from .erros import ErroPreparacao
-from .impressoras import IMPRESSORA_PADRAO, base_slicer as _base_impressora, maquina_para, suporta as _suporta
+from .impressoras import (
+    IMPRESSORA_PADRAO, base_slicer as _base_impressora, maquina_para, suporta as _suporta,
+    marca_id as _marca_id, info_marca as _info_marca, ajustes_locais_ativos as _ajustes_locais_ativos,
+    perfis_para as _perfis_para, perfil_base_calibracao as _perfil_base_calibracao,
+)
 from .regras import obter_regras
 
 BICOS = ("0.25", "0.4", "0.6")
@@ -33,10 +37,18 @@ _KEYS_PROCESSO = [
 _KEYS_FILAMENTO = [
     "nozzle_temperature", "nozzle_temperature_initial_layer", "nozzle_temperature_range_low",
     "nozzle_temperature_range_high", "textured_plate_temp", "textured_plate_temp_initial_layer",
-    "hot_plate_temp", "filament_max_volumetric_speed", "filament_flow_ratio", "pressure_advance",
+    "hot_plate_temp", "hot_plate_temp_initial_layer", "cool_plate_temp", "cool_plate_temp_initial_layer",
+    "eng_plate_temp", "eng_plate_temp_initial_layer", "textured_cool_plate_temp",
+    "textured_cool_plate_temp_initial_layer", "supertack_plate_temp", "supertack_plate_temp_initial_layer",
+    "filament_max_volumetric_speed", "filament_flow_ratio", "pressure_advance",
     "filament_type", "fan_min_speed", "fan_max_speed",
 ]
-_KEYS_MAQUINA = ["min_layer_height", "max_layer_height", "nozzle_diameter", "printable_height"]
+_KEYS_MAQUINA = ["min_layer_height", "max_layer_height", "nozzle_diameter", "printable_height", "curr_bed_type"]
+_BED_KEYS = {
+    "Cool Plate": "cool_plate_temp", "Engineering Plate": "eng_plate_temp", "High Temp Plate": "hot_plate_temp",
+    "Textured PEI Plate": "textured_plate_temp", "Textured Cool Plate": "textured_cool_plate_temp",
+    "Supertack Plate": "supertack_plate_temp",
+}
 
 PASSOS_PLA_PLUS_025 = [
     "No Slicer Next, escolhe a impressora {maquina}.",
@@ -191,7 +203,7 @@ def _nao_disponivel(bico: str, objetivo: str, motivo: str, codigo: str, **extra)
 
 def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str | None = None,
                   impressora: str | None = None) -> dict:
-    from ponte_slicer import cli as anycubic
+    from ponte_slicer import cli as slicer_cli
 
     regras = obter_regras()
     objetivos = regras["stl"]["objetivos"]
@@ -199,6 +211,10 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
     bico = str(bico or "0.4").replace(",", ".")
     objetivo = str(objetivo or "funcional")
     base_imp = _base_impressora(impressora) or IMPRESSORA_PADRAO
+    marca_id = _marca_id(base_imp)
+    marca = _info_marca(marca_id)
+    aplicar_ajustes = _ajustes_locais_ativos(base_imp)
+    slicer_curto = "Slicer Next" if marca_id == "anycubic" else marca["slicer"]
     if bico not in BICOS:
         return _nao_disponivel(bico, objetivo, "Escolhe um bico de 0.25, 0.4 ou 0.6 mm para obter a recomendação.", "bico-invalido")
     if objetivo not in objetivos:
@@ -235,26 +251,36 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
                 estado_calibracao=estado_cal.get("estado"),
                 avisos=avisos_bloqueio,
             )
-    # PLA+ 0.25 não tem perfil próprio: parte do PLA oficial 0.25 e usa a
-    # calibração aceite para os valores medidos. O caso é mostrado na fonte.
-    base_material = "PLA" if material == "PLA+" and bico == "0.25" else material
     camada = f"{objetivos[objetivo]['camadas'][bico]:.2f}"
-    machine = maquina_para(base_imp, bico)
-    proceso = f"{camada}mm Standard @{machine}"
-    filamento = f"Anycubic {base_material} @{machine}"
     try:
-        lote = anycubic.consultar_lote([
+        nomes = _perfis_para(base_imp, bico, material, camada)
+    except LookupError as e:
+        return _nao_disponivel(
+            bico, objetivo, f"Não foi possível encontrar os perfis oficiais desta impressora: {e}",
+            "perfis-indisponiveis", material=material, slot_material=slot_n,
+        )
+    # PLA+ 0.25 não tem perfil próprio na Anycubic: parte do PLA oficial 0.25
+    # e usa a calibração aceite para os valores medidos. O caso é mostrado na fonte.
+    machine, proceso, filamento = nomes["maquina"], nomes["processo"], nomes["filamento"]
+    base_material = nomes.get("material_base") or material
+    try:
+        lote = slicer_cli.consultar_lote([
             {"kind": "machine", "name": machine, "keys": _KEYS_MAQUINA},
             {"kind": "process", "name": proceso, "printer": machine, "keys": _KEYS_PROCESSO},
             {"kind": "filament", "name": filamento, "printer": machine, "keys": _KEYS_FILAMENTO},
-        ], perfil_dir)
+        ], perfil_dir, marca=marca_id)
     except ErroPreparacao as e:
         return _nao_disponivel(bico, objetivo, f"Não foi possível ler os perfis oficiais instalados: {e.mensagem}", "perfis-indisponiveis", material=material, slot_material=slot_n)
     maq, proc, fil = lote["resultados"]
     if not isinstance(proc, dict) or not isinstance(fil, dict):
         return _nao_disponivel(bico, objetivo, "A leitura dos perfis oficiais devolveu uma resposta inesperada; nada foi aplicado.", "perfis-indisponiveis", material=material, slot_material=slot_n)
     avisos: list[dict] = []
-    if base_imp != IMPRESSORA_PADRAO:
+    if marca_id == "bambu":
+        avisos.append({
+            "codigo": "impressora-nao-padrao", "nivel": "info",
+            "mensagem": f"Impressora selecionada: {base_imp}. Os perfis oficiais são do Bambu Studio instalado; os ajustes locais das regras (mesa +5 °C, brim mínimo e teto de fluxo) foram desenhados para a Anycubic Kobra S1 Max e não são aplicados à Bambu. Confirma no Bambu Studio e usa calibrações aceites por bobina.",
+        })
+    elif base_imp != IMPRESSORA_PADRAO:
         avisos.append({
             "codigo": "impressora-nao-padrao", "nivel": "info",
             "mensagem": f"Impressora selecionada: {base_imp}. Os perfis oficiais são desta impressora; os ajustes das regras (mesa +5 °C, brim, teto de fluxo) foram pensados para a Kobra S1 Max e as calibrações só são aplicadas se foram guardadas para esta impressora. Confirma no Slicer Next.",
@@ -270,8 +296,13 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
     temp0 = _num(fil.get("nozzle_temperature_initial_layer"))
     tmin = _num(fil.get("nozzle_temperature_range_low"))
     tmax = _num(fil.get("nozzle_temperature_range_high"))
-    bed = _num(fil.get("textured_plate_temp"))
-    bed0 = _num(fil.get("textured_plate_temp_initial_layer"), bed)
+    bed_type = _texto(proc.get("curr_bed_type")) or _texto(maq.get("curr_bed_type")) or "Textured PEI Plate"
+    bed_key = _BED_KEYS.get(bed_type, "textured_plate_temp")
+    bed = _num(fil.get(bed_key))
+    if bed is None and bed_key != "textured_plate_temp":
+        bed_type, bed_key = "Textured PEI Plate", "textured_plate_temp"
+        bed = _num(fil.get(bed_key))
+    bed0 = _num(fil.get(bed_key + "_initial_layer"), bed)
     flow_max = _num(fil.get("filament_max_volumetric_speed"))
     flow_ratio = _num(fil.get("filament_flow_ratio"))
     pressure_advance = _num(fil.get("pressure_advance"))
@@ -298,17 +329,31 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
     if temp0 is not None:
         linhas.append(_linha("nozzle_temperature_initial_layer", "Bico — 1.ª camada", temp0, "°C"))
     if bed is not None:
-        # A mesa é o único valor oficial que se adapta ao ambiente frio, e só como proposta.
-        bed_sug = min(bed + ajustes["acrescimo_mesa_c"], ajustes["mesa_maxima_c"])
-        linhas.append(_linha("textured_plate_temp", "Mesa — placa texturizada", bed, "°C", bed_sug if bed_sug > bed else None,
-                             f"Ambiente referido ~17 °C, sem aquecimento: +{ajustes['acrescimo_mesa_c']:g} °C na mesa é uma margem conservadora de aderência (regras.yaml). É uma estimativa, não um valor oficial; confirma a placa selecionada e o limite da máquina no Slicer."))
+        rotulo_mesa = "Mesa — placa texturizada" if bed_key == "textured_plate_temp" else f"Mesa — {bed_type}"
+        if aplicar_ajustes:
+            # A mesa é o único valor oficial que se adapta ao ambiente frio, e só como proposta.
+            bed_sug = min(bed + ajustes["acrescimo_mesa_c"], ajustes["mesa_maxima_c"])
+            motivo_mesa = (f"Ambiente referido ~17 °C, sem aquecimento: +{ajustes['acrescimo_mesa_c']:g} °C na mesa é uma margem conservadora de aderência (regras.yaml). "
+                           "É uma estimativa, não um valor oficial; confirma a placa selecionada e o limite da máquina no Slicer.")
+            linhas.append(_linha(bed_key, rotulo_mesa, bed, "°C", bed_sug if bed_sug > bed else None, motivo_mesa))
+        else:
+            linhas.append(_linha(
+                bed_key, rotulo_mesa, bed, "°C",
+                motivo=f"Valor oficial do perfil para a placa {bed_type}; não foi aplicado o ajuste local de mesa de outra marca. Confirma no {slicer_curto}.",
+            ))
     if flow_max is not None:
-        teto = ajustes["teto_fluxo_mm3_s"].get(material, flow_max)
-        flow_sug = min(flow_max, teto)
-        motivo = (f"Teto conservador de {teto:g} mm³/s para o primeiro teste em 17 °C (regras.yaml); o oficial é {flow_max:g}. "
-                  "Não é um valor oficial nem ótimo: sobe depois com calibração de fluxo máximo.")
-        linhas.append(_linha("filament_max_volumetric_speed", "Fluxo máximo", flow_max, "mm³/s", flow_sug if flow_sug < flow_max else None,
-                             motivo if flow_sug < flow_max else "O oficial já fica abaixo do teto conservador; mantém-se."))
+        if aplicar_ajustes:
+            teto = ajustes["teto_fluxo_mm3_s"].get(material, flow_max)
+            flow_sug = min(flow_max, teto)
+            motivo = (f"Teto conservador de {teto:g} mm³/s para o primeiro teste em 17 °C (regras.yaml); o oficial é {flow_max:g}. "
+                      "Não é um valor oficial nem ótimo: sobe depois com calibração de fluxo máximo.")
+            linhas.append(_linha("filament_max_volumetric_speed", "Fluxo máximo", flow_max, "mm³/s", flow_sug if flow_sug < flow_max else None,
+                                 motivo if flow_sug < flow_max else "O oficial já fica abaixo do teto conservador; mantém-se."))
+        else:
+            linhas.append(_linha(
+                "filament_max_volumetric_speed", "Fluxo máximo", flow_max, "mm³/s",
+                motivo="Valor oficial do perfil de filamento; não foi aplicado o teto conservador das regras locais (desenhadas para a S1 Max). Afina por bobina com calibração.",
+            ))
     if flow_ratio is not None:
         linhas.append(_linha("filament_flow_ratio", "Flow ratio", flow_ratio, "×",
                              motivo="Valor oficial do perfil de filamento; afina por bobina com a calibração de fluxo. Não foi alterado."))
@@ -357,9 +402,15 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
         linhas.append(_linha("ventoinha", "Ventoinha (mín.–máx.)", f"{fan_min:g}–{fan_max:g}", "%",
                              motivo="Valores oficiais do perfil de filamento; não foram alterados sem um teste de arrefecimento."))
     if brim_w is not None:
-        bw_sug = max(brim_w, ajustes["brim_minimo_mm"])
-        linhas.append(_linha("brim_width", "Largura do brim", brim_w, "mm", bw_sug if bw_sug > brim_w else None,
-                             f"Regras locais: brim mínimo de {ajustes['brim_minimo_mm']:g} mm no primeiro teste em 17 °C (regras.yaml). Estimativa; mantém o tipo de brim oficial e testa numa peça pequena." if bw_sug > brim_w else ""))
+        if aplicar_ajustes:
+            bw_sug = max(brim_w, ajustes["brim_minimo_mm"])
+            linhas.append(_linha("brim_width", "Largura do brim", brim_w, "mm", bw_sug if bw_sug > brim_w else None,
+                                 f"Regras locais: brim mínimo de {ajustes['brim_minimo_mm']:g} mm no primeiro teste em 17 °C (regras.yaml). Estimativa; mantém o tipo de brim oficial e testa numa peça pequena." if bw_sug > brim_w else ""))
+        else:
+            linhas.append(_linha(
+                "brim_width", "Largura do brim", brim_w, "mm",
+                motivo="Valor oficial do perfil de processo; não foi aplicado o brim mínimo das regras locais (desenhadas para a S1 Max).",
+            ))
     if brim:
         linhas.append(_linha("brim_type", "Tipo de brim", "Automático (auto_brim)" if brim == "auto_brim" else brim, ""))
     if support:
@@ -371,7 +422,7 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
         revisar.update({"nozzle_temperature", "nozzle_temperature_initial_layer"})
         avisos.append({
             "codigo": "perfil-oficial-inconsistente", "nivel": "aviso",
-            "mensagem": f"O perfil oficial {filamento} instalado indica bico {temp:g}/{temp0:g} °C (normal/1.ª camada), mas a própria faixa oficial do filamento é {tmin:g}–{tmax:g} °C. Não escolhas a temperatura às cegas: atualiza/confirma o perfil no Slicer Next ou faz a torre de temperatura.",
+            "mensagem": f"O perfil oficial {filamento} instalado indica bico {temp:g}/{temp0:g} °C (normal/1.ª camada), mas a própria faixa oficial do filamento é {tmin:g}–{tmax:g} °C. Não escolhas a temperatura às cegas: atualiza/confirma o perfil no {slicer_curto} ou faz a torre de temperatura.",
         })
     if revisar:
         for ln in linhas:
@@ -381,6 +432,11 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
 
     conflitos_calibracao: list[dict] = []
     if calibracao:
+        if "pressure_advance" in calibracao and not any(ln.get("chave") == "pressure_advance" for ln in linhas):
+            linhas.append(_linha(
+                "pressure_advance", "Pressure advance", None, "×", calibracao["pressure_advance"],
+                motivo="Medição aceite do utilizador; o perfil oficial não declara pressure advance.",
+            ))
         linhas, conflitos_calibracao = aplicar_em_linhas(linhas, calibracao)
         if calibracao["material"] == "PLA+" and calibracao["bico_mm"] == "0.25":
             avisos.append({
@@ -409,27 +465,39 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
             "mensagem": "O perfil oficial de PLA para 0.25 mm tem fluxo máximo 2 mm³/s; não foi aumentado. Confirma a temperatura e o fluxo com a tua bobina.",
         })
     notas = [obj["nota"]]
-    notas.append("A mesa é a da placa texturizada do perfil oficial. Se usares outra placa no Slicer Next, escolhe a temperatura dessa placa; os valores oficiais podem diferir.")
-    notas.append("Os ajustes «sugeridos» diferentes do oficial são estimativas para testar. Nada foi aplicado ao Slicer nem ao ficheiro; a proposta mostrará cada alteração no diff e pedirá o teu OK.")
+    if not aplicar_ajustes:
+        notas.append(f"A mesa indicada é a placa {bed_type} do perfil oficial; os ajustes locais de mesa, brim e teto de fluxo das regras (desenhados para a Anycubic S1 Max) não foram aplicados a esta marca. Confirma no {slicer_curto}.")
+    notas.append(f"A mesa é a da placa texturizada do perfil oficial. Se usares outra placa no {slicer_curto}, escolhe a temperatura dessa placa; os valores oficiais podem diferir." if bed_key == "textured_plate_temp" else f"A mesa é a da placa {bed_type} do perfil oficial. Se usares outra placa no {slicer_curto}, escolhe a temperatura dessa placa; os valores oficiais podem diferir.")
+    notas.append(f"Os ajustes «sugeridos» diferentes do oficial são estimativas para testar. Nada foi aplicado ao {slicer_curto} nem ao ficheiro; a proposta mostrará cada alteração no diff e pedirá o teu OK.")
     passos = [
-        "Confirma no Slicer Next a placa, o bico e o perfil oficial indicados. Não alteres o perfil oficial; guarda uma cópia de utilizador para as tuas calibrações.",
+        f"Confirma no {slicer_curto} a placa, o bico e o perfil oficial indicados. Não alteres o perfil oficial; guarda uma cópia de utilizador para as tuas calibrações.",
         "Faz primeiro uma torre de temperatura (menu Calibração → Calibração de Temperatura) com esta bobina. Escolhe a temperatura com melhor superfície e ligação e guarda-a no teu perfil.",
         "Corre a Calibração de Fluxo (flow rate) e ajusta o flow ratio da bobina. Se houver subextrusão em velocidade, calibra também o fluxo volumétrico máximo.",
         "Só depois usa os valores oficiais/sugeridos como ponto de partida. Para a primeira impressão, prefere uma peça pequena com base larga ou brim; confirma a primeira camada antes de imprimir a peça completa.",
     ]
+    if marca_id == "anycubic":
+        fonte_slicer = (f"Anycubic Slicer Next {lote.get('slicer_versao') or '2.0.0.7'}" if lote.get("slicer_instalado")
+                        else "sem Slicer Next instalado; perfis da cópia incluída")
+        fonte_tipo = "perfis oficiais instalados" if lote.get("slicer_instalado") else "cópia incluída dos perfis (sem Slicer Next instalado)"
+        metodo = "Herança resolvida pela ponte anycubic-slicer-mcp 0.2.0; leitura apenas. Nenhum perfil foi guardado ou alterado."
+    else:
+        versao = lote.get("slicer_versao") or ""
+        fonte_slicer = f"Bambu Studio {versao}".strip() if lote.get("slicer_instalado") else "sem Bambu Studio instalado"
+        fonte_tipo = "perfis oficiais instalados" if lote.get("slicer_instalado") else "sem perfis oficiais instalados"
+        metodo = "Herança e includes resolvidos a partir dos perfis oficiais instalados; leitura apenas. Nenhum perfil foi guardado ou alterado."
     fonte = {
-        "tipo": "perfis oficiais instalados" if lote.get("slicer_instalado") else "cópia incluída dos perfis (sem Slicer Next instalado)",
-        "slicer": (f"Anycubic Slicer Next {lote.get('slicer_versao') or '2.0.0.7'}" if lote.get("slicer_instalado")
-                   else "sem Slicer Next instalado; perfis da cópia incluída"),
+        "tipo": fonte_tipo, "slicer": fonte_slicer,
         "data_leitura": date.today().isoformat(), "origem_anycubic": lote.get("origem", ""),
+        "origem_perfis": lote.get("origem", ""),
+        "marca": marca["nome"], "marca_id": marca["id"], "backend": marca["backend"], "slicer_nome": marca["slicer"],
         "processo": proceso, "filamento": filamento, "maquina": machine,
         "material_efetivo": material, "material_base": base_material,
-        "metodo": "Herança resolvida pela ponte anycubic-slicer-mcp 0.2.0; leitura apenas. Nenhum perfil foi guardado ou alterado.",
+        "metodo": metodo,
     }
     if calibracao:
         fonte["calibracao"] = {
             "id": calibracao["id"], "slot": calibracao["slot"], "data": calibracao["data"],
-            "fonte": calibracao["fonte"], "perfil_base": perfil_base_para(material, bico, base_imp),
+            "fonte": calibracao["fonte"], "perfil_base": _perfil_base_calibracao(material, bico, base_imp),
         }
     return {
         "disponivel": True, "tipo": "stl", "bico_mm": bico, "material": material, "slot_material": slot_n,
@@ -442,6 +510,7 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
             "temperatura_min_c": tmin, "temperatura_max_c": tmax,
             "temperatura_oficial_normal_c": temp, "temperatura_oficial_primeira_camada_c": temp0,
             "fluxo_max_oficial_mm3_s": flow_max, "mesa_oficial_c": bed, "mesa_oficial_primeira_camada_c": bed0,
+            "placa": bed_type, "mesa_chave": bed_key,
             "camada_min_mm": _num((maq or {}).get("min_layer_height")), "camada_max_mm": _num((maq or {}).get("max_layer_height")),
         },
         "notas": notas, "passos_calibracao": passos,
