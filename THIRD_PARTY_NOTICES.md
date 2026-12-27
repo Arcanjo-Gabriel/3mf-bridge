@@ -1,5 +1,7 @@
 # Third-party notices
 
+**English** | [Português](THIRD_PARTY_NOTICES.pt.md)
+
 The GNU Affero General Public License v3.0 (AGPL-3.0) in this repository covers
 the original Preparar 3MF code and documentation. The following material is
 third-party or derived from third-party software and is **not** relicensed by
@@ -24,13 +26,13 @@ requirements. The application can also read profiles from a local Anycubic
 Slicer Next installation, so the bundled copies are optional at runtime. This
 project is not affiliated with or endorsed by Anycubic.
 
-## Bambu Studio profiles and instalment
+## Bambu Studio profiles and installation
 
 - Preparar 3MF does **not** bundle Bambu Lab/Bambu Studio printer, process or
   filament profile JSON files. The Bambu adapter reads the official profiles
   from the Bambu Studio installation already present on the user's computer
-  (typically `resources/profiles/BBL/` and the user's `system/BBL/` folder) and
-  only reads them.
+  (typically `resources/profiles/BBL/` and the user's `system/BBL/` folder);
+  it only reads them.
 - `bambu-studio.exe` and `BambuStudio.dll` are not distributed with this
   project. When the user asks for slicing or opening, the application calls the
   locally installed executable; it never sends a file to a printer.

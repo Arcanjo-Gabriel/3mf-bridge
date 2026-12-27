@@ -1,5 +1,7 @@
 # Contributor Covenant Code of Conduct
 
+**English** | [Português](CODE_OF_CONDUCT.pt.md)
+
 ## Our Pledge
 
 We as members, contributors, and leaders pledge to make participation in our
@@ -59,10 +61,11 @@ representative at an online or offline event.
 
 Instances of abusive, harassing or otherwise unacceptable behaviour may be
 reported to the maintainer through the GitHub profile
-[Arcanjo-Gabriel](https://github.com/Arcanjo-Gabriel), using a private security
-advisory or another private contact method listed there. All complaints will be
-reviewed and investigated promptly and fairly. Community leaders are obligated
-to respect the privacy and security of the reporter of any incident.
+[Arcanjo-Gabriel](https://github.com/Arcanjo-Gabriel), using a private contact
+method listed there. Report security vulnerabilities through GitHub's private
+security advisory flow rather than a public issue. All complaints will be
+reviewed and investigated promptly and fairly, and community leaders are
+obligated to respect the privacy and security of the reporter of any incident.
 
 ## Enforcement Guidelines
 

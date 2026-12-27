@@ -1,7 +1,13 @@
 # Contributing to Preparar 3MF
 
+**English** | [Português](CONTRIBUTING.pt.md)
+
 Thanks for taking the time to improve Preparar 3MF. Bug reports, documentation
 fixes, tests, translations and focused code changes are all welcome.
+
+English is the canonical language for issues, pull requests, documentation and
+release notes. Portuguese contributions are welcome too; maintainers may
+translate or align them before merging.
 
 ## Before you start
 
@@ -46,9 +52,10 @@ python -m unittest discover -s testes
 The full suite takes about two minutes on the reference Windows machine and
 contains integration tests that call Anycubic Slicer Next and Bambu Studio in
 headless mode. Bambu tests skip when Bambu Studio or its official BBL profiles
-are absent; the adapter logic is still covered by synthetic-fixture tests. Most
-failures on a new machine are because a slicer is missing or is a different
-version.
+are absent; the adapter logic is still covered by synthetic-fixture tests. A
+failure on a new machine is more likely to come from a different slicer version
+or missing profiles than from a missing slicer, because the integration tests
+skip when the required slicer is absent.
 
 One legacy migration test runs only when the historical
 `programa/plugins/dsh-3mf-prep` directory exists; that directory is not included
@@ -111,7 +118,9 @@ should follow the same pattern.
    the static checks.
 3. Update the affected documentation (README, source guide, or docstring).
    If the change affects plans, validation or the MCP contract, explain the
-   compatibility impact in the pull request.
+   compatibility impact in the pull request. When the technical content of an
+   English document changes, update its Portuguese mirror in the same pull
+   request.
 4. Leave `dados/`, `.env`, keys, logs, caches and generated output out of the
    commit; `.gitignore` covers the usual paths.
 5. Open a pull request using the template and describe:
@@ -125,17 +134,29 @@ should follow the same pattern.
 - [ ] `python -m compileall` and `node --check` pass.
 - [ ] No real secrets, personal paths or user data are included.
 - [ ] User-facing text and docs are updated.
+- [ ] The Portuguese documentation mirrors are updated when their English
+      source changed.
 - [ ] The change preserves the “never print / never modify the original”
       safety guarantees and the confirmation guards for MCP actions.
 - [ ] Third-party licence obligations are respected (see `THIRD_PARTY_NOTICES.md`).
+
+## Documentation and language
+
+English is the canonical language for the README, contributing guide, code of
+conduct, third-party notices, issue and pull request templates, and release
+notes. Complete Portuguese versions of the main documents are linked at the top
+of each English file. Keep those translations technically equivalent to the
+English source. The packaged user guides (`LEIA-ME.txt` and
+`LEIA-ME-Linux.txt`) may remain in Portuguese.
 
 ## Release notes
 
 The project follows a pragmatic semantic versioning approach. Describe
 user-visible features and fixes in the pull request; maintainers update the
-release notes and rebuild the Windows and Linux packages on a machine with
-Anycubic Slicer Next 2.0.0.7 (and, for the Bambu validation, Bambu Studio
-02.09.02.65).
+English release notes (with an optional Portuguese section at the end), keep
+asset names and SHA-256 hashes exact, and rebuild the Windows and Linux packages
+on a machine with Anycubic Slicer Next 2.0.0.7 (and, for the Bambu validation,
+Bambu Studio 02.09.02.65).
 
 By contributing, you agree that your contribution is licensed under the GNU
 Affero General Public License v3.0 (AGPL-3.0) unless a file explicitly states
