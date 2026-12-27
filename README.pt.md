@@ -1,0 +1,346 @@
+# Preparar 3MF
+
+[English](README.md) | **Português**
+
+O Preparar 3MF **0.5.0 (revisão 5)** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
+para impressoras 3D. Suporta **Anycubic** através dos perfis oficiais do Anycubic Slicer Next (as
+cópias incluídas são usadas como alternativa; por omissão, a Kobra S1 Max Combo com ACE 2 Pro) e
+**Bambu Lab** através dos perfis oficiais de uma instalação local do Bambu Studio.
+Analisa o modelo, mapeia cores e materiais para slots de filamento e propõe um plano que podes
+rever. Os planos vêm de regras locais, de um fornecedor de IA opcional, ou de ambos, e têm em conta
+as calibrações aceites. Aplicar um plano escreve um novo ficheiro 3MF e deixa o original intacto.
+Antes de abrir esse ficheiro no slicer da marca, a aplicação verifica a saída exata com um teste de
+fatiamento local.
+
+Funciona como aplicação portátil para Windows, AppImage para Linux, servidor MCP por `stdio` e bundle
+de configuração para o DeepSeek Harness; a versão de ambiente de trabalho é uma aplicação web local
+no teu browser. A interface está disponível em português, inglês e francês e pode ser mudada no
+seletor do cabeçalho. O Preparar 3MF nunca imprime nem envia ficheiros para uma impressora, e não
+existe nenhuma API de controlo de impressora no projeto. Fatiar o trabalho final e imprimir são
+ações que tomas no slicer.
+
+## Download
+
+Os pacotes pré-compilados para a v0.5.0 (revisão 5) estão disponíveis na
+[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.5.0):
+um ZIP para Windows x64, um AppImage e um tar para Linux x64, e `SHA256SUMS.txt`. As notas da release
+listam os hashes SHA-256. Os pacotes não incluem dados do utilizador.
+
+## Idiomas da documentação
+
+O inglês é a língua canónica da documentação do projeto. Estão disponíveis versões completas em
+português do [README](README.pt.md) (este ficheiro), do [guia de contribuição](CONTRIBUTING.pt.md),
+do [código de conduta](CODE_OF_CONDUCT.pt.md), dos [avisos de terceiros](THIRD_PARTY_NOTICES.pt.md)
+e do [README do plugin](plugin/README.pt.md). A interface da aplicação está disponível em português,
+inglês e francês. Os guias de utilizador empacotados (`LEIA-ME.txt` e `LEIA-ME-Linux.txt`) continuam
+em português.
+
+## O que faz
+
+- **Impressoras e perfis.** As listas de impressoras e bicos são criadas dinamicamente a partir dos
+  perfis oficiais instalados na tua máquina, agrupados por marca. Na máquina de validação, a lista
+  Anycubic tem nove modelos — Kobra S1 Max, S1, 3, 3 Max, 3 Max V2, 4, X, 2 Plus e 2 Pro — e o Bambu
+  Studio expõe A1, A1 mini, P1P, P1S, X1, X1 Carbon e X1E com bicos de 0,4 e 0,6 mm quando os perfis
+  completos estão presentes. A configuração predefinida continua a ser a Anycubic Kobra S1 Max Combo com ACE 2 Pro. Os
+  perfis Bambu são lidos da instalação local do Bambu Studio (ou da respetiva pasta de perfis); não
+  estão incluídos neste repositório.
+- **Ficheiros e planos.** Para entrada 3MF e STL, a aplicação analisa a geometria, a cor, os
+  materiais, a pintura, os suportes e o G-code personalizado, compara cores com CIEDE2000, mapeia
+  materiais para slots de filamento e seleciona perfis oficiais de processo e de filamento. Cada plano
+  indica valor atual → proposto → motivo.
+- **Preparação para suportes e divisão de modelos.** O ecrã de revisão verifica se o modelo cabe no
+  volume de impressão da impressora selecionada, mede a área de saliência (sobrehang)/contacto com suporte e
+  compara até 24 orientações candidatas. Pode fatiar essas orientações e variantes de suporte (sem
+  suportes; suportes tree/organic e normal a 30° e 45°; tree/organic a 30° só na mesa; e tree/organic
+  a 30° sem interface de suporte) com o CLI do slicer da marca e os seus perfis oficiais, sem os
+  modificar. Se o modelo não cabe, ou se a saliência sugere suporte excessivo, a aplicação explica
+  porquê e sugere rodar e/ou cortar. Um plano de corte X/Y/Z escolhido pelo utilizador gera duas peças
+  fechadas/manifold; conectores pin/buraco opcionais têm folga radial explícita, valores
+  conservadores por omissão e validação de paredes finas. São aceites STL e 3MF simples sem pintura;
+  3MF pintado ou com vários objetos é bloqueado com uma explicação clara. Aplicar uma divisão exige
+  confirmação explícita, cria uma nova pasta de saída, prepara o 3MF de cada peça e valida/fatia cada
+  peça no slicer da marca antes de **Abrir no slicer** ficar disponível. O original nunca é alterado.
+  O encaixe dos conectores depende do bico, do filamento e da calibração e requer um teste físico.
+- **Regras e calibrações.** Podes editar as regras para objetivos e limites de segurança
+  conservadores. As calibrações aceites (temperatura, flow ratio, fluxo volumétrico, pressure
+  advance) são guardadas por bobina e aplicam-se à impressora e marca, material e bico selecionados;
+  calibrações antigas sem impressora ou marca são tratadas como calibrações da S1 Max / Anycubic.
+- **IA opcional.** São suportados OpenAI, Anthropic, Google Gemini, DeepSeek e OpenRouter. Sem chave,
+  a aplicação usa apenas regras locais e não faz pedidos de rede. Com chave, o fornecedor recebe um
+  resumo compacto, não o ficheiro do modelo nem o seu caminho, e as respostas têm de passar por
+  verificações estritas de esquema e de limites antes de serem usadas.
+- **Validação.** Um 3MF é fatiado numa cópia temporária local com o CLI do slicer da sua marca
+  (Anycubic Slicer Next ou Bambu Studio) e depois verificado quanto a estrutura, geometria, pintura,
+  G-code personalizado e SHA-256. A aplicação só abre um ficheiro no slicer correspondente depois de
+  esse ficheiro exato ter passado.
+- **Servidor MCP.** São expostas oito ferramentas por `stdio`: `estado`, `propor_slots`,
+  `alterar_slots`, `analisar`, `propor_definicoes`, `aplicar`, `validar` e `abrir`. Alterações de slots
+  e aplicar um plano exigem confirmação na janela da aplicação; a saída das ferramentas é sanitizada.
+- **Ligações aos harnesses.** A aplicação pode configurar ligações para o DeepSeek Harness (perfil
+  `cad3d`), Claude Code e Antigravity, fazer cópia de segurança dos ficheiros dos clientes que altera e
+  correr uma sonda de ligação. O bundle do DeepSeek Harness em [`plugin/`](plugin) é só configuração;
+  consulta o [README do plugin](plugin/README.pt.md).
+
+## Requisitos
+
+| Componente | Requisito |
+|---|---|
+| Sistema operativo | Windows 10/11 x64 com Microsoft Edge, ou uma distribuição Linux x64 moderna com Firefox ou Chromium (a aplicação abre o browser do sistema) |
+| Anycubic Slicer Next | **2.0.0.7** é a versão usada na validação; opcional para preparar um 3MF com os perfis Anycubic incluídos, mas necessário para validação por fatiamento e abertura Anycubic. Outras versões podem expor perfis diferentes. |
+| Bambu Studio | **02.09.02.65** é a versão usada na validação; opcional — sem ele, a marca Bambu não é oferecida. Os perfis oficiais são lidos da instalação local e nunca são modificados. |
+| Python e Node.js (só para fonte) | Python 3.12+; Node.js 20+ apenas para `node --check` na UI web; sem dependências npm em tempo de execução. Os pacotes compilados não precisam de nenhum dos dois. |
+| Pacotes Python | `mcp==2.3.0` para o servidor MCP; `pyinstaller==6.22.3` e `mcp==2.3.0` para compilações; consulta [`portatil/fonte/requirements-build.txt`](portatil/fonte/requirements-build.txt) e [`requirements-test.txt`](portatil/fonte/requirements-test.txt) |
+| Ferramentas de compilação Linux | `appimagetool` e um runtime AppImage de tipo 2 (ou caminhos fornecidos por variáveis de ambiente) |
+
+## Estrutura do repositório
+
+O código Python, a UI web, os testes e os recursos estão em `portatil/fonte/`; `plugin/` é o bundle do
+DeepSeek Harness; `requirements.txt`, `Makefile` e `.github/` contêm dependências, atalhos e CI. Os
+guias de utilizador empacotados `portatil/fonte/LEIA-ME.txt` e `portatil/fonte/LEIA-ME-Linux.txt`
+estão em português.
+
+## Começar a partir do código-fonte
+
+```bash
+git clone <repository-url>
+cd <repository-directory>
+python -m pip install -r requirements.txt
+cd portatil/fonte
+python principal.py
+```
+
+No Windows, usa `py -3.12` em vez de `python`, se necessário. A aplicação serve em `127.0.0.1`, abre o
+browser do sistema e guarda os dados em `dados/`, ao lado do programa (ao lado do AppImage no Linux).
+O primeiro arranque mostra um assistente de configuração curto.
+
+O servidor MCP usa a mesma dependência. A partir de `portatil/fonte`, corre `python mcp_principal.py
+--versao`; `--dados /caminho/para/dados` seleciona uma pasta de dados. O processo comunica com um
+harness por `stdio` e pode abrir a janela da aplicação para confirmações.
+
+## Usar a aplicação
+
+1. Inicia a aplicação e conclui o assistente de configuração. Ela deteta os slicers suportados, lista
+   impressoras com perfis oficiais completos agrupadas por marca e pergunta pelo bico que usas
+   habitualmente.
+2. Arrasta um ficheiro `.3mf` ou `.stl` para a janela, ou escolhe um com o seletor de ficheiros.
+   Seleciona um objetivo e revê a análise.
+3. Clica em **Rever resumo**. O plano mostra o valor atual → valor proposto → motivo para cada
+   alteração, além de avisos e de tudo o que o bloqueia.
+4. Se o plano estiver bem, clica em **Confirmar e abrir no slicer**. A aplicação escreve um novo 3MF
+   numa pasta de saída nova e valida essa saída exata fatiando uma cópia temporária local.
+5. O ficheiro só abre no slicer se a validação passar. Se o 3MF foi criado antes, a ação aparece como
+   **Validar e abrir no slicer**.
+
+O seletor de idioma no cabeçalho muda a interface de imediato e guarda a escolha para a visita
+seguinte. Os três idiomas disponíveis são português, inglês e francês.
+
+### Seleção de impressora
+
+Abre **Avançado > Máquina** para mudar a marca, a impressora ou o bico; a lista vem dos perfis
+instalados nessa máquina e mostra a versão e a origem dos perfis de cada slicer. O preset de regras
+Anycubic (mesa +5 °C, brim mínimo, teto de fluxo) foi afinado para a S1 Max e não é aplicado
+silenciosamente à Bambu; os trabalhos Bambu mantêm os valores oficiais do perfil. Só a configuração da
+S1 Max está confirmada com a ACE 2 Pro. O Bambu Studio consegue fatiar localmente o 3MF preparado, mas
+o comportamento físico da AMS/multicor não foi validado por este projeto e precisa da tua confirmação
+no Bambu Studio.
+
+### Preparação para suportes e divisão de modelos
+
+Depois de **Rever resumo**, o painel **Suportes e divisão** mostra o volume de impressão do perfil
+selecionado, as dimensões do modelo, a área/percentagem de saliência, a área de contacto com suporte
+estimada e as melhores orientações candidatas (até 24 rotações). O resultado é uma **sugestão**, não
+uma garantia: um modelo que não cabe em nenhuma orientação recebe uma recomendação de que tem de ser
+dividido, com um plano de corte sugerido; um modelo que cabe mas tem saliência significativa recebe
+uma sugestão de orientação e/ou corte opcional. Cortes fora do volume e geometria insegura (malhas
+abertas/não-manifold, planos de corte fora da peça, planos de corte que tocam em vértices/faces, secções impossíveis de
+preencher) são bloqueados com uma explicação.
+
+**Comparar orientações e suportes no slicer** corre o CLI real do slicer da marca selecionada sobre
+cópias controladas e indica tempo, filamento e material de suporte a partir do G-code gerado. As
+variantes candidatas são: sem suportes; suportes tree/organic e normal a 30° e 45°; tree/organic a 30°
+só na mesa; e tree/organic a 30° sem interface de suporte. Os perfis oficiais são lidos do slicer
+instalado e nunca são escritos.
+
+Para um corte, escolhe o **eixo X/Y/Z** e a posição em mm relativa à bounding box do modelo (o plano
+de corte sugerido pode ser carregado com um clique). Os conectores de união opcionais têm número, diâmetro do
+pino, folga radial e profundidade do pino; os valores conservadores por omissão são 2 conectores,
+pino Ø3,0 mm, folga radial 0,20 mm (buraco Ø3,4 mm) e profundidade 3,0 mm. A aplicação acrescenta um
+pouco mais de profundidade ao buraco e recusa ou encurta conectores que atravessariam uma parede local
+fina. A folga é radial e explícita; a geometria do conector é construída em tampas fechadas para que
+cada peça continue a ser um manifold fechado. A divisão mantém a escala e a orientação da geometria
+cortada. Só STL e 3MF simples com uma única malha sem pintura são aceites para corte; 3MF pintado/com cores
+ou composto é bloqueado até os seus atributos poderem ser preservados com validação.
+
+**Planear corte** apenas pré-visualiza as duas peças (volume, dimensões, verificações
+manifold/fechado, papéis e folgas dos conectores). **Confirmar e aplicar corte** pede uma confirmação
+explícita, cria uma pasta nova em `dados/saidas/`, escreve cada peça como STL e 3MF de geometria
+simples, prepara o 3MF de cada peça com os perfis oficiais e a variante de suporte escolhida/automática,
+e corre a validação real de fatiamento por peça. **Abrir no slicer** é ativado por peça só depois de
+essa peça passar a validação estrutural e de fatiamento e o hash da saída ainda coincidir. **Revalidar
+peças** repete a validação. Nada é impresso nem enviado para uma impressora.
+
+O encaixe dos conectores, a remoção dos suportes e a resistência da união não são garantidos pela
+geometria. Imprime uma pequena amostra e testa o encaixe, a remoção dos suportes e a resistência da
+união com o teu bico, filamento e calibração antes de usares a peça final.
+
+### Fornecedores de IA
+
+Abre **Avançado > IA**, escolhe um fornecedor, introduz um modelo e uma chave de API válida, e clica
+em **Testar** e **Guardar**. Os modelos OpenRouter usam `provider/model` (por omissão
+`openai/gpt-4o-mini`); os pedidos vão para `https://openrouter.ai/api/v1/chat/completions`, sem opção
+de URL base personalizado.
+
+As chaves de API ficam apenas no cofre local: DPAPI no Windows; no Linux, encriptação derivada do ID
+da máquina e do ID do utilizador, não de um chaveiro gráfico. As chaves nunca são devolvidas pela API,
+mostradas na UI, escritas em planos ou registos, nem enviadas para um harness. Sem chave, o
+planeamento baseado em regras funciona normalmente.
+
+### Compilar pacotes
+
+Instala os requisitos de compilação com `python -m pip install -r requirements-build.txt` e depois
+corre um destes comandos em `portatil/fonte`:
+
+```bash
+# Windows
+python ferramentas/empacotar.py
+# Linux/AppImage
+export APPIMAGETOOL=/path/to/appimagetool-x86_64.AppImage
+export APPIMAGE_RUNTIME=/path/to/runtime-x86_64
+python ferramentas/empacotar.py
+```
+
+A compilação escreve a pasta e o zip Windows em `portatil/Windows/` e o AppImage, o MCP e o tar Linux
+em `portatil/Linux/`. Os perfis Anycubic vêm da instalação local do Slicer Next ou das cópias
+incluídas; os perfis Bambu são lidos em tempo de execução da instalação do Bambu Studio do utilizador.
+A máquina de compilação precisa de PyInstaller e `mcp`; a GUI e o MCP empacotados são autossuficientes.
+
+## Configuração
+
+| Variável | Finalidade |
+|---|---|
+| `PREPARAR3MF_DADOS` (`DSH_3MF_DADOS` é um alias legado) | Substitui a pasta de dados (por omissão: `dados/` ao lado do executável ou do AppImage) |
+| `APPIMAGE` | Definida pelo runtime do AppImage; a aplicação usa a pasta do AppImage para dados/tmp |
+| `PREPARAR3MF_SLICER_EXE` | Caminho explícito do executável do Slicer Next |
+| `PREPARAR3MF_SLICER_DATA` / `ANYCUBIC_SLICER_DATA` | Pasta explícita dos dados de perfis do Slicer Next |
+| `PREPARAR3MF_BAMBU_EXE` / `BAMBU_STUDIO_EXE` | Caminho explícito do executável do Bambu Studio |
+| `PREPARAR3MF_BAMBU_DATA` / `BAMBU_STUDIO_DATA` | Pasta explícita dos dados de perfis do Bambu Studio |
+| `PREPARAR3MF_IGNORAR_SLICER=1` | Não detetar/usar nenhum dos CLIs dos slicers (modo só estrutural; útil para testes unitários) |
+| `APPIMAGETOOL`, `APPIMAGE_RUNTIME` | Caminhos usados na compilação para empacotar o AppImage |
+| `PREPARAR3MF_PLUGIN_DIR` | Pasta explícita opcional do plugin DSH |
+
+Todos os dados próprios da aplicação — `slots.json`, `regras.yaml`, `calibracoes.json`, planos, saídas,
+registos, cópias de segurança das ligações e o perfil do browser — ficam guardados na pasta de dados.
+
+## Testes
+
+```bash
+python -m pip install -r portatil/fonte/requirements-test.txt
+cd portatil/fonte
+python -m unittest discover -s testes
+```
+
+A suite completa (196 testes) passou no Windows com Python 3.12.10, Anycubic Slicer Next 2.0.0.7 e
+Bambu Studio 02.09.02.65. Os testes de integração sem interface exigem o CLI e os perfis oficiais do
+slicer correspondente; `test_marcas.py` salta os testes reais da Bambu quando o Bambu Studio não está
+presente e usa fixtures sintéticas para a lógica dos adaptadores na execução sem slicer.
+
+Para uma execução rápida, sem slicer:
+
+```bash
+cd portatil/fonte
+PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_ia.py
+PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_motor.py
+PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_mcp.py
+PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_portatil.py
+PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_idiomas.py
+PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_marcas.py
+PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_divisao_suportes.py
+```
+
+O GitHub Actions corre as verificações estáticas e este subconjunto sem slicer em Ubuntu. Os testes de
+integração de fatiamento não fazem parte da CI porque os runners alojados no GitHub não têm o Anycubic
+Slicer Next nem o Bambu Studio instalados.
+
+Verificações estáticas:
+
+```bash
+python -m compileall -q portatil/fonte/motor portatil/fonte/servidor portatil/fonte/ia portatil/fonte/ponte_slicer portatil/fonte/ferramentas portatil/fonte/testes portatil/fonte/principal.py portatil/fonte/mcp_principal.py portatil/fonte/mcp_servidor.py portatil/fonte/mcp_janela.py
+node --check portatil/fonte/recursos/web/idiomas.js
+node --check portatil/fonte/recursos/web/app.js
+```
+
+## Privacidade e segurança
+
+O Preparar 3MF corre na tua máquina. Nunca carrega geometria 3MF ou STL; com a IA ativada, o
+fornecedor recebe apenas um resumo JSON compacto de medições e regras selecionadas. Os nomes e
+metadados dos ficheiros são tratados como dados não fiáveis, e as respostas da IA são validadas
+antes de poderem afetar um plano.
+
+O Preparar 3MF não está afiliado nem é apoiado pela Anycubic ou pela Bambu Lab. O Anycubic Slicer
+Next, o Bambu Studio, os respetivos perfis e nomes relacionados são propriedade dos seus donos; consulta
+[`THIRD_PARTY_NOTICES.pt.md`](THIRD_PARTY_NOTICES.pt.md).
+
+## Limitações conhecidas
+
+A integração com IA só foi exercitada com respostas HTTP simuladas e credenciais deliberadamente
+inválidas. Para a experimentar a sério, adiciona a tua própria chave de fornecedor em
+**Avançado > IA** e revê o resultado antes de aplicares um plano.
+
+A última verificação acontece no slicer. Antes de imprimir, revê pessoalmente a impressora, o bico, a
+mesa, as cores, a torre de purga, os suportes e a primeira camada; a aplicação não automatiza essa
+aceitação visual.
+
+Os perfis de impressoras diferentes da S1 Max são oficiais, mas o comportamento do hardware e o
+suporte multicor não foram testados em máquinas físicas. Só a configuração predefinida da S1 Max Combo está
+confirmada com a ACE 2 Pro.
+
+O suporte Bambu Lab foi validado localmente ao gerar, aplicar e fatiar em teste um projeto Bambu Lab
+A1 de 0,4 mm a partir de um STL e da amostra pintada `bambu-multicor-pintado.3mf`, usando os perfis e
+o CLI oficiais do Bambu Studio 02.09.02.65. A aceitação visual na janela do Bambu Studio e a impressão
+numa impressora Bambu física continuam a ser verificações humanas. Os bicos Bambu de 0,2/0,8 mm não são
+oferecidos nesta versão (0,4 e 0,6 mm são). Quando um 3MF tem origem noutra marca/slicer, os valores de
+processo do autor não são transpostos para o perfil oficial Bambu (a geometria, a pintura, o G-code
+personalizado e os modificadores são preservados e o plano indica-o); um 3MF criado no Bambu Studio
+mantém os seus valores de processo. O comportamento dos slots/armazenamento da AMS e a compatibilidade
+do hardware multicor não foram validados.
+
+A preparação para suportes e a divisão foram validadas com o CLI real do Anycubic Slicer Next na
+Anycubic Kobra S1 Max (0,4 mm) e com o Bambu Studio 02.09.02.65 na Bambu Lab A1 (0,4 mm): cortes de
+geometria (caixa, cilindro e STL), folga pin/buraco e verificações de volume, verificações
+manifold/fechado, comparações reais de variantes de suporte e validação por peça foram exercitados. As
+verificações geométricas são topológicas (arestas, orientação e leques de vértices); não provam a
+ausência de todas as auto-interseções em malhas arbitrárias. O encaixe dos conectores, a remoção dos
+suportes e a resistência da união precisam de teste físico e continuam a ser itens de aceitação humana.
+Um único corte alinhado aos eixos por operação e a entrada STL/3MF simples sem pintura são o âmbito
+deliberadamente limitado desta versão.
+
+As compilações Linux correram em WSL e Fedora. Testar em hardware físico Fedora ou Nobara com o Slicer
+Next instalado continua a ser algo em que a comunidade pode ajudar.
+
+## Créditos e contribuição
+
+O Preparar 3MF é escrito e mantido por [Arcanjo-Gabriel](https://github.com/Arcanjo-Gabriel). Os perfis
+e o material de referência do Anycubic Slicer são conteúdo de terceiros derivado do Anycubic Slicer
+Next (família de perfis 1.3.x; esta entrega foi validada com a versão 2.0.0.7); o Bambu Studio é usado
+como fonte local opcional de perfis oficiais e de fatiamento por CLI
+(consulta [`THIRD_PARTY_NOTICES.pt.md`](THIRD_PARTY_NOTICES.pt.md)). O servidor MCP usa o SDK `mcp` do
+Python; os pacotes são compilados com PyInstaller, `appimagetool` e o runtime do AppImage. O DeepSeek
+Harness, o Claude Code e o Antigravity são clientes opcionais, sem afiliação com este projeto.
+
+As contribuições são bem-vindas. A interface está disponível em português, inglês e francês; os
+comentários do código-fonte e os identificadores internos estão maioritariamente em português. Lê
+[`CONTRIBUTING.pt.md`](CONTRIBUTING.pt.md) e [`CODE_OF_CONDUCT.pt.md`](CODE_OF_CONDUCT.pt.md) antes de
+abrires um issue ou pull request. O inglês é a língua canónica dos issues, pull requests e documentação;
+as versões completas em português dos documentos principais estão ligadas no topo de cada ficheiro em
+inglês.
+
+## Licença
+
+O código e a documentação originais estão licenciados sob a GNU Affero General Public License v3.0
+(AGPL-3.0); consulta [`LICENSE`](LICENSE) e [`COPYRIGHT`](COPYRIGHT). Se modificares a aplicação e a
+disponibilizares através de uma rede, a secção 13 da AGPL exige que ofereças aos utilizadores o
+Corresponding Source da tua versão.
+
+Os dados de perfis de terceiros incluídos e as fixtures de teste derivadas do Anycubic Slicer Next
+continuam sujeitos aos respetivos termos upstream e não são relicenciados pela AGPL-3.0. Os perfis do
+Bambu Studio não são incluídos; consulta [`THIRD_PARTY_NOTICES.pt.md`](THIRD_PARTY_NOTICES.pt.md).
