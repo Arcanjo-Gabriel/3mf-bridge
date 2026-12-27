@@ -1,0 +1,81 @@
+name: Publicar release 0.5.0 (temporario)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Descarregar e verificar artefactos
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          curl -fsSL -A "Mozilla/5.0" "https://tmpfiles.org/dl/1798408487.fb51814a936fb259/wVA8xDxao6c3/preparar3mf-0.5.0-windows-x64.zip" -o release/Preparar3MF-0.5.0-Windows-x64.zip
+          curl -fsSL -A "Mozilla/5.0" "https://tmpfiles.org/dl/1798408494.fff1f55ed7c164b3/wyA1xXxCoPFD/preparar3mf-0.5.0-linux-x64.tar.gz" -o release/Preparar3MF-0.5.0-Linux-x64.tar.gz
+          curl -fsSL -A "Mozilla/5.0" "https://tmpfiles.org/dl/1798408498.9b64e1693fa98e6d/wIA1xUxboK2T/preparar3mf-0.5.0-x86_64.appimage.zip" -o release/Preparar3MF-0.5.0-x86_64.AppImage
+          echo "4f777b4bfd309a5a7b4ee75937c8804cf328816d8bf8dc939cc991e6d4f66d74  release/Preparar3MF-0.5.0-Windows-x64.zip" | sha256sum -c -
+          echo "80867dc3be52eccb65ee21c1cc230926297884aca72143ec311dcf169bd2d370  release/Preparar3MF-0.5.0-Linux-x64.tar.gz" | sha256sum -c -
+          echo "a17406fbe60b43682fd641af3d9c13e196d4fd2dcbf6edf7c9bc8100fd442ca0  release/Preparar3MF-0.5.0-x86_64.AppImage" | sha256sum -c -
+          chmod +x release/Preparar3MF-0.5.0-x86_64.AppImage
+          cd release
+          sha256sum Preparar3MF-0.5.0-Windows-x64.zip Preparar3MF-0.5.0-x86_64.AppImage Preparar3MF-0.5.0-Linux-x64.tar.gz > SHA256SUMS.txt
+          ls -lh
+          cat SHA256SUMS.txt
+      - name: Criar a release e anexar os assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > release/NOTES.md <<'EOF'
+          ## Preparar 3MF 0.5.0 — revisão 5
+
+          Pacote portátil para **Windows x64** e **Linux x64** (AppImage + tar), com ferramentas MCP e plugin DSH. O programa nunca imprime, nunca envia para a impressora e nunca altera o ficheiro original.
+
+          ### Novidades principais
+
+          - **Preparação para suportes e divisão de modelos:** diagnóstico por impressora/bico/objetivo, verificação do volume de impressão do perfil, medição de sobrehang/saliência e suporte estimado.
+          - **Comparação real no slicer:** orientações candidatas e variantes de suporte (sem suportes, tree/organic vs normal, 30°/45°, interface, só na mesa) fatidas pelo CLI da marca com os perfis oficiais, só de leitura.
+          - **Corte escolhido pelo utilizador:** eixo X/Y/Z + posição relativa à bounding box, em duas peças fechadas/manifold, preservando escala, orientação e o ficheiro original.
+          - **Conectores pin/buraco:** número, diâmetro, folga radial e profundidade explícitos (por omissão 2 × Ø3,0 mm, folga 0,20 mm, buraco Ø3,4 mm, profundidade 3,0 mm), com validação de paredes finas.
+          - **Saída por parte:** STL + 3MF de geometria + 3MF preparado + relatório; validação e fatiamento real antes de habilitar «Abrir no slicer». Aplicar exige confirmação explícita.
+          - **Multi-marcas mantido:** Anycubic (Kobra S1 Max por omissão) + Bambu Lab, com UI PT/EN/FR.
+          - Só STL e 3MF simples sem pintura/cores são aceites para corte; 3MF pintado/composto é bloqueado com explicação.
+
+          ### Assets
+
+          - `Preparar3MF-0.5.0-Windows-x64.zip` — pacote Windows x64 (extrair e abrir `Preparar3MF/Preparar3MF.exe`; não inclui dados).
+          - `Preparar3MF-0.5.0-x86_64.AppImage` — Linux x64 (manter `Preparar3MF-MCP`, `_internal_mcp/` e `plugin-dsh/` ao lado; ou usar o tar).
+          - `Preparar3MF-0.5.0-Linux-x64.tar.gz` — AppImage + MCP + plugin + guia.
+          - `SHA256SUMS.txt` — hashes SHA-256 dos três artefactos.
+
+          ### SHA-256
+
+          ```
+          4f777b4bfd309a5a7b4ee75937c8804cf328816d8bf8dc939cc991e6d4f66d74  Preparar3MF-0.5.0-Windows-x64.zip
+          a17406fbe60b43682fd641af3d9c13e196d4fd2dcbf6edf7c9bc8100fd442ca0  Preparar3MF-0.5.0-x86_64.AppImage
+          80867dc3be52eccb65ee21c1cc230926297884aca72143ec311dcf169bd2d370  Preparar3MF-0.5.0-Linux-x64.tar.gz
+          ```
+
+          ### Validação incluída nesta revisão
+
+          - Suite canónica: **196/196 OK** (0 skipped), incluindo corte de caixa/cilindro/STL, manifold/estanqueidade, pin/hole com folga, preservação do original e integração real.
+          - Fatiamento real em Windows com **Anycubic Slicer Next 2.0.0.7** (Kobra S1 Max, 0,4 mm), **Bambu Studio 02.09.02.65** (A1, 0,4 mm), executável congelado e ZIP final extraído (diagnóstico, comparação de suportes, divisão em 2 partes validadas e revalidação).
+          - UI verificada em PT/EN/FR com Edge headless.
+          - No Linux/WSL não havia slicer instalado: AppImage/MCP foram verificados por arranque (`--versao`), conteúdo da UI e estrutura do tar; o fatiamento real foi feito em Windows com as duas marcas.
+
+          ### Notas e requisitos
+
+          - Requisitos: Windows 10/11 x64 com Edge ou Linux x64 com browser moderno; Anycubic Slicer Next e/ou Bambu Studio instalados localmente para fatiar/abrir. Perfis Bambu não são redistribuídos; são lidos da instalação local.
+          - O encaixe real dos conectores depende do bico, do filamento e da calibração; a remoção dos suportes e a resistência da união também dependem do material/peça. **Imprime uma amostra e testa fisicamente antes da peça final.**
+          - As recomendações de orientação/corte são sugestões, não garantias. Confirma sempre no slicer.
+          - Licença AGPL-3.0; avisos de terceiros em `THIRD_PARTY_NOTICES.md`.
+          EOF
+          gh release create v0.5.0 --title "Preparar 3MF 0.5.0 — revisão 5" --notes-file release/NOTES.md release/Preparar3MF-0.5.0-Windows-x64.zip release/Preparar3MF-0.5.0-x86_64.AppImage release/Preparar3MF-0.5.0-Linux-x64.tar.gz release/SHA256SUMS.txt
+          gh release view v0.5.0
