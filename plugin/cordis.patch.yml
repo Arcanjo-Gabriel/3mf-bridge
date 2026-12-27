@@ -1,0 +1,17 @@
+# Ligação MCP do Preparar 3MF portátil.
+# Cópia portátil (modelo): não contém caminhos de nenhuma máquina.
+# O comando e o cwd são preenchidos pela aplicação em Avançado > Ligações >
+# Ligar/Religar, no computador onde o pacote for usado.
+- insert:
+    - id: preparar3mf-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: preparar3mf
+        transport: stdio
+        command: "__LIGAR_PARA_DEFINIR__"
+        args: []
+        cwd: ""
+        failOnStartupError: false
+        startupTimeoutMs: 15000
+        toolCallTimeoutMs: 900000
+        closeTimeoutMs: 5000

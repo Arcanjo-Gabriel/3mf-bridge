@@ -1,0 +1,8 @@
+# Dependências diretas para correr a suite: python -m unittest discover -s testes
+# (testado com Python 3.12.10; o resto é biblioteca padrão).
+mcp==2.3.0
+
+# Opcionais (não fazem parte da suite descoberta):
+# - aceitação visual (Selenium/Edge): selenium (não estava instalado no ambiente
+#   desta entrega; fixar a versão quando for instalado);
+# - validação externa de YAML estrito: PyYAML==6.0.5.

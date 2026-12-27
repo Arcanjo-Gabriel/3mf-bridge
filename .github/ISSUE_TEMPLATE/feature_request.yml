@@ -1,0 +1,48 @@
+name: Feature request
+description: Suggest an improvement or a new capability.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and what currently gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behaviour you would like. Mention the affected screen, MCP tool or printer if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - 3MF/STL analysis or plan
+        - Apply or validate
+        - Printer/nozzle selection
+        - AI provider
+        - MCP server
+        - Harness links
+        - Packaging
+        - Documentation / translation
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety and privacy
+      options:
+        - label: This request does not require printing, sending files to a printer, or weakening the validation/confirmation guards.
+          required: true
+        - label: I did not include real API keys, personal data or user model files.
+          required: true

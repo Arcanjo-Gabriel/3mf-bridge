@@ -1,0 +1,384 @@
+"""Calibrações por bobina, guardadas apenas no pacote.
+
+Uma calibração é uma medição explícita do utilizador. Fica ligada a um slot,
+material e bico; não substitui o perfil oficial até ser aceite (``aceite:
+true``) e o plano mostra sempre os valores oficiais e o conflito. O módulo
+não escreve no Slicer, não imprime e não fala com a rede.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import tempfile
+import uuid
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+from .caminhos import dados_dir
+from .erros import ErroPreparacao
+from .impressoras import IMPRESSORA_PADRAO, base_slicer as _base_impressora
+
+MATERIAIS = ("PLA", "PLA+", "PETG")
+BICOS = ("0.25", "0.4", "0.6")
+
+# campo da calibração -> (chave do perfil, rótulo, unidade, mínimo, máximo)
+CAMPOS = {
+    "temperatura_c": ("nozzle_temperature", "Temperatura do bico", "°C", 150.0, 350.0),
+    "temperatura_primeira_camada_c": ("nozzle_temperature_initial_layer", "Temperatura da 1.ª camada", "°C", 150.0, 350.0),
+    "flow_ratio": ("filament_flow_ratio", "Flow ratio", "×", 0.3, 2.0),
+    "fluxo_maximo_mm3_s": ("filament_max_volumetric_speed", "Fluxo máximo", "mm³/s", 0.1, 100.0),
+    "pressure_advance": ("pressure_advance", "Pressure advance", "", 0.0, 2.0),
+}
+
+
+def _agora() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _erro(mensagem: str, codigo: str = "calibracao-invalida", detalhes: dict | None = None) -> ErroPreparacao:
+    return ErroPreparacao(codigo, mensagem, detalhes)
+
+
+def caminho_calibracoes() -> Path:
+    personalizado = (os.environ.get("PREPARAR3MF_CALIBRACOES") or os.environ.get("DSH_3MF_CALIBRACOES") or "").strip()
+    if personalizado:
+        return Path(personalizado).expanduser().resolve()
+    return dados_dir() / "calibracoes.json"
+
+
+def perfil_base_para(material: str, bico: str, impressora: str | None = None) -> str | None:
+    """Perfil oficial de partida quando o material/bico não tem perfil próprio."""
+    material, bico = str(material).strip().upper(), str(bico).replace(",", ".")
+    base = _base_impressora(impressora) or IMPRESSORA_PADRAO
+    if material == "PLA+" and bico == "0.25":
+        return f"Anycubic PLA @{base} 0.25 nozzle"
+    return None
+
+
+def _numero(dados: dict, campo: str) -> float:
+    valor = dados.get(campo)
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        raise _erro(f"O campo {campo} tem de ser numérico.")
+    n = float(valor)
+    if not (CAMPOS[campo][3] <= n <= CAMPOS[campo][4]):
+        raise _erro(f"O campo {campo} tem de estar entre {CAMPOS[campo][3]:g} e {CAMPOS[campo][4]:g}.")
+    return int(n) if n.is_integer() else n
+
+
+def _validar_item(dados: dict, *, id_existente: str | None = None, criado_em: str | None = None) -> dict:
+    if not isinstance(dados, dict):
+        raise _erro("A calibração tem de ser um objeto.")
+    slot = dados.get("slot")
+    if isinstance(slot, str) and slot.strip().isdigit():
+        slot = int(slot.strip())
+    if isinstance(slot, bool) or not isinstance(slot, int) or not (1 <= slot <= 4):
+        raise _erro("O slot tem de ser um número inteiro entre 1 e 4.")
+    material = str(dados.get("material") or "").strip().upper()
+    if material not in MATERIAIS:
+        raise _erro("O material da calibração tem de ser PLA, PLA+ ou PETG.")
+    bico = str(dados.get("bico_mm") or "").replace(",", ".").strip().removesuffix("mm").strip()
+    if bico not in BICOS:
+        raise _erro("O bico da calibração tem de ser 0.25, 0.4 ou 0.6 mm.")
+    imp_raw = dados.get("impressora")
+    impressora = _base_impressora(imp_raw) if str(imp_raw or "").strip() else IMPRESSORA_PADRAO
+    if not impressora:
+        raise _erro("A impressora da calibração tem de ser uma Anycubic suportada.")
+    aceite = dados.get("aceite") is True
+    if not aceite:
+        raise _erro(
+            "A calibração só pode ser guardada depois de confirmares que os valores foram medidos nesta bobina e que aceitas usá-los. Marca a confirmação explícita.",
+            "calibracao-sem-aceitacao",
+        )
+    nome = str(dados.get("nome") or "").strip()[:80] or f"Slot {slot}"
+    fonte = str(dados.get("fonte") or "").strip()
+    if not fonte:
+        raise _erro("A fonte da calibração é obrigatória (por exemplo: torre de temperatura + teste de fluxo no Slicer Next).")
+    if len(fonte) > 400:
+        raise _erro("A fonte da calibração é demasiado longa (máximo 400 caracteres).")
+    try:
+        data_cal = date.fromisoformat(str(dados.get("data") or "")).isoformat()
+    except ValueError as e:
+        raise _erro("A data da calibração tem de estar no formato AAAA-MM-DD.") from e
+    marca = str(dados.get("bobina_marca") or "").strip()[:80]
+    cor = str(dados.get("bobina_cor") or "").strip()[:32]
+    if cor:
+        from .cores import normalizar_cor
+        cor = normalizar_cor(cor) or cor
+    item = {
+        "id": id_existente or str(uuid.uuid4()),
+        "slot": slot,
+        "nome": nome,
+        "material": material,
+        "bico_mm": bico,
+        "impressora": impressora,
+        "aceite": True,
+        "fonte": fonte,
+        "data": data_cal,
+        "perfil_base": perfil_base_para(material, bico, impressora),
+        "criado_em": criado_em or _agora(),
+        "atualizado_em": _agora(),
+        "bobina_marca": marca,
+        "bobina_cor": cor,
+        "bobina_nome": str(dados.get("bobina_nome") or "")[:80],
+    }
+    if dados.get("bobina_anterior") is not None:
+        item["bobina_anterior"] = dados["bobina_anterior"]
+    if dados.get("bobina_mudanca_confirmada_em"):
+        item["bobina_mudanca_confirmada_em"] = str(dados["bobina_mudanca_confirmada_em"])[:40]
+    for campo in CAMPOS:
+        item[campo] = _numero(dados, campo)
+    return item
+
+
+def _estrutura(calibracoes: list[dict]) -> dict:
+    return {"schema": 2, "calibracoes": calibracoes}
+
+
+def _ler_bruto(caminho: Path) -> dict:
+    if not caminho.exists():
+        return _estrutura([])
+    try:
+        bruto = json.loads(caminho.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
+        raise _erro(f"Não foi possível ler o ficheiro de calibrações: {caminho}", "calibracoes-ilegiveis") from e
+    if not isinstance(bruto, dict) or bruto.get("schema") not in (1, 2) or not isinstance(bruto.get("calibracoes"), list):
+        raise _erro("O ficheiro de calibrações não tem o formato esperado (schema 1/2).", "calibracoes-invalidas")
+    return bruto
+
+
+def _gravar(caminho: Path, calibracoes: list[dict]) -> None:
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    payload = _estrutura(calibracoes)
+    payload["atualizado_em"] = _agora()
+    texto = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    fd, tmp = tempfile.mkstemp(prefix=caminho.name + ".", suffix=".tmp", dir=str(caminho.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(texto)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, caminho)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def listar_calibracoes(caminho: str | Path | None = None) -> list[dict]:
+    p = Path(caminho).expanduser().resolve() if caminho else caminho_calibracoes()
+    bruto = _ler_bruto(p)
+    saida = []
+    vistos: set[tuple[int, str, str]] = set()
+    for item in bruto["calibracoes"]:
+        if not isinstance(item, dict):
+            raise _erro("O ficheiro de calibrações contém um item que não é objeto.", "calibracoes-invalidas")
+        id_existente = item.get("id") if isinstance(item.get("id"), str) and item.get("id") else None
+        valido = _validar_item(item, id_existente=id_existente, criado_em=item.get("criado_em"))
+        if "atualizado_em" in item and isinstance(item["atualizado_em"], str):
+            valido["atualizado_em"] = item["atualizado_em"]
+        chave = (valido["slot"], valido["material"], valido["bico_mm"], valido["impressora"])
+        if chave in vistos:
+            raise _erro("Há mais de uma calibração para o mesmo slot, material, bico e impressora.", "calibracoes-duplicadas")
+        vistos.add(chave)
+        saida.append(valido)
+    return sorted(saida, key=lambda x: (x["slot"], x["material"], x["bico_mm"]))
+
+
+def obter_calibracao(slot: int, material: str, bico: str, caminho: str | Path | None = None,
+                     marca: str | None = None, cor: str | None = None,
+                     impressora: str | None = None) -> dict | None:
+    material = str(material or "").strip().upper()
+    bico = str(bico or "").replace(",", ".").strip()
+    alvo_imp = _base_impressora(impressora) or IMPRESSORA_PADRAO
+    for c in listar_calibracoes(caminho):
+        if (c["slot"] == slot and c["material"] == material and c["bico_mm"] == bico
+                and c.get("impressora", IMPRESSORA_PADRAO) == alvo_imp and c["aceite"]):
+            if marca is not None or cor is not None:
+                from .cores import normalizar_cor
+                cor_ok = normalizar_cor(str(cor or "")) == normalizar_cor(str(c.get("bobina_cor") or ""))
+                marca_ok = str(marca or "").strip().casefold() == str(c.get("bobina_marca") or "").strip().casefold()
+                if not (cor_ok and marca_ok):
+                    return None
+            return copy.deepcopy(c)
+    return None
+
+
+def estado_calibracao_slot(slot: dict, material: str, bico: str, caminho: str | Path | None = None,
+                           impressora: str | None = None) -> dict:
+    """Diz se há calibração para a bobina atual ou se a bobina mudou.
+
+    A calibração só é aplicada quando marca e cor guardadas coincidem com as
+    do slot. Se o utilizador trocar de bobina no mesmo slot, a UI tem de
+    confirmar a mudança antes de a calibração voltar a ser usada.
+    """
+    from .cores import normalizar_cor
+    indice = int(slot.get("indice") or 0)
+    material = str(material or slot.get("material") or "").strip().upper()
+    bico = str(bico or "").replace(",", ".").strip()
+    alvo_imp = _base_impressora(impressora) or IMPRESSORA_PADRAO
+    atual = next((c for c in listar_calibracoes(caminho)
+                  if (c["slot"] == indice and c["material"] == material and c["bico_mm"] == bico
+                      and c.get("impressora", IMPRESSORA_PADRAO) == alvo_imp)), None)
+    if atual is None:
+        return {"estado": "nenhuma", "calibracao": None}
+    cor_atual = normalizar_cor(str(slot.get("cor") or "")) or str(slot.get("cor") or "")
+    cor_cal = normalizar_cor(str(atual.get("bobina_cor") or "")) or str(atual.get("bobina_cor") or "")
+    marca_atual = str(slot.get("marca") or "").strip()
+    marca_cal = str(atual.get("bobina_marca") or "").strip()
+    if (not marca_cal or not cor_cal or cor_atual.casefold() != cor_cal.casefold()
+            or marca_atual.casefold() != marca_cal.casefold()):
+        return {
+            "estado": "bobina-alterada",
+            "calibracao": copy.deepcopy(atual),
+            "bobina_anterior": {"marca": marca_cal, "cor": cor_cal, "nome": atual.get("bobina_nome", "")},
+            "bobina_atual": {"marca": marca_atual, "cor": cor_atual, "nome": slot.get("nome", "")},
+            "mensagem": (
+                f"A calibração do slot {indice} está ligada à bobina {marca_cal or 'sem marca'} {cor_cal or 'sem cor'}, "
+                f"mas o slot está agora com {marca_atual or 'sem marca'} {cor_atual or 'sem cor'}. "
+                "Confirma a mudança de bobina (ou completa a marca e a cor, se a calibração é antiga) antes de voltar a usar esta calibração."
+            ),
+        }
+    return {"estado": "ativa", "calibracao": copy.deepcopy(atual), "bobina": {"marca": marca_atual, "cor": cor_atual}}
+
+
+def guardar_calibracao(dados: dict, caminho: str | Path | None = None, slots: list[dict] | None = None) -> dict:
+    """Cria ou substitui a calibração do mesmo slot+material+bico (requer aceite)."""
+    p = Path(caminho).expanduser().resolve() if caminho else caminho_calibracoes()
+    calibracoes = listar_calibracoes(p)
+    dados = dict(dados) if isinstance(dados, dict) else dados
+    alvo_imp = _base_impressora(dados.get("impressora")) if isinstance(dados, dict) else None
+    alvo_imp = alvo_imp or IMPRESSORA_PADRAO
+    chave = None
+    id_pedido = dados.get("id") if isinstance(dados, dict) else None
+    if id_pedido:
+        for atual in calibracoes:
+            if atual["id"] == id_pedido:
+                chave = (atual["slot"], atual["material"], atual["bico_mm"],
+                         atual.get("impressora", IMPRESSORA_PADRAO))
+                break
+        if chave is None:
+            raise _erro("A calibração a atualizar não existe. Recarrega a lista.", "calibracao-nao-encontrada")
+    existente = None
+    if chave is None:
+        for atual in calibracoes:
+            if (str(dados.get("slot")), str(dados.get("material", "")).upper(), str(dados.get("bico_mm", "")).replace(",", "."), alvo_imp) == (
+                str(atual["slot"]), atual["material"], atual["bico_mm"], atual.get("impressora", IMPRESSORA_PADRAO)
+            ):
+                existente = atual
+                break
+    else:
+        existente = next((x for x in calibracoes if x["id"] == id_pedido), None)
+    if isinstance(dados, dict):
+        if existente is not None and not str(dados.get("impressora") or "").strip():
+            dados["impressora"] = existente.get("impressora", IMPRESSORA_PADRAO)
+        # A ligação à bobina pode vir do formulário ou dos slots guardados.
+        slot_atual = None
+        if slots is None:
+            try:
+                sp = dados_dir() / "slots.json"
+                if sp.is_file():
+                    slots = json.loads(sp.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                slots = None
+        if isinstance(slots, list):
+            slot_atual = next((s for s in slots if isinstance(s, dict) and str(s.get("indice", "")) == str(dados.get("slot"))), None)
+        if slot_atual:
+            dados.setdefault("bobina_marca", slot_atual.get("marca", ""))
+            dados.setdefault("bobina_cor", slot_atual.get("cor", ""))
+            dados.setdefault("bobina_nome", slot_atual.get("nome", ""))
+        dados.setdefault("bobina_marca", "")
+        dados.setdefault("bobina_cor", "")
+        if not str(dados.get("bobina_marca") or "").strip():
+            raise _erro("A marca da bobina é obrigatória para ligar a calibração a uma bobina física.", "bobina-obrigatoria")
+        if not str(dados.get("bobina_cor") or "").strip():
+            raise _erro("A cor da bobina é obrigatória para ligar a calibração a uma bobina física.", "bobina-obrigatoria")
+        if existente is not None:
+            mesma_bobina = (
+                str(existente.get("bobina_marca") or "").strip().casefold() == str(dados.get("bobina_marca") or "").strip().casefold()
+                and str(existente.get("bobina_cor") or "").strip().casefold() == str(dados.get("bobina_cor") or "").strip().casefold()
+            )
+            if not mesma_bobina and dados.get("confirmar_mudanca_bobina") is not True:
+                raise _erro(
+                    f"A calibração existente está ligada a {existente.get('bobina_marca') or 'sem marca'} "
+                    f"{existente.get('bobina_cor') or 'sem cor'}, mas estás a guardar para "
+                    f"{dados.get('bobina_marca')} {dados.get('bobina_cor')}. Confirma explicitamente a mudança de bobina.",
+                    "confirmar-mudanca-bobina",
+                    {"bobina_anterior": {"marca": existente.get("bobina_marca", ""), "cor": existente.get("bobina_cor", "")},
+                     "bobina_nova": {"marca": dados.get("bobina_marca", ""), "cor": dados.get("bobina_cor", "")}},
+                )
+            if not mesma_bobina:
+                dados["bobina_anterior"] = {"marca": existente.get("bobina_marca", ""), "cor": existente.get("bobina_cor", "")}
+                dados["bobina_mudanca_confirmada_em"] = _agora()
+    item = _validar_item(dados, id_existente=existente["id"] if existente else None, criado_em=existente["criado_em"] if existente else None)
+    if existente:
+        # Atualizar a chave pode colidir com outra entrada.
+        chave_item = (item["slot"], item["material"], item["bico_mm"], item["impressora"])
+        if chave is not None and chave != chave_item:
+            raise _erro("Não é possível alterar slot/material/bico/impressora de uma calibração existente. Remove-a e cria outra.")
+        calibracoes = [x for x in calibracoes if x["id"] != existente["id"]]
+    for outro in calibracoes:
+        if ((outro["slot"], outro["material"], outro["bico_mm"], outro.get("impressora", IMPRESSORA_PADRAO))
+                == (item["slot"], item["material"], item["bico_mm"], item["impressora"])):
+            calibracoes = [x for x in calibracoes if x["id"] != outro["id"]]
+    calibracoes.append(item)
+    _gravar(p, sorted(calibracoes, key=lambda x: x["id"]))
+    return copy.deepcopy(item)
+
+
+def remover_calibracao(id_calibracao: str, caminho: str | Path | None = None) -> dict:
+    p = Path(caminho).expanduser().resolve() if caminho else caminho_calibracoes()
+    calibracoes = listar_calibracoes(p)
+    restantes = [x for x in calibracoes if x["id"] != id_calibracao]
+    if len(restantes) == len(calibracoes):
+        raise _erro("A calibração não existe.", "calibracao-nao-encontrada")
+    _gravar(p, restantes)
+    return {"id": id_calibracao, "removida": True}
+
+
+def _num_linha(valor) -> float | None:
+    try:
+        return float(str(valor).strip().rstrip("%"))
+    except (TypeError, ValueError):
+        return None
+
+
+def aplicar_em_linhas(linhas: list[dict], calibracao: dict) -> tuple[list[dict], list[dict]]:
+    """Copia as linhas da tabela e aplica uma calibração aceite, mostrando conflitos.
+
+    O valor oficial nunca é apagado: ``oficial`` fica como veio do Slicer,
+    ``sugerido`` recebe a medição do utilizador, ``origem`` passa a
+    ``calibracao_usuario`` e cada diferença aparece em ``conflitos``.
+    """
+    saida = copy.deepcopy(linhas)
+    por_chave = {ln.get("chave"): ln for ln in saida}
+    conflitos: list[dict] = []
+    for campo, (chave, rotulo, unidade, _min, _max) in CAMPOS.items():
+        if campo not in calibracao:
+            continue
+        linha = por_chave.get(chave)
+        if linha is None:
+            continue
+        valor = calibracao[campo]
+        oficial = linha.get("oficial")
+        linha["oficial_original"] = oficial
+        linha["sugerido"] = valor
+        linha["origem"] = "calibracao_usuario"
+        linha["alterado"] = valor != oficial
+        linha["revisar"] = False
+        linha["motivo"] = (
+            f"Calibração aceite do utilizador para o slot {calibracao['slot']} "
+            f"({calibracao['nome'] or 'sem apelido'}), {calibracao['data']}, fonte: {calibracao['fonte']}. "
+            "O valor oficial apresentado é o do Slicer e não foi alterado; esta proposta usa a medição porque o utilizador a confirmou."
+        )
+        of_num = _num_linha(oficial)
+        if of_num is None or abs(float(valor) - of_num) > 1e-9:
+            conflitos.append({
+                "campo": campo, "chave": chave, "rotulo": rotulo, "unidade": unidade,
+                "oficial": oficial, "calibracao": valor,
+                "origem": "calibracao_usuario", "calibracao_id": calibracao["id"],
+            })
+    return saida, conflitos

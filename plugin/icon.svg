@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Cubo de impressão 3D ligado">
+  <path d="M18 3.8 30.2 10.9 18 18 5.8 10.9Z" fill="#dcefed" stroke="#0d5c58" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M5.8 10.9 18 18v13.2L5.8 24.1Z" fill="#1c8a83" stroke="#0d5c58" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M30.2 10.9 18 18v13.2l12.2-7.1Z" fill="#0d5c58" stroke="#0d5c58" stroke-width="1.5" stroke-linejoin="round"/>
+  <circle cx="18" cy="18" r="2.5" fill="#f3b64a" stroke="#0d5c58" stroke-width="1.1"/>
+  <path d="M18 18v7.7" stroke="#dcefed" stroke-width="1.25" stroke-linecap="round" stroke-dasharray="1.8 2.2"/>
+</svg>

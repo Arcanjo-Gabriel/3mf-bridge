@@ -1,0 +1,87 @@
+name: Bug report
+description: Something in Preparar 3MF is broken or behaves unexpectedly.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a problem. Please remove API keys, personal paths,
+        user model files and `dados/` contents before posting logs or screenshots.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the actual behaviour and the expected behaviour.
+      placeholder: "When I clicked Aplicar on a STL, the app..."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps, including the file type (.3mf or .stl) and the selected objective/nozzle.
+      placeholder: |
+        1. Open ...
+        2. Select printer ...
+        3. Click ...
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Preparar 3MF version
+      placeholder: "0.5.0 (revision 2)"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 10/11
+        - Linux (Fedora/Nobara)
+        - Linux (Ubuntu/Debian)
+        - Linux (other)
+        - Other / unsure
+    validations:
+      required: true
+  - type: input
+    id: slicer
+    attributes:
+      label: Anycubic Slicer Next version
+      placeholder: "2.0.0.7"
+  - type: input
+    id: python
+    attributes:
+      label: Python version (if running from source)
+      placeholder: "3.12.10"
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - 3MF/STL analysis or plan
+        - Apply or validate
+        - Printer/nozzle selection
+        - AI provider (OpenAI/Anthropic/Gemini/DeepSeek/OpenRouter)
+        - MCP server
+        - DeepSeek Harness / Claude Code / Antigravity link
+        - Windows or Linux packaging
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitised logs or error messages
+      description: Remove keys, personal paths and user data.
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I removed API keys, tokens, personal data and user model files from this report.
+          required: true

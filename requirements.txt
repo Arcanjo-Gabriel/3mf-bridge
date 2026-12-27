@@ -1,0 +1,6 @@
+# Runtime dependency for running the MCP server from source.
+# The packaged Windows/Linux executables are self-contained.
+# Build and test dependencies are kept next to the source:
+#   portatil/fonte/requirements-build.txt
+#   portatil/fonte/requirements-test.txt
+mcp==2.3.0

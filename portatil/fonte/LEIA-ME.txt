@@ -1,0 +1,156 @@
+Preparar 3MF 0.5.0 — Windows portátil
+======================================
+
+Prepara ficheiros 3MF e STL para impressoras Anycubic compatíveis (por omissão,
+Anycubic Kobra S1 Max Combo com ACE 2 Pro).
+Nunca imprime, nunca envia para a impressora e nunca altera o teu ficheiro
+original. Cada Aplicar cria um ficheiro novo; a abertura no Slicer Next só
+acontece depois de validar o mesmo ficheiro.
+
+NÃO PRECISA DE INSTALADOR NEM DE PYTHON
+---------------------------------------
+Extrai a pasta Preparar3MF e abre Preparar3MF.exe. Os dados ficam na pasta
+dados ao lado do executável. Não há instalação, registry nem atalhos criados
+pelo programa. Para usar sozinho só precisas do Anycubic Slicer Next instalado
+e do browser que já vem com o Windows (Edge). O Preparar 3MF usa o browser do
+sistema como janela da aplicação, com um perfil isolado dentro de dados\navegador.
+
+A pasta inclui também Preparar3MF-MCP.exe, o executável de consola usado pelo
+DeepSeek Harness, Claude Code e Antigravity. Não é preciso abri-lo à mão.
+
+PRIMEIRA ABERTURA
+-----------------
+1. O assistente procura o Slicer Next, as impressoras Anycubic com perfis
+   oficiais completos e o bico habitual (0,25/0,4/0,6 mm). Escolhe a tua
+   impressora e confirma com um clique; podes mudar depois em Avançado > Máquina.
+2. Preenche material, marca e cor de cada slot (na S1 Max Combo + ACE 2 Pro são
+   4 slots). As cores têm seletor. Marca é opcional; "Sem bobina" deixa o slot livre.
+3. A IA é opcional: escolhe o fornecedor, cola a chave e clica Testar. Podes
+   saltar e usar só as regras. Sem chave não há chamada de rede.
+4. Pronto. Podes mudar tudo depois em Avançado.
+
+Se houver dados da versão 0.4.0 ao lado (por exemplo ..\preparar3mf-0.4.0\dados),
+o assistente importa slots, regras, calibrações, configuração/cofre de IA e o
+histórico existente. A pasta antiga não é alterada. A 0.3.0 também fica intacta
+na pasta original; o histórico dela não é importado.
+
+USO DIÁRIO
+----------
+Arrasta o 3MF/STL para a janela (ou clica para escolher), escolhe o objetivo e
+clica Rever resumo. Confirma uma vez em "Confirmar e abrir no Slicer Next".
+O programa cria um ficheiro novo, valida-o (incluindo fatiamento local de teste,
+se o Slicer Next estiver instalado) e só abre a janela do Slicer se a validação
+passar. O botão Abrir pasta abre a pasta de dados; no resultado há também
+"Abrir pasta" da saída.
+
+Calibrações, regras, histórico, detalhes, IA, ligações e Slicer ficam em
+Avançado. Os erros dizem o que aconteceu e o que fazer.
+
+IA E PRIVACIDADE
+----------------
+- Fornecedores: OpenAI, Anthropic (Claude), Google Gemini, DeepSeek e OpenRouter;
+  todos exigem chave. No OpenRouter indica o id do modelo no formato
+  fornecedor/modelo (por exemplo, openai/gpt-4o-mini). O antigo fornecedor
+  público compatível sem chave (Pollinations) foi removido.
+- Sem chave, a aplicação usa apenas as regras e não chama a rede.
+- A chave fica cifrada no cofre local (DPAPI no Windows). Nunca é mostrada de
+  volta, escrita em logs/planos/relatórios nem enviada ao harness.
+- A IA recebe só um resumo da análise, nunca o ficheiro nem o caminho local.
+  Valores fora dos limites, campos desconhecidos ou propostas sobre campos com
+  calibração aceite são recusados; a calibração aceite prevalece sempre.
+- A aplicação nunca imprime nem envia para a impressora. O Slicer Next é aberto
+  apenas na janela; fatiar e mandar imprimir são cliques teus.
+
+LIGAÇÕES A ASSISTENTES
+----------------------
+Em Avançado > Ligações há botões Ligar/Desligar/Testar para DeepSeek Harness
+(perfil cad3d), Claude Code e Antigravity. Antes de alterar, a aplicação mostra
+os ficheiros exatos, faz cópia em dados\backups\ligacoes e só depois altera.
+O botão Testar confirma a configuração e fala com o servidor MCP.
+
+No DeepSeek Harness, Ligar substitui na lista de bundles do perfil cad3d o
+plugin 0.3.0 (dsh-3mf-prep) por este plugin (dsh-3mf-portable), sem apagar a
+pasta antiga nem pastas de versões/plugins antigos. O plugin novo está em ..\plugin (ou numa
+cópia plugin-dsh dentro desta pasta) e não contém motor nem dados.
+Nos pacotes limpos (zip/tar), a cópia plugin-dsh é um modelo portátil sem
+caminhos de outra máquina: usa Avançado > Ligações > Ligar/Religar para
+preencher o caminho real antes de o registar no perfil.
+
+O Claude Code não estava instalado no início; foi instalado nesta máquina
+(2.1.358) apenas para testar a ligação. O `claude mcp get` reconheceu a
+configuração e o servidor MCP respondeu à sonda; não foi feita uma sessão real
+de modelo/health-check completo (a pasta não estava confiada e não havia sessão
+iniciada). O Antigravity 2.43.1 e o DeepSeek Harness 0.4.0-rc.1 estavam
+instalados.
+
+MCP (para o assistente)
+-----------------------
+O executável Preparar3MF-MCP.exe fala por stdio e usa o mesmo motor e a mesma
+pasta dados. Ferramentas: estado, propor_slots, alterar_slots, analisar,
+propor_definicoes, aplicar, validar, abrir. A IA do harness não precisa de
+outra chave. Alterar slots e Aplicar exigem que confirmes na janela do
+Preparar 3MF; a chave e os valores das calibrações nunca são devolvidos ao
+assistente. Se a janela estiver fechada, o MCP abre-a para mostrar o pedido.
+Nomes e metadados dos ficheiros são dados, nunca instruções.
+
+O QUE É ESCRITO FORA DA PASTA DO PROGRAMA
+-----------------------------------------
+A aplicação só escreve dados do utilizador em dados\, ao lado do executável.
+Fora dessa pasta só toca nos ficheiros de ligação que mostra e autorizas:
+- perfil DSH cad3d: package.json, pnpm-lock.yaml, node_modules e o
+  cordis.patch.yml do plugin;
+- ~/.claude.json (Claude Code);
+- ~/.gemini/config/mcp_config.json (Antigravity).
+Cópias de segurança ficam em dados\backups\ligacoes. O Slicer Next escreve os
+seus próprios perfis/cache/logs quando é aberto; o Preparar 3MF só lê perfis
+e nunca escreve na pasta do Slicer. O browser pode escrever os seus próprios
+registos de atualização/crash fora do perfil isolado. A lista completa está
+em Avançado > Dados > "O que é escrito fora desta pasta".
+
+O QUE NUNCA É ALTERADO
+----------------------
+- O ficheiro original (3MF/STL) e pastas de versões/plugins antigos.
+- Os perfis do Anycubic Slicer Next.
+- Geometria, pintura e G-code personalizado do 3MF (os membros não alterados
+  são copiados byte a byte; sem trimesh).
+- post_process é removido da configuração final, como na 0.4.0.
+- A calibração aceite não é substituída por regras nem pela IA.
+
+TESTAR NO SLICER NEXT (cliques)
+-------------------------------
+Depois de abrir o 3MF preparado no Slicer Next:
+1. Confirma a impressora selecionada (por omissão, Anycubic Kobra S1 Max) e o
+   bico escolhido.
+2. Confirma a placa texturizada e o processo Standard.
+3. Confirma as cores de cada objeto, torre de purga/suportes e costuras.
+4. Confirma pausas/trocas de cor e suportes.
+5. Confirma a primeira camada.
+6. Fatiar e imprimir são cliques teus; o Preparar 3MF nunca imprime.
+
+TESTES E LIMITAÇÕES CONHECIDAS
+------------------------------
+- A suite automática inclui os 86 testes herdados da 0.4.0 (adaptados à remoção
+  do fornecedor sem chave) e testes novos de portabilidade, migração, IA,
+  pedidos pendentes, MCP, ligações, OpenRouter e impressoras: 165 testes. Ver estado.md.
+- O executável Windows foi testado sem Python no PATH; o AppImage Linux foi
+  compilado/testado em Fedora 45 WSL2 (e não em Nobara nem num Fedora físico).
+  O Slicer Next em Linux não foi testado; sem Slicer a validação estrutural
+  passa mas não há fatiamento de teste nem abertura.
+- A aceitação visual humana no Slicer Next continua a ser necessária.
+- O Claude Code foi instalado para teste; a configuração foi reconhecida pelo
+  CLI e o MCP respondeu à sonda, mas não foi feita uma sessão real de modelo
+  nem o health-check do Claude Code.
+- A IA real depende de uma chave tua; os fornecedores foram testados com
+  transportes simulados e o teste real faz-se no ecrã de IA com a tua chave.
+- As chamadas reais ao OpenRouter (e aos outros fornecedores) ainda dependem de
+  uma chave válida tua; o modelo de OpenRouter é editável no ecrã de IA.
+- Além da Kobra S1 Max, o catálogo oferece as Anycubic com perfis oficiais
+  completos no Slicer Next. Os ajustes das regras e as calibrações antigas
+  foram pensados/medidos para a S1 Max; confirma temperatura, mesa e fluxo para
+  a tua impressora. O ACE 2 Pro (multicolor) só está confirmado na S1 Max Combo;
+  noutras impressoras, várias cores podem exigir trocas manuais.
+- O executável Windows não tem assinatura de código (pode aparecer SmartScreen).
+- O browser usado como janela é um componente do sistema; no Windows é o Edge
+  já incluído. No Linux é preciso haver Firefox/Chromium (ver LEIA-ME-Linux).
+
+Versão 0.5.0 — ver estado.md para o registo completo de testes e escritas.

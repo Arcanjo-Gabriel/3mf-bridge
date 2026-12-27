@@ -1,0 +1,22 @@
+[
+  {
+    "nome": "preto",
+    "cor": "#000000",
+    "material": "PLA"
+  },
+  {
+    "nome": "azul",
+    "cor": "#0000ff",
+    "material": "PLA"
+  },
+  {
+    "nome": "dourado",
+    "cor": "#ffd700",
+    "material": "PLA"
+  },
+  {
+    "nome": "amarelo",
+    "cor": "#ffff00",
+    "material": "PLA"
+  }
+]

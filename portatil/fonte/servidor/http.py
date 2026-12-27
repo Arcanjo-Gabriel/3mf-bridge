@@ -1,0 +1,446 @@
+"""Servidor HTTP local (127.0.0.1) com token de sessão.
+
+- Escuta só em 127.0.0.1, porta escolhida pelo sistema.
+- O token vai no URL de arranque; é trocado por um cookie HttpOnly/SameSite=Strict
+  e o URL é limpo por redireção. Nunca é escrito em logs.
+- POST exige o cabeçalho X-Preparar3mf: 1 (proteção CSRF) e origem local.
+- Nenhuma rota envia para a impressora nem inicia impressões.
+"""
+
+from __future__ import annotations
+
+import hmac
+import html
+import json
+import os
+import secrets
+import threading
+import traceback
+import urllib.parse
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from motor.caminhos import dados_dir, recursos_dir
+from motor.erros import ErroPreparacao
+from motor.limites import MAX_FICHEIRO
+from . import ligacoes, pendentes, servico
+from .migracao import migrar_dados
+
+COOKIE = "p3mf_token"
+WEB_DIR = recursos_dir() / "web"
+_MAX_JSON = 2 * 1024 * 1024
+_ERROS_409 = {
+    "confirmacao-em-falta", "confirmacao-desatualizada", "confirmacao-de-outro-plano", "plano-bloqueado",
+    "confirmar-mudanca-bobina", "validacao-em-falta", "validacao-de-outro-plano", "validacao-estrutural-falhou",
+    "validacao-fatiamento-falhou", "saida-alterada-desde-validar", "nao-aplicado", "abertura-fora-das-saidas",
+    "pedido-ja-respondido", "pedido-expirado",
+}
+
+
+def _agora() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _registar_erro(metodo: str, caminho: str, detalhe: str) -> None:
+    try:
+        p = dados_dir() / "logs" / "app.log"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a", encoding="utf-8") as f:
+            f.write(f"{_agora()} {metodo} {caminho} :: {detalhe[:4000]}\n")
+    except OSError:
+        pass
+
+
+class AplicacaoHTTP(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, endereco, handler, token: str, pasta_web: Path):
+        super().__init__(endereco, handler)
+        self.token = token
+        self.pasta_web = pasta_web
+        self.porta = self.server_address[1]
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Preparar3MF/0.5.0"
+    sys_version = ""
+
+    # Não registar a linha de pedido: o URL de arranque contém o token.
+    def log_message(self, fmt, *args):  # noqa: D401
+        return
+
+    @property
+    def app(self) -> AplicacaoHTTP:
+        return self.server  # type: ignore[return-value]
+
+    # ---- utilidades -----------------------------------------------------
+    def _cabecalhos(self) -> dict[str, str]:
+        return {k.lower(): v for k, v in self.headers.items()}
+
+    def _host_ok(self) -> bool:
+        host = str(self.headers.get("Host") or "").strip().lower()
+        if not host:
+            return False
+        nome = host.rsplit(":", 1)[0] if not host.startswith("[") else host
+        return nome in ("127.0.0.1", "localhost", "[::1]")
+
+    def _origem_ok(self) -> bool:
+        origem = str(self.headers.get("Origin") or "").strip().lower()
+        if not origem:
+            return True
+        permitidas = {f"http://127.0.0.1:{self.app.porta}", f"http://localhost:{self.app.porta}"}
+        return origem in permitidas
+
+    def _token_de(self) -> str:
+        tok = self.headers.get("X-Token")
+        if tok:
+            return tok.strip()
+        for parte in (self.headers.get("Cookie") or "").split(";"):
+            if "=" in parte:
+                k, v = parte.strip().split("=", 1)
+                if k == COOKIE:
+                    return v.strip()
+        return ""
+
+    def _autorizado(self) -> bool:
+        tok = self._token_de()
+        return bool(tok) and hmac.compare_digest(tok, self.app.token)
+
+    def _cookie(self, valor: str, max_age: int = 12 * 3600) -> str:
+        return f"{COOKIE}={valor}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}"
+
+    def _cors_seguro(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cache-Control", "no-store")
+
+    def _enviar_json(self, status: int, obj) -> None:
+        dados = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(dados)))
+        self._cors_seguro()
+        self.end_headers()
+        try:
+            self.wfile.write(dados)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _enviar_erro(self, status: int, codigo: str, mensagem: str, detalhes=None) -> None:
+        erro = {"codigo": codigo, "mensagem": mensagem}
+        if detalhes:
+            erro["detalhes"] = detalhes
+        self._enviar_json(status, {"ok": False, "erro": erro})
+
+    def _erro_preparacao(self, e: ErroPreparacao) -> None:
+        status = 409 if e.codigo in _ERROS_409 else 400
+        self._enviar_erro(status, e.codigo, e.mensagem, e.detalhes)
+
+    def _ler_json(self) -> dict:
+        try:
+            n = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            n = 0
+        if n <= 0:
+            return {}
+        if n > _MAX_JSON:
+            raise ErroPreparacao("pedido-grande", "O corpo JSON do pedido é demasiado grande.")
+        bruto = self.rfile.read(n)
+        try:
+            obj = json.loads(bruto.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as e:
+            raise ErroPreparacao("json-invalido", "O corpo do pedido não é JSON válido.") from e
+        if not isinstance(obj, dict):
+            raise ErroPreparacao("json-invalido", "O corpo do pedido tem de ser um objeto JSON.")
+        return obj
+
+    def _fechar_seguro(self) -> bool:
+        if not self._host_ok():
+            self._enviar_erro(403, "host-invalido", "Host não permitido neste servidor local.")
+            return False
+        if not self._autorizado():
+            self._enviar_erro(401, "nao-autenticado", "Sessão sem token válido. Abre o URL indicado pelo programa.")
+            return False
+        return True
+
+    def _post_guardas(self) -> bool:
+        if not self._fechar_seguro():
+            return False
+        if not self._origem_ok() or self.headers.get("X-Preparar3mf") != "1":
+            self._enviar_erro(403, "pedido-nao-confiavel", "Pedido recusado: origem ou cabeçalho de proteção inválido.")
+            return False
+        return True
+
+    def _estatico(self, nome: str, content_type: str) -> None:
+        p = (self.app.pasta_web / nome).resolve()
+        try:
+            p.relative_to(self.app.pasta_web.resolve())
+        except ValueError:
+            self._enviar_erro(404, "nao-encontrado", "Ficheiro não encontrado.")
+            return
+        if not p.is_file():
+            self._enviar_erro(404, "nao-encontrado", "Ficheiro não encontrado.")
+            return
+        dados = p.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(dados)))
+        self._cors_seguro()
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        try:
+            self.wfile.write(dados)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _ficheiro_saida(self, pid: str) -> None:
+        try:
+            plano = servico.carregar_plano(pid)
+        except ErroPreparacao as e:
+            self._erro_preparacao(e); return
+        saida = plano.get("saida_3mf")
+        if not saida:
+            self._enviar_erro(404, "nao-aplicado", "Ainda não há ficheiro preparado para descarregar.")
+            return
+        p = Path(saida).resolve()
+        try:
+            p.relative_to((dados_dir() / "saidas").resolve())
+        except ValueError:
+            self._enviar_erro(403, "fora-das-saidas", "O ficheiro não está na pasta de saídas do programa.")
+            return
+        if not p.is_file() or p.suffix.lower() != ".3mf":
+            self._enviar_erro(404, "saida-inexistente", "O ficheiro preparado já não existe.")
+            return
+        if plano.get("saida_3mf_sha256") and servico._sha_file(p) != plano["saida_3mf_sha256"]:
+            self._enviar_erro(409, "saida-alterada", "O ficheiro preparado mudou depois de Aplicar. Aplica de novo.")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "model/3mf")
+        self.send_header("Content-Length", str(p.stat().st_size))
+        self.send_header("Content-Disposition", f'attachment; filename="{p.name}"')
+        self._cors_seguro()
+        self.end_headers()
+        try:
+            with p.open("rb") as fh:
+                for bloco in iter(lambda: fh.read(1024 * 1024), b""):
+                    self.wfile.write(bloco)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    # ---- GET ------------------------------------------------------------
+    def do_GET(self):  # noqa: N802
+        try:
+            if not self._host_ok():
+                self._enviar_erro(403, "host-invalido", "Host não permitido neste servidor local.")
+                return
+            u = urllib.parse.urlsplit(self.path)
+            rota = urllib.parse.unquote(u.path)
+            if rota == "/":
+                q = urllib.parse.parse_qs(u.query)
+                tok_q = (q.get("token") or [""])[0]
+                if tok_q and hmac.compare_digest(tok_q, self.app.token):
+                    # Troca o token do URL por cookie e limpa o URL.
+                    self.send_response(303)
+                    self.send_header("Set-Cookie", self._cookie(self.app.token))
+                    self.send_header("Location", "/")
+                    self.send_header("Content-Length", "0")
+                    self._cors_seguro()
+                    self.end_headers()
+                    return
+                if self._autorizado():
+                    self._estatico("index.html", "text/html; charset=utf-8")
+                    return
+                corpo = ("<!doctype html><meta charset='utf-8'><title>Preparar 3MF</title>"
+                         "<p>Servidor local protegido. Abre o URL completo indicado pelo programa (inclui o token de sessão).</p>")
+                dados = corpo.encode("utf-8")
+                self.send_response(401)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(dados)))
+                self._cors_seguro()
+                self.end_headers()
+                self.wfile.write(dados)
+                return
+            if rota == "/app.js":
+                self._estatico("app.js", "text/javascript; charset=utf-8"); return
+            if rota == "/estilo.css":
+                self._estatico("estilo.css", "text/css; charset=utf-8"); return
+            if rota in ("/favicon.svg", "/favicon.ico"):
+                self._estatico("favicon.svg", "image/svg+xml"); return
+            if not self._fechar_seguro():
+                return
+            if rota == "/api/saude":
+                self._enviar_json(200, {"ok": True, **servico.estado()}); return
+            if rota == "/api/assistente":
+                self._enviar_json(200, {"ok": True, **servico.assistente_publico()}); return
+            if rota == "/api/migracao":
+                self._enviar_json(200, {"ok": True, "migracao": servico.migracao_info()}); return
+            if rota == "/api/escritas":
+                self._enviar_json(200, {"ok": True, "manifesto": servico.escritas_manifesto()}); return
+            if rota == "/api/ligacoes":
+                self._enviar_json(200, {"ok": True, **ligacoes.estado()}); return
+            if rota == "/api/pendentes":
+                self._enviar_json(200, {"ok": True, "pendentes": pendentes.listar()}); return
+            if rota == "/api/slots":
+                self._enviar_json(200, {"ok": True, "slots": servico.ler_slots()}); return
+            if rota == "/api/regras":
+                self._enviar_json(200, {"ok": True, **servico.ler_regras_texto()}); return
+            if rota == "/api/calibracoes":
+                self._enviar_json(200, {"ok": True, **servico.calibracoes_resumo()}); return
+            if rota == "/api/ia/config":
+                self._enviar_json(200, {"ok": True, "config": servico.config_publica()}); return
+            if rota == "/api/planos":
+                self._enviar_json(200, {"ok": True, "planos": servico.listar_planos()}); return
+            if rota.startswith("/api/planos/"):
+                pid = rota[len("/api/planos/"):]
+                self._enviar_json(200, {"ok": True, "plano": servico.obter_plano_publico(pid)}); return
+            if rota.startswith("/api/saida/"):
+                self._ficheiro_saida(rota[len("/api/saida/"):]); return
+            if rota.startswith("/api/trabalho/"):
+                tid = rota[len("/api/trabalho/"):]
+                self._enviar_json(200, {"ok": True, "trabalho": servico.obter_trabalho(tid)}); return
+            self._enviar_erro(404, "rota-desconhecida", "Rota desconhecida.")
+        except ErroPreparacao as e:
+            self._erro_preparacao(e)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:  # nunca devolver pilha ao cliente
+            _registar_erro("GET", urllib.parse.urlsplit(self.path).path, traceback.format_exc())
+            self._enviar_erro(500, "erro-interno", "Erro inesperado do servidor local. Nada foi enviado para a impressora.")
+
+    # ---- POST -----------------------------------------------------------
+    def do_POST(self):  # noqa: N802
+        try:
+            if not self._post_guardas():
+                return
+            u = urllib.parse.urlsplit(self.path)
+            rota = urllib.parse.unquote(u.path)
+            if rota == "/api/carregar":
+                self._carregar(u.query); return
+            dados = self._ler_json()
+            if rota == "/api/slots":
+                self._enviar_json(200, {"ok": True, "slots": servico.guardar_slots(dados)}); return
+            if rota == "/api/regras":
+                self._enviar_json(200, {"ok": True, **servico.guardar_regras_texto(dados.get("texto", ""))}); return
+            if rota == "/api/calibracoes":
+                self._enviar_json(200, {"ok": True, "calibracao": servico.guardar_calibracao_api(dados)}); return
+            if rota == "/api/calibracoes/remover":
+                self._enviar_json(200, {"ok": True, "resultado": servico.remover_calibracao(str(dados.get("id") or ""))}); return
+            if rota == "/api/ia/config":
+                self._enviar_json(200, {"ok": True, "config": servico.guardar_config(dados)}); return
+            if rota == "/api/ia/testar":
+                self._enviar_json(200, {"ok": True, "resultado": servico.testar_ia(dados)}); return
+            if rota == "/api/assistente":
+                self._enviar_json(200, {"ok": True, **servico.guardar_assistente(dados)}); return
+            if rota == "/api/abrir-pasta":
+                self._enviar_json(200, {"ok": True, **servico.abrir_pasta_api(dados)}); return
+            if rota == "/api/ligacoes":
+                res, est = ligacoes.executar(str(dados.get("harness") or ""), str(dados.get("acao") or ""), dados.get("confirmar") is True)
+                self._enviar_json(200, {"ok": True, "resultado": res, "estado": est}); return
+            if rota.startswith("/api/pendentes/"):
+                pid = rota[len("/api/pendentes/"):]
+                self._enviar_json(200, {"ok": True, "pedido": pendentes.decidir(str(pid), str(dados.get("decisao") or ""))}); return
+            if rota == "/api/analisar":
+                self._enviar_json(200, {"ok": True, "analise": servico.analisar_trabalho(
+                    str(dados.get("trabalho_id") or ""), str(dados.get("bico_mm") or "0.4"), str(dados.get("objetivo") or "equilibrado"))}); return
+            if rota == "/api/propor":
+                self._enviar_json(200, {"ok": True, "plano": servico.propor_trabalho(
+                    str(dados.get("trabalho_id") or ""), str(dados.get("bico_mm") or "0.4"),
+                    str(dados.get("objetivo") or "equilibrado"), bool(dados.get("usar_ia", True)))}); return
+            if rota == "/api/aplicar":
+                self._enviar_json(200, {"ok": True, **servico.aplicar_plano(
+                    str(dados.get("plano_id") or ""), dados.get("confirmado") is True, str(dados.get("sha256_plano") or ""))}); return
+            if rota == "/api/validar":
+                self._enviar_json(200, {"ok": True, **servico.validar_plano(str(dados.get("plano_id") or ""))}); return
+            if rota == "/api/abrir":
+                self._enviar_json(200, {"ok": True, **servico.abrir_plano_api(str(dados.get("plano_id") or ""))}); return
+            if rota == "/api/sair":
+                self._enviar_json(200, {"ok": True, "mensagem": "Servidor local a encerrar. Podes fechar o separador."})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
+            self._enviar_erro(404, "rota-desconhecida", "Rota desconhecida.")
+        except ErroPreparacao as e:
+            self._erro_preparacao(e)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            _registar_erro("POST", urllib.parse.urlsplit(self.path).path, traceback.format_exc())
+            self._enviar_erro(500, "erro-interno", "Erro inesperado do servidor local. Nada foi enviado para a impressora.")
+
+    def _carregar(self, query: str) -> None:
+        q = urllib.parse.parse_qs(query)
+        nome_bruto = (q.get("nome") or [""])[0]
+        try:
+            nome = servico.nome_ficheiro_seguro(nome_bruto)
+        except ErroPreparacao as e:
+            self._erro_preparacao(e); return
+        try:
+            tamanho = int(self.headers.get("Content-Length") or "-1")
+        except ValueError:
+            tamanho = -1
+        if tamanho <= 0:
+            self._enviar_erro(411, "tamanho-em-falta", "O carregamento precisa de Content-Length e de um ficheiro não vazio.")
+            return
+        if tamanho > MAX_FICHEIRO:
+            self._enviar_erro(413, "ficheiro-gigante", f"O ficheiro excede o limite de {MAX_FICHEIRO} bytes.")
+            return
+        tid, pasta = servico.novo_trabalho_dir()
+        destino = pasta / nome
+        restante = tamanho
+        try:
+            with destino.open("wb") as f:
+                while restante > 0:
+                    bloco = self.rfile.read(min(1024 * 1024, restante))
+                    if not bloco:
+                        raise ErroPreparacao("carregamento-incompleto", "O carregamento do ficheiro ficou incompleto. Tenta de novo.")
+                    f.write(bloco)
+                    restante -= len(bloco)
+            info = servico.obter_trabalho(tid)
+            self._enviar_json(200, {"ok": True, "trabalho": {"trabalho_id": info["trabalho_id"], "nome": info["nome"], "tamanho_bytes": info["tamanho_bytes"]}})
+        except ErroPreparacao:
+            try:
+                destino.unlink(missing_ok=True); pasta.rmdir()
+            except OSError:
+                pass
+            self._enviar_erro(400, "carregamento-incompleto", "O carregamento do ficheiro ficou incompleto. Tenta de novo.")
+        except OSError:
+            try:
+                destino.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self._enviar_erro(500, "carregamento-falhou", "Não foi possível guardar a cópia de trabalho do ficheiro.")
+
+
+class ServidorLocal:
+    def __init__(self, port: int = 0, abrir_browser: bool = True):
+        migrar_dados()
+        self.token = secrets.token_urlsafe(32)
+        self.pasta_web = WEB_DIR
+        self.httpd = AplicacaoHTTP(("127.0.0.1", int(port)), Handler, self.token, self.pasta_web)
+        self.porta = self.httpd.porta
+        self.abrir_browser = abrir_browser
+        self.thread: threading.Thread | None = None
+        self.janela: dict | None = None
+        self.url = f"http://127.0.0.1:{self.porta}/"
+        self.url_arranque = f"{self.url}?token={self.token}"
+
+    def iniciar(self, abrir: bool | None = None) -> None:
+        self.thread = threading.Thread(target=self.httpd.serve_forever, name="preparar3mf-http", daemon=True)
+        self.thread.start()
+        deve_abrir = self.abrir_browser if abrir is None else abrir
+        if deve_abrir:
+            try:
+                from .navegador import abrir_janela
+                self.janela = abrir_janela(self.url_arranque)
+            except Exception:
+                pass
+
+    def esperar(self) -> None:
+        try:
+            self.thread.join() if self.thread else None
+        except KeyboardInterrupt:
+            self.httpd.shutdown()
+        finally:
+            self.httpd.server_close()

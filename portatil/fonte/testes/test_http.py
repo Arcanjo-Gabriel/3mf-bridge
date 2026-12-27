@@ -1,0 +1,225 @@
+"""Teste ponta a ponta do servidor local: token, upload, plano, OK, validar, abrir (simulado)."""
+
+from __future__ import annotations
+
+import hashlib
+import http.client
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+import urllib.parse
+from pathlib import Path
+from unittest.mock import patch
+
+RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RAIZ))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from ambiente import preparar_ambiente  # noqa: E402
+
+_dados = preparar_ambiente("p3mf-http-")
+
+from servidor.http import ServidorLocal  # noqa: E402
+
+
+class HTTPServidor(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(prefix="p3mf-http-dados-")
+        cls.env = patch.dict(os.environ, {
+            "PREPARAR3MF_DADOS": cls.tmp.name, "PREPARAR3MF_DADOS_ANTIGOS": str(RAIZ / "dados-base"),
+            "PREPARAR3MF_HOME": str(Path(cls.tmp.name) / "home"),
+            "DSH_HOME": str(Path(cls.tmp.name) / "dsh"),
+        })
+        cls.env.start()
+        cls.srv = ServidorLocal(port=0, abrir_browser=False)
+        cls.srv.iniciar(abrir=False)
+        cls.conn = http.client.HTTPConnection("127.0.0.1", cls.srv.porta, timeout=240)
+        cls.cookie = ""
+        cls._autenticar()
+        cls.post = {"Cookie": cls.cookie, "X-Preparar3mf": "1"}
+
+    @classmethod
+    def _autenticar(cls):
+        c = http.client.HTTPConnection("127.0.0.1", cls.srv.porta, timeout=30)
+        c.request("GET", "/?token=" + urllib.parse.quote(cls.srv.token))
+        r = c.getresponse(); r.read()
+        assert r.status == 303, r.status
+        cls.cookie = r.getheader("Set-Cookie").split(";")[0]
+        c.close()
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            cls.srv.httpd.shutdown(); cls.srv.httpd.server_close(); cls.conn.close()
+        finally:
+            cls.env.stop(); cls.tmp.cleanup()
+
+    def req(self, metodo, rota, headers=None, corpo=None, timeout=240):
+        h = dict(headers or {})
+        if isinstance(corpo, (dict, list)):
+            corpo = json.dumps(corpo).encode("utf-8"); h.setdefault("Content-Type", "application/json")
+        self.conn.timeout = timeout
+        self.conn.request(metodo, rota, body=corpo, headers=h)
+        r = self.conn.getresponse(); dados = r.read()
+        return r.status, dict(r.getheaders()), dados
+
+    def json_req(self, metodo, rota, headers=None, corpo=None, timeout=240):
+        st, hd, dados = self.req(metodo, rota, headers, corpo, timeout)
+        try:
+            return st, json.loads(dados)
+        except ValueError:
+            return st, {"_bruto": dados[:200]}
+
+    def test_1_autenticacao_e_protecoes(self):
+        st, _, _ = self.req("GET", "/")
+        self.assertEqual(st, 401)
+        st, hd, _ = self.req("GET", "/?token=errado")
+        self.assertEqual(st, 401)
+        st, obj = self.json_req("GET", "/api/saude", {"Cookie": self.cookie})
+        self.assertEqual(st, 200); self.assertTrue(obj["ok"]); self.assertTrue(obj["nunca_imprime"])
+        self.assertNotIn(self.srv.token, json.dumps(obj))
+        st, _ = self.json_req("POST", "/api/slots", {"Cookie": self.cookie}, {"slots": []})
+        self.assertEqual(st, 403)
+        # IA: a chave fica no cofre, nunca é devolvida nem guardada no JSON de configuração.
+        segredo = "sk-http-nao-real-123456789"
+        st, obj = self.json_req("POST", "/api/ia/config", self.post, {
+            "provider": "openai", "model": "modelo-teste", "base_url": "https://exemplo.invalid/v1", "api_key": segredo})
+        self.assertEqual(st, 200, obj); self.assertTrue(obj["config"]["chave_guardada"])
+        self.assertEqual(obj["config"]["base_url"], "https://api.openai.com/v1")
+        self.assertNotIn(segredo, json.dumps(obj))
+        st, obj = self.json_req("GET", "/api/ia/config", {"Cookie": self.cookie})
+        self.assertEqual(st, 200); self.assertNotIn(segredo, json.dumps(obj))
+        d = Path(self.tmp.name)
+        self.assertNotIn(segredo, (d / "ia_config.json").read_text(encoding="utf-8"))
+        for p in d.rglob("*"):
+            if p.is_file() and p.name != "ia_config.json":
+                try:
+                    self.assertNotIn(segredo.encode(), p.read_bytes(), str(p))
+                except OSError:
+                    pass
+        # A chave fica limpa para os testes seguintes não tentarem rede real.
+        st, obj = self.json_req("POST", "/api/ia/config", self.post, {"apagar_chave": True})
+        self.assertEqual(st, 200, obj)
+        self.assertFalse(obj["config"]["chave_guardada"])
+
+    def test_2_fluxo_completo_3mf(self):
+        # Slots e upload de um 3MF real já adaptado à S1 Max (pintura/suportes).
+        st, obj = self.json_req("POST", "/api/slots", self.post, {"slots": [
+            {"nome": "vermelho", "marca": "Anycubic", "cor": "#c83232", "material": "PLA"},
+            {"nome": "azul", "marca": "Anycubic", "cor": "#2855d8", "material": "PETG"}, {}, {}]})
+        self.assertEqual(st, 200, obj)
+        arq = (RAIZ / "testes" / "fixtures" / "pintura-costuras-suportes.3mf").read_bytes()
+        st, _, dados = self.req("POST", "/api/carregar?nome=peca.3mf", {**self.post, "Content-Type": "application/octet-stream"}, arq)
+        obj = json.loads(dados); self.assertEqual(st, 200, obj)
+        tid = obj["trabalho"]["trabalho_id"]
+        self.assertEqual(obj["trabalho"]["tamanho_bytes"], len(arq))
+        st, obj = self.json_req("POST", "/api/analisar", self.post, {"trabalho_id": tid, "bico_mm": "0.4", "objetivo": "equilibrado"})
+        self.assertEqual(st, 200, obj)
+        a = obj["analise"]
+        self.assertTrue(a["valido"]); self.assertGreaterEqual(a["pintura"]["por_tipo"].get("paint_seam", 0), 2)
+        st, obj = self.json_req("POST", "/api/propor", self.post, {"trabalho_id": tid, "bico_mm": "0.4", "objetivo": "equilibrado", "usar_ia": False})
+        self.assertEqual(st, 200, obj)
+        plano = obj["plano"]; pid = plano["plano_id"]; sha = plano["sha256_plano"]
+        self.assertTrue(plano["pode_aplicar"], plano.get("bloqueios"))
+        self.assertTrue(plano["comparacao"]["disponivel"], plano["comparacao"].get("motivo"))
+        self.assertNotIn("_interno", plano)
+        # Aplicar sem OK ou com hash errado é recusado pelo código.
+        st, obj = self.json_req("POST", "/api/aplicar", self.post, {"plano_id": pid, "confirmado": True, "sha256_plano": "0" * 64})
+        self.assertEqual(st, 409, obj); self.assertEqual(obj["erro"]["codigo"], "confirmacao-desatualizada")
+        st, obj = self.json_req("POST", "/api/aplicar", self.post, {"plano_id": pid, "confirmado": False, "sha256_plano": sha})
+        self.assertEqual(st, 409, obj); self.assertEqual(obj["erro"]["codigo"], "confirmacao-em-falta")
+        st, obj = self.json_req("POST", "/api/aplicar", self.post, {"plano_id": pid, "confirmado": True, "sha256_plano": sha})
+        self.assertEqual(st, 200, obj)
+        res = obj["resultado"]; plano = obj["plano"]
+        self.assertTrue(Path(res["arquivo_saida"]).is_file())
+        self.assertNotEqual(Path(res["arquivo_saida"]).resolve(), (RAIZ / "testes" / "fixtures" / "pintura-costuras-suportes.3mf").resolve())
+        saida_sha = hashlib.sha256(Path(res["arquivo_saida"]).read_bytes()).hexdigest()
+        self.assertEqual(saida_sha, plano["saida_3mf_sha256"])
+        # Abrir antes de validar é recusado.
+        st, obj = self.json_req("POST", "/api/abrir", self.post, {"plano_id": pid})
+        self.assertEqual(st, 409, obj)
+        st, obj = self.json_req("POST", "/api/validar", self.post, {"plano_id": pid})
+        self.assertEqual(st, 200, obj)
+        self.assertTrue(obj["validacao"]["valido"], obj["validacao"]["estrutural"]["erros"] + [obj["validacao"]["fatiamento"].get("mensagem", "")])
+        self.assertEqual(obj["plano"]["validacao"]["arquivo_saida_sha256"], saida_sha)
+        # Descarregar o mesmo ficheiro.
+        st, hd, dados = self.req("GET", f"/api/saida/{pid}", {"Cookie": self.cookie})
+        self.assertEqual(st, 200); self.assertEqual(hashlib.sha256(dados).hexdigest(), saida_sha)
+        # Abrir depois de validar: substituir só o lançamento da janela para não abrir GUI no teste.
+        with patch("ponte_slicer.cli.abrir_no_slicer", return_value={"mensagem": "janela simulada no teste", "nunca_impresso": True}) as abrir:
+            st, obj = self.json_req("POST", "/api/abrir", self.post, {"plano_id": pid})
+            self.assertEqual(st, 200, obj)
+            abrir.assert_called_once()
+        self.assertTrue(obj["abertura"]["nunca_impresso"])
+        self.assertTrue(obj["abertura"]["nao_fatiado_ao_abrir"])
+        # O ficheiro de trabalho é uma cópia; o fixture original não foi alterado.
+        self.assertEqual(hashlib.sha256((RAIZ / "testes" / "fixtures" / "pintura-costuras-suportes.3mf").read_bytes()).hexdigest(),
+                         hashlib.sha256(arq).hexdigest())
+
+    def test_3_upload_invalido_e_rotas_protegidas(self):
+        st, obj = self.json_req("POST", "/api/carregar?nome=../mau.exe", {**self.post, "Content-Type": "application/octet-stream"}, b"abc")
+        self.assertEqual(st, 400, obj)
+        st, obj = self.json_req("POST", "/api/propor", self.post, {"trabalho_id": "inexistente", "bico_mm": "0.4", "objetivo": "equilibrado"})
+        self.assertEqual(st, 400, obj)
+        st, obj = self.json_req("GET", "/api/planos", {"Cookie": self.cookie})
+        self.assertEqual(st, 200); self.assertGreaterEqual(len(obj["planos"]), 1)
+
+    def test_4_validar_plano_inexistente_da_404_ou_erro_claro(self):
+        st, obj = self.json_req("GET", "/api/planos/00000000-0000-0000-0000-000000000000", {"Cookie": self.cookie})
+        self.assertEqual(st, 400, obj)
+
+    def test_5_assistente_escritas_ia_sem_chave_e_ligacoes_isoladas(self):
+        st, obj = self.json_req("GET", "/api/assistente", {"Cookie": self.cookie})
+        self.assertEqual(st, 200, obj)
+        self.assertTrue(obj["primeira_abertura"])
+        self.assertEqual(obj["deteccao"]["impressora"], "Anycubic Kobra S1 Max Combo + ACE 2 Pro")
+        st, obj = self.json_req("POST", "/api/assistente", self.post, {"bico_mm": "0.6", "concluido": True})
+        self.assertEqual(st, 200, obj)
+        self.assertTrue(obj["assistente"]["concluido"])
+        self.assertEqual(obj["assistente"]["bico_mm"], "0.6")
+        st, obj = self.json_req("POST", "/api/assistente", self.post, {"bico_mm": "0.8"})
+        self.assertEqual(st, 400, obj)
+        st, obj = self.json_req("GET", "/api/escritas", {"Cookie": self.cookie})
+        self.assertEqual(st, 200, obj)
+        self.assertGreaterEqual(len(obj["manifesto"]["fora"]), 5)
+        self.assertTrue(any("nunca escreve" in a for a in [obj["manifesto"]["nota"]]))
+        st, obj = self.json_req("POST", "/api/ia/testar", self.post, {"provider": "openai", "model": "x"})
+        self.assertEqual(st, 200, obj)
+        self.assertFalse(obj["resultado"]["ok"])
+        self.assertEqual(obj["resultado"]["codigo"], "ia-sem-chave")
+        st, obj = self.json_req("GET", "/api/ligacoes", {"Cookie": self.cookie})
+        self.assertEqual(st, 200, obj)
+        self.assertEqual([x["id"] for x in obj["ligacoes"]], ["dsh", "claude", "antigravity"])
+        self.assertFalse(any(x["ligado"] for x in obj["ligacoes"]))
+        self.assertTrue(any("não está instalado" in a for x in obj["ligacoes"] for a in x["avisos"]))
+        # Abrir pasta é simulado para não abrir o Explorer durante os testes.
+        with patch("servidor.escritas.abrir_no_explorador", return_value={"ok": True, "caminho": "simulado", "aberta": True}) as abrir:
+            st, obj = self.json_req("POST", "/api/abrir-pasta", self.post, {"tipo": "dados"})
+            self.assertEqual(st, 200, obj)
+            abrir.assert_called_once()
+
+    def test_6_pendente_mcp_confirmado_pela_rota(self):
+        st, obj = self.json_req("GET", "/api/slots", {"Cookie": self.cookie})
+        self.assertEqual(st, 200, obj)
+        atuais = obj["slots"]
+        propostos = [dict(s) for s in atuais]; propostos[3]["nome"] = "amarelo-teste"
+        from servidor import pendentes
+        pedido = pendentes.novo("alterar_slots", {"slots": propostos, "alteracoes": [
+            {"slot": 4, "campo": "nome", "de": atuais[3]["nome"], "para": "amarelo-teste", "motivo": "teste"},
+        ], "avisos": []})
+        st, obj = self.json_req("GET", "/api/pendentes", {"Cookie": self.cookie})
+        self.assertEqual(st, 200, obj)
+        self.assertIn(pedido["id"], [p["id"] for p in obj["pendentes"]])
+        st, obj = self.json_req("POST", "/api/pendentes/" + pedido["id"], self.post, {"decisao": "confirmar"})
+        self.assertEqual(st, 200, obj)
+        self.assertEqual(obj["pedido"]["estado"], "confirmado")
+        st, obj = self.json_req("GET", "/api/slots", {"Cookie": self.cookie})
+        self.assertEqual(obj["slots"][3]["nome"], "amarelo-teste")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

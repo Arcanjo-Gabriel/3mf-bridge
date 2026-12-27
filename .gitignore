@@ -1,0 +1,65 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+ENV/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Build and packaging outputs
+build/
+dist/
+build-win/
+build-linux/
+*.spec
+*.exe
+*.AppImage
+*.tar.gz
+*.zip
+portatil/Windows/
+portatil/Linux/
+
+# Node/JS tooling (the web UI has no runtime npm dependencies)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Runtime data and private material
+dados/
+**/dados/
+segredos/
+backups/
+cache/
+planos/
+saidas/
+validacoes/
+pendentes/
+navegador/
+tmp/
+*.dpapi
+*.posix
+*.pem
+*.key
+*.log
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Editors and operating systems
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

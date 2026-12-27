@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light">
+  <title>Preparar 3MF</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/estilo.css">
+</head>
+<body>
+  <a class="saltar" href="#conteudo">Saltar para o conteúdo</a>
+
+  <header class="topo" aria-label="Cabeçalho">
+    <div class="topo-marca">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="22" height="22" fill="none" aria-hidden="true">
+          <path d="M6 10.5 16 5l10 5.5v11L16 27 6 21.5v-11Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+          <path d="m6 10.5 10 5.5 10-5.5M16 16v11" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        </svg>
+      </span>
+      <h1>Preparar 3MF</h1>
+      <span class="selo-nunca" title="Nunca envia para a impressora nem inicia impressões.">Nunca imprime</span>
+    </div>
+    <div class="topo-acoes">
+      <button id="btn-abrir-pasta" class="btn btn-topo" type="button">Abrir pasta</button>
+      <button id="btn-avancado" class="btn btn-topo" type="button" aria-pressed="false">Avançado</button>
+      <button id="btn-sair" class="btn btn-topo btn-topo-sair" type="button">Sair</button>
+    </div>
+  </header>
+
+  <main id="conteudo" class="conteudo">
+    <section id="tela-carregando" class="tela tela-carregando" aria-label="A abrir o Preparar 3MF">
+      <div class="carregando-caixa" id="carregando-caixa">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>A preparar o teu espaço…</p>
+      </div>
+    </section>
+
+    <section id="tela-assistente" class="tela oculto" aria-labelledby="wizard-titulo">
+      <div id="assistente-conteudo"></div>
+    </section>
+
+    <section id="tela-inicio" class="tela oculto" aria-labelledby="inicio-titulo">
+      <div class="inicio">
+        <div id="inicio-retomar"></div>
+        <div class="inicio-cabeca">
+          <p class="sobretitulo">Novo ficheiro</p>
+          <h2 class="titulo-tela" id="inicio-titulo">O que vamos preparar?</h2>
+          <p class="intro">Larga um 3MF ou STL, escolhe o objetivo e eu preparo o resumo antes de tocares em qualquer coisa.</p>
+        </div>
+
+        <div class="cartao inicio-cartao">
+          <div id="inicio-aviso" class="painel-aviso oculto" role="alert"></div>
+
+          <button type="button" class="zona-ficheiro" id="zona-ficheiro" aria-describedby="zona-ajuda">
+            <span class="zona-ficheiro-icone" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" aria-hidden="true">
+                <path d="M12 16V5m0 0L7.5 9.5M12 5l4.5 4.5M5 16.5v1.8A1.7 1.7 0 0 0 6.7 20h10.6a1.7 1.7 0 0 0 1.7-1.7v-1.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+            <span class="zona-ficheiro-forte">Larga aqui o teu 3MF ou STL</span>
+            <span class="zona-ficheiro-fraco">ou clica para escolher no computador</span>
+          </button>
+          <label for="ficheiro" class="sr-only">Escolher ficheiro 3MF ou STL</label>
+          <input type="file" id="ficheiro" class="sr-only" accept=".3mf,.stl" tabindex="-1">
+          <p id="zona-ajuda" class="ajuda zona-ajuda">O ficheiro original nunca é alterado. Nada é enviado para a impressora.</p>
+          <div id="ficheiro-escolhido" class="ficheiro-escolhido" aria-live="polite"></div>
+
+          <fieldset class="objetivos-campo">
+            <legend>Qual é o objetivo?</legend>
+            <div id="objetivos" class="objetivos-grelha" role="radiogroup" aria-label="Objetivo da peça"></div>
+            <details id="mais-objetivos" class="mais-objetivos oculto">
+              <summary>Mais objetivos</summary>
+              <div id="objetivos-extra" class="objetivos-grelha objetivos-extra" role="radiogroup" aria-label="Mais objetivos"></div>
+            </details>
+          </fieldset>
+
+          <div class="inicio-acoes">
+            <p id="inicio-contexto" class="inicio-contexto"></p>
+            <button type="button" id="btn-rever" class="btn btn-primario btn-grande" disabled>Rever resumo</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tela-revisao" class="tela oculto" aria-labelledby="revisao-titulo">
+      <div id="revisao-conteudo"></div>
+    </section>
+
+    <section id="tela-resultado" class="tela oculto" aria-labelledby="resultado-titulo">
+      <div id="resultado-conteudo"></div>
+    </section>
+
+    <section id="tela-avancado" class="tela oculto" aria-labelledby="avancado-titulo">
+      <div id="avancado-conteudo"></div>
+    </section>
+  </main>
+
+  <footer class="rodape">
+    <p><span id="rodape-versao">Preparar 3MF</span> · Aplicação local. Os teus ficheiros ficam neste computador.</p>
+  </footer>
+
+  <div id="anuncio" class="sr-only" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast oculto" role="status" aria-live="polite"></div>
+
+  <div id="ocupado" class="ocupado oculto" role="status" aria-live="polite" aria-label="A trabalhar">
+    <div class="caixa-ocupado">
+      <span class="spinner" aria-hidden="true"></span>
+      <p id="ocupado-texto">A trabalhar…</p>
+    </div>
+  </div>
+
+  <div id="modal-erro" class="modal-fundo oculto" role="dialog" aria-modal="true" aria-labelledby="erro-titulo" data-esc="1">
+    <div class="modal-caixa" id="modal-erro-caixa"></div>
+  </div>
+  <div id="modal-confirmar" class="modal-fundo oculto" role="dialog" aria-modal="true" aria-labelledby="confirmar-titulo" data-esc="1">
+    <div class="modal-caixa estreita" id="modal-confirmar-caixa"></div>
+  </div>
+  <div id="modal-ligacao" class="modal-fundo oculto" role="dialog" aria-modal="true" aria-labelledby="ligacao-titulo" data-esc="1">
+    <div class="modal-caixa larga" id="modal-ligacao-caixa"></div>
+  </div>
+  <div id="modal-progresso" class="modal-fundo oculto" role="dialog" aria-modal="true" aria-labelledby="progresso-titulo" data-esc="0">
+    <div class="modal-caixa estreita" id="modal-progresso-caixa"></div>
+  </div>
+  <div id="modal-pendente" class="modal-fundo oculto" role="dialog" aria-modal="true" aria-labelledby="pendente-titulo" data-esc="0">
+    <div class="modal-caixa xlarga" id="modal-pendente-caixa"></div>
+  </div>
+
+  <div id="ecra-final" class="ecra-final oculto" role="dialog" aria-modal="true" aria-labelledby="final-titulo">
+    <div class="ecra-final-caixa">
+      <span class="ecra-final-icone" aria-hidden="true">✓</span>
+      <p class="sobretitulo">Até já</p>
+      <h2 id="final-titulo">O programa foi encerrado.</h2>
+      <p id="final-mensagem">O servidor local parou. Já podes fechar este separador.</p>
+      <button id="btn-fechar-janela" class="btn btn-primario" type="button">Fechar janela</button>
+      <p class="ajuda">Se o separador não fechar sozinho, fecha-o normalmente no browser.</p>
+    </div>
+  </div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

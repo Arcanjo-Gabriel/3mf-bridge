@@ -1,0 +1,974 @@
+"""Propor, Aplicar e Validar (Fase 2).
+
+Propor não escreve no destino nem no original. Aplicar exige um plano já
+proposto, volta a confirmar o hash do original e escreve apenas numa pasta
+de saída nova. Validar compara o resultado com o plano e tenta fatiar uma
+cópia local com as definições embutidas.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import os
+import re
+import shutil
+import uuid
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .analisar import _ler_zip
+from .calibracoes import CAMPOS as CAMPOS_CALIBRACAO, estado_calibracao_slot, obter_calibracao
+from .caminhos import PROGRAMA, dados_dir
+from .ciede2000 import ciede2000, hex_para_lab
+from .cores import normalizar_cor
+from .erros import ErroPreparacao
+from .recomendacoes import BICOS, MATERIAIS, bloqueios_025_por_usos, bloqueios_pla_plus_025
+from .regras import obter_regras
+from . import impressoras as _impressoras
+
+RAIZ = PROGRAMA
+CONFIG_MEMBRO = "Metadata/project_settings.config"
+_BOOKKEEPING = {
+    "different_settings_to_system", "inherits", "name", "from", "version", "setting_id",
+    "filament_colour", "filament_colour_info", "printer_settings_id", "print_settings_id", "filament_settings_id",
+    "printer_model", "printer_variant", "printer_technology", "filament_type", "filament_vendor",
+}
+_MAQUINA_PREFIXOS = (
+    "machine_", "printer_", "printable_", "curr_bed", "bed_", "extruder_", "auxiliary_fan",
+    "support_chamber", "single_extruder", "filament_map", "wrapping_", "nozzle_diameter",
+)
+_FILAMENTO_PREFIXOS = (
+    "filament_", "nozzle_temperature", "fan_", "slow_down", "pressure_advance", "temperature_",
+    "supertack_", "cool_plate", "hot_plate", "textured_", "eng_plate", "idle_temperature",
+    "chamber_", "flush_", "required_nozzle_", "mitigation_for_",
+)
+_TUNING_STL = {"textured_plate_temp", "textured_plate_temp_initial_layer", "filament_max_volumetric_speed",
+               "filament_flow_ratio", "pressure_advance", "nozzle_temperature",
+               "nozzle_temperature_initial_layer", "wall_loops", "top_shell_layers",
+               "bottom_shell_layers", "sparse_infill_density", "brim_width"}
+
+
+def _agora() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _sha_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _sha_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for bloco in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(bloco)
+    return h.hexdigest()
+
+
+def _json_bytes(obj) -> bytes:
+    return (json.dumps(obj, ensure_ascii=False, indent=4) + "\n").encode("utf-8")
+
+
+def _escrever_json(path: Path, obj) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_json_bytes(obj))
+
+
+def _bloqueio(codigo: str, titulo: str, mensagem: str, passos: list[str] | None = None) -> dict:
+    return {"codigo": codigo, "titulo": titulo, "mensagem": mensagem, **({"passos_desbloqueio": passos} if passos else {})}
+
+
+def _acrescentar_bloqueio(lista: list[dict], b: dict) -> None:
+    if not any(x.get("codigo") == b.get("codigo") for x in lista):
+        lista.append(b)
+
+
+def _aviso(codigo: str, mensagem: str, nivel: str = "aviso") -> dict:
+    return {"codigo": codigo, "nivel": nivel, "mensagem": mensagem}
+
+
+def _dedupe_avisos(avisos: list[dict]) -> list[dict]:
+    """Remove avisos repetidos; para os agregados de cores/materiais basta um por código."""
+    saida, vistos = [], set()
+    agregados = {"mistura-pla-petg", "mais-de-4-cores", "slot-reutilizado", "slot-com-varias-cores"}
+    for a in avisos or []:
+        if not isinstance(a, dict):
+            continue
+        cod = a.get("codigo")
+        chave = (cod,) if cod in agregados else (cod, a.get("mensagem"))
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        saida.append(a)
+    return saida
+
+
+def _ler_membros(path: Path) -> list[tuple[zipfile.ZipInfo, bytes]]:
+    z, _ = _ler_zip(path)
+    try:
+        membros = []
+        for info in z.infolist():
+            if info.is_dir():
+                continue
+            membros.append((info, z.read(info)))
+        return membros
+    finally:
+        z.close()
+
+
+def _ler_config_de_membros(membros: list[tuple[zipfile.ZipInfo, bytes]]) -> dict | None:
+    for info, data in membros:
+        if info.filename == CONFIG_MEMBRO:
+            try:
+                cfg = json.loads(data.decode("utf-8-sig"))
+            except (UnicodeDecodeError, ValueError) as e:
+                raise ErroPreparacao("config-ilegivel", "As definições internas do 3MF não são JSON legível; não são alteradas.") from e
+            if not isinstance(cfg, dict):
+                raise ErroPreparacao("config-invalida", "As definições internas do 3MF não são um objeto JSON.")
+            return cfg
+    return None
+
+
+def _ler_config_3mf(path: Path) -> dict | None:
+    return _ler_config_de_membros(_ler_membros(path))
+
+
+def _profiles(material: str, bico: str, objetivo: str, impressora: str | None = None) -> tuple[str, str, str]:
+    maquina = _impressoras.maquina_para(impressora, bico)
+    camada = f"{obter_regras()['stl']['objetivos'][objetivo]['camadas'][bico]:.2f}"
+    processo = f"{camada}mm Standard @{maquina}"
+    filamento = f"Anycubic {material} @{maquina}"
+    return maquina, processo, filamento
+
+
+def _owner(key: str) -> str:
+    if key in _BOOKKEEPING:
+        return "identidade"
+    if key.startswith(_MAQUINA_PREFIXOS):
+        return "maquina"
+    if key.startswith(_FILAMENTO_PREFIXOS):
+        return "filamento"
+    return "processo"
+
+
+def _compat_material(origem: str, destino: str) -> tuple[bool, str]:
+    a, b = (origem or "").strip().upper(), (destino or "").strip().upper()
+    if not b:
+        return False, "o slot não tem material preenchido"
+    if not a:
+        return True, "o 3MF não declara material"
+    if a == b:
+        return True, ""
+    compativeis = obter_regras()["materiais"]["compatibilidade"]
+    if b in compativeis.get(a, []):
+        return True, f"origem {a}, slot {b} (compatibilidade definida nas regras)"
+    return False, f"origem {a}, slot {b}"
+
+
+def _mapear_filamentos(orig_cfg: dict | None, rep: dict, slots: list[dict], bico: str,
+                       impressora: str | None = None) -> tuple[list[dict], list[dict], list[dict]]:
+    """Mapeia cada índice de filamento de origem para um slot da ACE.
+
+    - Prefere slots cujo material é compatível com o material de origem.
+    - Reutiliza slots quando há mais de 4 cores (a ACE 2 Pro tem 4 slots) e
+      marca explicitamente os dois casos de duas cores no mesmo slot.
+    - Só aplica calibração aceite se a marca e a cor da bobina coincidirem
+      com as guardadas.
+    """
+    regras = obter_regras()
+    limite_delta = regras["cor"]["delta_e_maximo"]
+    cfg = orig_cfg or {}
+    cores = cfg.get("filament_colour") if isinstance(cfg.get("filament_colour"), list) else []
+    tipos = cfg.get("filament_type") if isinstance(cfg.get("filament_type"), list) else []
+    ids = cfg.get("filament_settings_id") if isinstance(cfg.get("filament_settings_id"), list) else []
+    if not cores:
+        if tipos:
+            cores = [""] * len(tipos)
+        elif ids:
+            cores = [""] * len(ids)
+        else:
+            cores = [""]
+    if len(cores) > 16:
+        return [], [_bloqueio("demasiados-filamentos", "Demasiados filamentos", f"O 3MF declara {len(cores)} filamentos; o limite seguro desta fase é 16.")], []
+    validos = []
+    for s in slots:
+        c = normalizar_cor(s.get("cor", ""))
+        if c:
+            validos.append({**s, "cor": c, "material": str(s.get("material", "")).strip().upper()})
+    mapeamento, avisos, bloqueios = [], [], []
+    sem_paleta = not bool(cfg.get("filament_colour"))
+    if sem_paleta:
+        escolhido = next((s for s in validos if s["material"]), None) or (validos[0] if validos else None)
+        if escolhido is None:
+            _acrescentar_bloqueio(bloqueios, _bloqueio("sem-slot-util", "Sem bobina para usar", "O 3MF não tem paleta de filamentos. Preenche a cor e o material de pelo menos um slot da ACE para eu poder escolher um perfil oficial."))
+        for i in range(len(cores)):
+            if escolhido is None:
+                mapeamento.append({"indice_origem": i + 1, "cor_origem": "", "material_origem": "", "slot": None, "delta_e": None, "suficiente": None, "material_compativel": None})
+            else:
+                item = {
+                    "indice_origem": i + 1, "cor_origem": "", "material_origem": "",
+                    "slot": escolhido["indice"], "slot_nome": escolhido["nome"], "slot_cor": escolhido["cor"],
+                    "slot_material": escolhido["material"], "delta_e": None, "suficiente": None,
+                    "material_compativel": True, "nota": "3MF sem paleta: primeiro slot com material preenchido",
+                }
+                estado = estado_calibracao_slot(escolhido, escolhido["material"], bico, impressora=impressora)
+                if estado["estado"] == "ativa":
+                    item["calibracao"] = estado["calibracao"]
+                elif estado["estado"] == "bobina-alterada":
+                    avisos.append(_aviso("calibracao-bobina-alterada", f"Filamento {i + 1}: {estado['mensagem']} A calibração não foi aplicada."))
+                mapeamento.append(item)
+        if escolhido:
+            avisos.append(_aviso("sem-paleta-no-3mf", f"O 3MF não declara cores de filamento; foi escolhido o slot {escolhido['indice']} ({escolhido['nome'] or 'sem nome'}) para o material e a cor.", "info"))
+        return mapeamento, avisos, bloqueios
+    if not validos:
+        _acrescentar_bloqueio(bloqueios, _bloqueio("sem-cores-nos-slots", "Sem cores nos slots", "O 3MF declara cores de filamento, mas nenhum slot da ACE tem uma cor reconhecida. Preenche a cor dos slots usados antes de aplicar."))
+    usados: dict[int, list[int]] = {}
+    for i, cor_orig in enumerate(cores):
+        mat_orig = str(tipos[i]).strip() if i < len(tipos) else ""
+        item = {"indice_origem": i + 1, "cor_origem": str(cor_orig), "material_origem": mat_orig, "slot": None, "delta_e": None, "suficiente": None, "material_compativel": None}
+        cor_norm = normalizar_cor(str(cor_orig))
+        if not cor_norm:
+            _acrescentar_bloqueio(bloqueios, _bloqueio(f"cor-origem-invalida-{i+1}", "Cor de origem inválida", f"O filamento {i+1} do 3MF declara uma cor inválida ({cor_orig!r}). Não consigo mapear sem adivinhar."))
+            mapeamento.append(item); continue
+        if not validos:
+            mapeamento.append(item); continue
+        try:
+            lab = hex_para_lab(cor_norm)
+            candidatos = [s for s in validos if _compat_material(mat_orig, s["material"])[0]] or validos
+            melhor, dist = min(((s, ciede2000(lab, hex_para_lab(s["cor"]))) for s in candidatos), key=lambda p: p[1])
+        except ValueError:
+            _acrescentar_bloqueio(bloqueios, _bloqueio(f"cor-origem-invalida-{i+1}", "Cor de origem inválida", f"O filamento {i+1} do 3MF tem uma cor que não é possível comparar."))
+            mapeamento.append(item); continue
+        item.update({"slot": melhor["indice"], "slot_nome": melhor["nome"], "slot_cor": melhor["cor"], "slot_material": melhor["material"], "delta_e": round(dist, 2), "suficiente": dist <= limite_delta})
+        if not melhor["material"]:
+            _acrescentar_bloqueio(bloqueios, _bloqueio(f"material-slot-vazio-{melhor['indice']}", "Material do slot em falta", f"O filamento {i+1} foi associado ao slot {melhor['indice']}, mas esse slot não tem material. Escolhe PLA, PLA+ ou PETG."))
+            item["material_compativel"] = False
+        else:
+            ok, nota = _compat_material(mat_orig, melhor["material"])
+            item["material_compativel"] = ok
+            if nota:
+                item["nota_material"] = nota
+            if not ok:
+                _acrescentar_bloqueio(bloqueios, _bloqueio(f"material-incompativel-{i+1}", "Material incompatível", f"O filamento {i+1} declara {mat_orig or 'sem material'}, mas o slot escolhido pela cor é {melhor['material']} ({nota}). Corrige o material do slot ou a bobina; não aplico uma mistura incompatível."))
+        if melhor["material"]:
+            estado = estado_calibracao_slot(melhor, melhor["material"], bico, impressora=impressora)
+            if estado["estado"] == "ativa":
+                item["calibracao"] = estado["calibracao"]
+            elif estado["estado"] == "bobina-alterada":
+                avisos.append(_aviso(
+                    "calibracao-bobina-alterada",
+                    f"Filamento {i + 1}: {estado['mensagem']} A calibração guardada não foi aplicada; confirma a mudança de bobina no cartão de calibrações.",
+                ))
+        if dist > limite_delta:
+            avisos.append(_aviso("cor-pouco-proxima", f"A cor {cor_norm} do filamento {i+1} está longe do slot {melhor['indice']} ({melhor['cor']}): ΔE00 {dist:.2f}, acima do limite configurado {limite_delta:g}. Podes continuar, mas confirma visualmente."))
+        usados.setdefault(melhor["indice"], []).append(i)
+        mapeamento.append(item)
+    for slot_i, indices in usados.items():
+        if len(indices) > 1:
+            for i in indices:
+                mapeamento[i]["slot_reutilizado"] = True
+            avisos.append(_aviso(
+                "slot-reutilizado",
+                f"Os filamentos {', '.join(str(i + 1) for i in indices)} do 3MF foram associados ao mesmo slot físico {slot_i}; "
+                "vão sair com a mesma cor do slot. Confirma se é intencional.",
+                "aviso",
+            ))
+    materiais = {str(m.get("slot_material") or "").strip().upper() for m in mapeamento if m.get("slot") is not None}
+    if materiais & {"PLA", "PLA+"} and "PETG" in materiais:
+        avisos.append(_aviso(
+            "mistura-pla-petg",
+            "Esta impressão mistura PLA/PLA+ com PETG no mesmo trabalho. Confirma no Slicer Next temperaturas, ventoinhas e torre de purga; os perfis são aplicados por filamento.",
+            "aviso",
+        ))
+    return mapeamento, avisos, bloqueios
+
+
+def _classificar_chaves(maquina: str, processo: str, filamentos: list[str], allkeys: list[str], perfil_dir: str | None = None) -> tuple[set[str], set[str], set[str], dict]:
+    from ponte_slicer import cli as anycubic
+    consultas = [
+        {"kind": "machine", "name": maquina, "keys": allkeys},
+        {"kind": "process", "name": processo, "printer": maquina, "keys": allkeys},
+    ]
+    vistos = set()
+    unicos = []
+    for nome in filamentos:
+        if nome not in vistos:
+            vistos.add(nome)
+            unicos.append(nome)
+            consultas.append({"kind": "filament", "name": nome, "printer": maquina, "keys": allkeys})
+    lote = anycubic.consultar_lote(consultas, perfil_dir)
+    res = lote["resultados"]
+    chaves_maquina = set(res[0]) if isinstance(res[0], dict) else set()
+    chaves_processo = set(res[1]) if isinstance(res[1], dict) else set()
+    chaves_filamento: set[str] = set()
+    for r in res[2:]:
+        if isinstance(r, dict):
+            chaves_filamento.update(r)
+    return chaves_maquina, chaves_processo, chaves_filamento, lote
+
+
+def _remover_chaves_perigosas(cfg: dict) -> list[str]:
+    removidas = []
+
+    def limpar(obj, prefixo=""):
+        if isinstance(obj, dict):
+            for k in list(obj.keys()):
+                caminho = f"{prefixo}.{k}" if prefixo else k
+                if str(k).lower() == "post_process":
+                    obj.pop(k, None)
+                    removidas.append(caminho)
+                else:
+                    limpar(obj[k], caminho)
+        elif isinstance(obj, list):
+            for i, x in enumerate(obj):
+                limpar(x, f"{prefixo}[{i}]")
+
+    limpar(cfg)
+    return removidas
+
+
+def _montar_diff_3mf(orig: dict | None, final: dict, maquina_keys: set[str], processo_keys: set[str], filamento_keys: set[str], mapeamento: list[dict]) -> dict:
+    orig = orig or {}
+    alteracoes, removidas, adicionadas, mantidas = [], [], [], []
+    for k in sorted(set(orig) | set(final)):
+        a, b = orig.get(k, None), final.get(k, None)
+        if k in orig and k in final and a == b:
+            mantidas.append(k)
+            continue
+        if k in orig and k not in final:
+            if k.lower() == "post_process":
+                motivo = "removida por segurança: pós-processamento executaria programas externos"
+            elif k in maquina_keys or _owner(k) == "maquina":
+                motivo = "definição da máquina de origem substituída pelo perfil oficial da impressora selecionada"
+            elif k in filamento_keys or _owner(k) == "filamento":
+                motivo = "definição de filamento de origem substituída pelo perfil oficial do material mapeado"
+            else:
+                motivo = "não suportada nos perfis oficiais de destino; preservada apenas no original"
+            removidas.append({"chave": k, "valor_anterior": a, "motivo": motivo})
+            continue
+        if k not in orig and k in final:
+            adicionadas.append({"chave": k, "valor": b, "motivo": "adicionada pelo perfil oficial da impressora selecionada para o bico/material escolhidos"})
+            alteracoes.append({"chave": k, "de": None, "para": b, "categoria": "adicionada", "motivo": "adicionada pelo perfil oficial da impressora selecionada"})
+            continue
+        if k == "different_settings_to_system":
+            motivo, cat = "recalculada para listar todas as alterações ao sistema oficial", "controlo"
+        elif k == "printer_settings_id":
+            motivo, cat = "máquina oficial da impressora selecionada", "maquina"
+        elif k == "print_settings_id":
+            motivo, cat = "processo oficial da impressora selecionada", "processo"
+        elif k == "filament_settings_id":
+            motivo, cat = "perfis oficiais dos materiais mapeados nos slots", "filamento"
+        elif k in ("filament_colour", "filament_colour_info"):
+            motivo, cat = "cores dos slots mapeados por CIEDE2000", "filamento"
+        elif k in maquina_keys or _owner(k) == "maquina":
+            motivo, cat = "definição da máquina de origem substituída pela oficial selecionada", "maquina"
+        elif k in filamento_keys or _owner(k) == "filamento":
+            motivo, cat = "definição de filamento substituída pelo perfil oficial do material do slot", "filamento"
+        else:
+            motivo, cat = "alteração necessária para carregar no perfil oficial selecionado", "processo"
+        alteracoes.append({"chave": k, "de": a, "para": b, "categoria": cat, "motivo": motivo})
+    return {"alteracoes": alteracoes, "adicionadas": adicionadas, "removidas": removidas, "mantidas": mantidas, "contagem": {"alteradas": len(alteracoes), "adicionadas": len(adicionadas), "removidas": len(removidas), "mantidas": len(mantidas)}}
+
+
+def _valor_lista(cfg: dict, chave: str, indice: int):
+    valor = cfg.get(chave)
+    return valor[indice] if isinstance(valor, list) and indice < len(valor) else None
+
+
+def _definir_lista(cfg: dict, chave: str, indice: int, valor, total: int) -> None:
+    lista = cfg.get(chave)
+    lista = list(lista) if isinstance(lista, list) else []
+    while len(lista) < total:
+        lista.append(None)
+    lista[indice] = valor
+    cfg[chave] = lista
+
+
+def _texto_config(valor) -> str:
+    if isinstance(valor, bool):
+        return "true" if valor else "false"
+    if isinstance(valor, float) and valor.is_integer():
+        return str(int(valor))
+    return str(valor)
+
+
+def _mesmo_valor_config(a, b) -> bool:
+    if a is None or b is None:
+        return False
+    try:
+        return abs(float(a) - float(b)) <= 1e-9
+    except (TypeError, ValueError):
+        return str(a).strip() == str(b).strip()
+
+
+def _aplicar_calibracoes_config(cfg: dict, base_cfg: dict, mapeamento: list[dict]) -> list[dict]:
+    """Aplica calibrações aceites às listas do project_settings.config."""
+    conflitos = []
+    total = len(mapeamento)
+    for i, m in enumerate(mapeamento):
+        cal = m.get("calibracao")
+        if not cal:
+            continue
+        for campo, (chave, rotulo, unidade, _min, _max) in CAMPOS_CALIBRACAO.items():
+            valor = cal[campo]
+            antigo = _valor_lista(base_cfg, chave, i)
+            if not _mesmo_valor_config(antigo, valor):
+                conflitos.append({
+                    "indice_filamento": i + 1, "slot": cal["slot"], "campo": campo, "chave": chave,
+                    "rotulo": rotulo, "unidade": unidade, "oficial": antigo, "calibracao": valor,
+                    "origem": "calibracao_usuario", "calibracao_id": cal["id"],
+                })
+            _definir_lista(cfg, chave, i, _texto_config(valor), total)
+    return conflitos
+
+
+def _plano_3mf(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo: str, perfil_dir: str | None,
+               impressora: str | None = None) -> dict:
+    from ponte_slicer import cli as anycubic
+    plano_id = str(uuid.uuid4())
+    base_imp = _impressoras.base_slicer(impressora) or _impressoras.IMPRESSORA_PADRAO
+    opcoes = {"bico_mm": bico, "objetivo": objetivo, "slots": slots,
+              "impressora": base_imp, "impressora_rotulo": _impressoras.rotulo(base_imp)}
+    bloqueios = [copy.deepcopy(b) for b in rep.get("bloqueios", [])]
+    avisos = list(rep.get("avisos", []))
+    if not _impressoras.suporta(base_imp, bico):
+        _acrescentar_bloqueio(bloqueios, _bloqueio(
+            "impressora-sem-perfil", "Impressora/bico sem perfis oficiais",
+            f"A impressora {base_imp} não tem perfis oficiais completos para o bico {bico} mm. Escolhe outro bico ou outra impressora em Avançado > Máquina."))
+    if base_imp != _impressoras.IMPRESSORA_PADRAO:
+        avisos.append(_aviso(
+            "impressora-nao-padrao",
+            f"Impressora selecionada: {_impressoras.rotulo(base_imp)}. Os perfis oficiais são desta impressora; os ajustes das regras (mesa, brim, teto de fluxo) foram pensados para a Kobra S1 Max e as calibrações só são aplicadas se foram guardadas para esta impressora. Confirma tudo no Slicer Next.",
+            "info"))
+    membros = _ler_membros(caminho)
+    orig_cfg = _ler_config_de_membros(membros)
+    protegidos = [{"nome": info.filename, "sha256": _sha_bytes(data), "tamanho": len(data)}
+                  for info, data in membros if info.filename != CONFIG_MEMBRO]
+    mapeamento, avisos_m, bloqueios_m = _mapear_filamentos(orig_cfg, rep, slots, bico, impressora=base_imp)
+    avisos += avisos_m
+    avisos = _dedupe_avisos(avisos)
+    for b in bloqueios_m:
+        _acrescentar_bloqueio(bloqueios, b)
+    usos_025 = []
+    for m in mapeamento:
+        if m.get("slot") is None:
+            continue
+        slot_obj = next((s for s in slots if int(s.get("indice", 0)) == int(m["slot"])), {})
+        usos_025.append({"slot": m["slot"], "material": m.get("slot_material", ""),
+                         "marca": slot_obj.get("marca", ""), "cor": m.get("slot_cor", ""),
+                         "nome": m.get("slot_nome", "")})
+    for b in bloqueios_025_por_usos(bico, usos_025, impressora=base_imp):
+        _acrescentar_bloqueio(bloqueios, b)
+    if (base_imp != _impressoras.IMPRESSORA_PADRAO
+            and len({m.get("slot") for m in mapeamento if m.get("slot") is not None}) > 1):
+        avisos.append(_aviso(
+            "multicolor-sem-ace-confirmado",
+            "O trabalho usa várias cores. O sistema ACE 2 Pro só está confirmado na configuração Kobra S1 Max; confirma no Slicer se esta impressora tem sistema multicor compatível. Caso contrário, o ficheiro pode exigir trocas manuais.",
+            "aviso"))
+    if bloqueios or not mapeamento:
+        return {
+            "schema": 1, "plano_id": plano_id, "criado_em": _agora(), "tipo": "3mf", "pode_aplicar": False,
+            "caminho_entrada": str(caminho), "sha256_original": rep["hashes"]["ficheiro_sha256"],
+            "opcoes": opcoes,
+            "bloqueios": bloqueios, "avisos": avisos, "mapeamento_filamentos": mapeamento,
+            "analise": rep, "diff": {"alteracoes": [], "adicionadas": [], "removidas": [], "mantidas": [], "contagem": {"alteradas": 0, "adicionadas": 0, "removidas": 0, "mantidas": 0}},
+            "motivo_bloqueio": bloqueios[0]["mensagem"] if bloqueios else "Sem mapeamento de filamentos.",
+        }
+    maquina, processo, _ = _profiles("PLA", bico, objetivo, base_imp)
+    filamentos_base: list[str] = []
+    filamentos_finais: list[str] = []
+    for m in mapeamento:
+        mat = str(m.get("slot_material") or "").strip().upper()
+        if mat not in MATERIAIS:
+            _acrescentar_bloqueio(bloqueios, _bloqueio(f"material-oficial-desconhecido-{m['indice_origem']}", "Material sem perfil oficial", f"Não há perfil oficial instalado para {mat!r} no bico {bico}. Nada foi aplicado."))
+            continue
+        base_mat = "PLA" if mat == "PLA+" and bico == "0.25" else mat
+        nome_base = f"Anycubic {base_mat} @{maquina}"
+        filamentos_base.append(nome_base)
+        if m.get("calibracao"):
+            filamentos_finais.append(f"Anycubic {mat} (calibração do utilizador) @{maquina}")
+        else:
+            filamentos_finais.append(nome_base)
+    if bloqueios:
+        return {"schema": 1, "plano_id": plano_id, "criado_em": _agora(), "tipo": "3mf", "pode_aplicar": False,
+                "caminho_entrada": str(caminho), "sha256_original": rep["hashes"]["ficheiro_sha256"],
+                "opcoes": opcoes, "bloqueios": bloqueios,
+                "avisos": avisos, "mapeamento_filamentos": mapeamento, "analise": rep,
+                "diff": {"alteracoes": [], "adicionadas": [], "removidas": [], "mantidas": [], "contagem": {"alteradas": 0, "adicionadas": 0, "removidas": 0, "mantidas": 0}}}
+    base_dir = dados_dir() / "cache" / "oficial" / plano_id
+    try:
+        res = anycubic.gerar_projeto_oficial(maquina, processo, filamentos_base, output_dir=base_dir, output_name="base", perfil_dir=perfil_dir)
+        base_cfg = _ler_config_3mf(Path(res["editable_3mf"]))
+        if not isinstance(base_cfg, dict) or not base_cfg:
+            raise ErroPreparacao("base-oficial-vazia", "A base oficial gerada pelo Slicer não contém definições legíveis.")
+    except ErroPreparacao as e:
+        _acrescentar_bloqueio(bloqueios, _bloqueio("base-oficial-indisponivel", "Base oficial indisponível", e.mensagem))
+        return {"schema": 1, "plano_id": plano_id, "criado_em": _agora(), "tipo": "3mf", "pode_aplicar": False,
+                "caminho_entrada": str(caminho), "sha256_original": rep["hashes"]["ficheiro_sha256"],
+                "opcoes": opcoes, "bloqueios": bloqueios,
+                "avisos": avisos, "mapeamento_filamentos": mapeamento, "analise": rep,
+                "diff": {"alteracoes": [], "adicionadas": [], "removidas": [], "mantidas": [], "contagem": {"alteradas": 0, "adicionadas": 0, "removidas": 0, "mantidas": 0}}}
+    finally:
+        shutil.rmtree(base_dir, ignore_errors=True)
+    allkeys = sorted(set(base_cfg) | set(orig_cfg or {}))
+    chaves_maquina, chaves_processo, chaves_filamento, lote = _classificar_chaves(maquina, processo, filamentos_base, allkeys, perfil_dir)
+    final_cfg = copy.deepcopy(base_cfg)
+    cores_finais = [m["slot_cor"] for m in mapeamento]
+    final_cfg["filament_colour"] = cores_finais
+    if "filament_colour_info" in final_cfg:
+        final_cfg["filament_colour_info"] = cores_finais
+    # Preservar definições do autor que pertencem ao processo; substituir máquina/filamento.
+    for k, v in (orig_cfg or {}).items():
+        if k in _BOOKKEEPING or k == "different_settings_to_system" or k in chaves_maquina or k in chaves_filamento:
+            continue
+        if k not in base_cfg and _owner(k) in ("maquina", "filamento"):
+            continue  # chave desconhecida específica da máquina/filamento de origem; fica registada em removidas
+        final_cfg[k] = copy.deepcopy(v)
+    # Fotografia para a comparação antes/depois: perfil adaptado, ainda sem
+    # calibração nem IA. A calibração e a IA são aplicadas por cima.
+    cfg_antes = copy.deepcopy(final_cfg)
+    _remover_chaves_perigosas(cfg_antes)
+    conflitos_calibracao = _aplicar_calibracoes_config(final_cfg, base_cfg, mapeamento)
+    final_cfg["filament_type"] = [str(m.get("slot_material") or "").strip().upper() for m in mapeamento]
+    final_cfg["filament_settings_id"] = list(filamentos_finais)
+    # Remover post_process também da base oficial (a chave existe, vazia, no
+    # template). Se o autor a tivesse preenchido, o diff abaixo já a classifica
+    # como removida por segurança; não a contar duas vezes.
+    _remover_chaves_perigosas(final_cfg)
+    # Recalcular different_settings_to_system contra o projeto oficial base.
+    process_changes, filament_changes, machine_changes = set(), set(), set()
+    for k, v in final_cfg.items():
+        if k in _BOOKKEEPING or k == "different_settings_to_system":
+            continue
+        if k in base_cfg and base_cfg[k] == v:
+            continue
+        if k in chaves_maquina or _owner(k) == "maquina":
+            machine_changes.add(k)
+        elif k in chaves_filamento or _owner(k) == "filamento":
+            filament_changes.add(k)
+        else:
+            process_changes.add(k)
+    marcadores = [";".join(sorted(process_changes))] + [";".join(sorted(filament_changes))] * len(mapeamento) + [";".join(sorted(machine_changes))]
+    final_cfg["different_settings_to_system"] = marcadores
+    diff = _montar_diff_3mf(orig_cfg, final_cfg, chaves_maquina, chaves_processo, chaves_filamento, mapeamento)
+    calibracoes_usadas = []
+    for m in mapeamento:
+        cal = m.get("calibracao")
+        if cal:
+            calibracoes_usadas.append({
+                "indice_filamento": m["indice_origem"], "slot": cal["slot"], "id": cal["id"],
+                "nome": cal["nome"], "material": cal["material"], "bico_mm": cal["bico_mm"],
+                "data": cal["data"], "fonte": cal["fonte"], "aceite": cal["aceite"],
+            })
+            avisos.append(_aviso("calibracao-aplicada", f"A calibração aceite do slot {cal['slot']} ({cal['nome']}) foi usada no filamento {m['indice_origem']}: {cal['fonte']} ({cal['data']}).", "info"))
+            if str(m.get("slot_material") or "").upper() == "PLA+" and bico == "0.25":
+                avisos.append(_aviso("plaper-025-calibrado", f"PLA+ 0.25 mm no filamento {m['indice_origem']} usa uma base oficial PLA 0.25 e a calibração aceite do slot {cal['slot']}; confirma o resultado no Slicer.", "info"))
+        elif m.get("slot_material") == "PLA+":
+            avisos.append(_aviso("filamento-pla-plus", "O slot mapeado é PLA+. O perfil oficial Anycubic PLA+ é usado; confirma no Slicer que o material e a temperatura correspondem à bobina real.", "info"))
+    if conflitos_calibracao:
+        detalhes = "; ".join(f"filamento {c['indice_filamento']} {c['rotulo']}: oficial {c['oficial']} → calibração {c['calibracao']}" for c in conflitos_calibracao)
+        avisos.append(_aviso("calibracao-difere-do-oficial", f"A calibração aceite difere do perfil oficial: {detalhes}. O plano usa a calibração e mantém o oficial visível.", "aviso"))
+    plano = {
+        "schema": 1, "plano_id": plano_id, "criado_em": _agora(), "tipo": "3mf", "pode_aplicar": True,
+        "caminho_entrada": str(caminho), "sha256_original": rep["hashes"]["ficheiro_sha256"],
+        "opcoes": opcoes,
+        "bloqueios": bloqueios, "avisos": avisos, "mapeamento_filamentos": mapeamento,
+        "fonte": {"tipo": "perfis oficiais instalados" if lote.get("slicer_instalado") else "cópia incluída dos perfis (sem Slicer Next instalado)",
+                  "slicer": (lote.get("slicer_versao") or "2.0.0.7") if lote.get("slicer_instalado") else "sem Slicer Next instalado",
+                  "fonte_perfis": lote.get("fonte_perfis"), "data_leitura": datetime.now().date().isoformat(), "maquina": maquina,
+                  "processo": processo, "filamentos": filamentos_finais, "filamentos_base": filamentos_base, "calibracoes": calibracoes_usadas},
+        "diff": diff,
+        "resultado_previsto": {"printer_settings_id": maquina, "print_settings_id": processo, "filament_settings_id": filamentos_finais, "formato": "3MF editável com definições embutidas", "pintura_preservada": True, "gcode_personalizado_preservado": True, "modificadores_preservados": True},
+        "calibracoes_usadas": calibracoes_usadas, "conflitos_calibracao": conflitos_calibracao,
+        "analise": rep,
+        "_interno": {
+            "config_final": final_cfg, "membros_protegidos": protegidos,
+            "config_antes": cfg_antes, "config_original": copy.deepcopy(orig_cfg or {}),
+            "config_base_oficial": copy.deepcopy(base_cfg),
+            "chaves": {"maquina": sorted(chaves_maquina), "processo": sorted(chaves_processo), "filamento": sorted(chaves_filamento)},
+            "identidades": {"maquina": maquina, "processo": processo, "filamentos": filamentos_finais},
+            "config_original_presente": orig_cfg is not None,
+        },
+    }
+    return plano
+
+
+def _plano_stl(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo: str, perfil_dir: str | None,
+               impressora: str | None = None) -> dict:
+    plano_id = str(uuid.uuid4())
+    base_imp = _impressoras.base_slicer(impressora) or _impressoras.IMPRESSORA_PADRAO
+    opcoes = {"bico_mm": bico, "objetivo": objetivo, "slots": slots,
+              "impressora": base_imp, "impressora_rotulo": _impressoras.rotulo(base_imp)}
+    bloqueios = [copy.deepcopy(b) for b in rep.get("bloqueios", [])]
+    avisos = list(rep.get("avisos", []))
+    avisos = _dedupe_avisos(avisos)
+    rec = rep.get("recomendacoes_stl") or {}
+    if not rec:
+        _acrescentar_bloqueio(bloqueios, _bloqueio("sem-recomendacao", "Sem recomendação para STL", "Não foi possível obter definições oficiais para este STL."))
+    elif not rec.get("disponivel"):
+        _acrescentar_bloqueio(bloqueios, _bloqueio(rec.get("codigo", "recomendacao-indisponivel"), "Recomendação indisponível", rec.get("motivo", "Sem recomendação para STL."), rec.get("passos_desbloqueio")))
+    overrides = {}
+    alteracoes = []
+    mantidas = []
+    for ln in rec.get("linhas", []):
+        k = ln.get("chave")
+        if ln.get("alterado") and k in _TUNING_STL:
+            v = ln.get("sugerido")
+            if k == "sparse_infill_density":
+                v = f"{int(round(float(v)))}%"
+            overrides[k] = v
+            origem = "calibração aceite do utilizador" if ln.get("origem") == "calibracao_usuario" else "estimativa para testar"
+            alteracoes.append({"chave": k, "rotulo": ln.get("rotulo"), "de": ln.get("oficial"), "para": ln.get("sugerido"), "unidade": ln.get("unidade"), "motivo": ln.get("motivo"), "origem": origem})
+        else:
+            mantidas.append({"chave": k, "rotulo": ln.get("rotulo"), "valor": ln.get("oficial"), "unidade": ln.get("unidade"), **({"origem": "calibracao_usuario"} if ln.get("origem") == "calibracao_usuario" else {}), **({"revisar": True, "motivo": ln.get("motivo")} if ln.get("revisar") else {})})
+    # O CLI escolhe a variante de bico (HS/BRASS) e pode baixar a 1.ª camada
+    # de 230 para 220 °C. Fixar as temperaturas oficiais lidas no perfil
+    # mantém o projeto aplicado igual à tabela oficial apresentada.
+    for ln in rec.get("linhas", []):
+        k = ln.get("chave")
+        if k in ("nozzle_temperature", "nozzle_temperature_initial_layer") and ln.get("sugerido") is not None:
+            v = ln["sugerido"]
+            if isinstance(v, float) and v.is_integer():
+                v = int(v)
+            overrides[k] = v
+    if "textured_plate_temp" in overrides:
+        # A tabela mostra uma só temperatura de mesa; aplicar às duas
+        # (normal e primeira camada) evita a primeira camada ficar a 60 °C
+        # quando a sugestão é 65 °C.
+        overrides["textured_plate_temp_initial_layer"] = overrides["textured_plate_temp"]
+    if rec.get("calibracao"):
+        # O 0.25 PLA+ parte de um perfil oficial PLA; o tipo de filamento tem
+        # de refletir o material real da bobina. As restantes chaves medidas
+        # já vêm das linhas com origem calibracao_usuario.
+        overrides["filament_type"] = rec.get("material") or rec["calibracao"].get("material")
+    fonte = rec.get("fonte") or {}
+    filamento_efetivo = (
+        f"Anycubic {rec.get('material')} (calibração do utilizador) @{fonte.get('maquina')}"
+        if rec.get("calibracao") else fonte.get("filamento")
+    )
+    diff = {"tipo": "stl: novo projeto oficial da impressora selecionada; não existe configuração de autor para preservar", "alteracoes": alteracoes, "removidas": [], "mantidas": mantidas, "contagem": {"alteradas": len(alteracoes), "adicionadas": 0, "removidas": 0, "mantidas": len(mantidas)}}
+    if bloqueios:
+        return {"schema": 1, "plano_id": plano_id, "criado_em": _agora(), "tipo": "stl", "pode_aplicar": False,
+                "caminho_entrada": str(caminho), "sha256_original": rep["hashes"]["ficheiro_sha256"],
+                "opcoes": opcoes, "bloqueios": bloqueios, "avisos": avisos,
+                "recomendacoes_stl": rec, "diff": diff, "analise": rep,
+                "calibracao": rec.get("calibracao"), "calibracoes_usadas": [rec["calibracao"]] if rec.get("calibracao") else [],
+                "conflitos_calibracao": rec.get("conflitos_calibracao", [])}
+    plano = {
+        "schema": 1, "plano_id": plano_id, "criado_em": _agora(), "tipo": "stl", "pode_aplicar": True,
+        "caminho_entrada": str(caminho), "sha256_original": rep["hashes"]["ficheiro_sha256"],
+        "opcoes": opcoes,
+        "bloqueios": bloqueios, "avisos": avisos, "recomendacoes_stl": rec, "diff": diff, "fonte": fonte,
+        "calibracao": rec.get("calibracao"), "calibracoes_usadas": [rec["calibracao"]] if rec.get("calibracao") else [],
+        "conflitos_calibracao": rec.get("conflitos_calibracao", []),
+        "resultado_previsto": {"maquina": fonte.get("maquina"), "processo": fonte.get("processo"), "filamento": filamento_efetivo, "filamento_base": fonte.get("filamento"), "formato": "3MF editável gerado pelo Slicer Next a partir do STL", "overrides": overrides},
+        "analise": rep,
+        "_interno": {"overrides": overrides, "maquina": fonte.get("maquina"), "processo": fonte.get("processo"), "filamentos": [fonte.get("filamento")], "filamento_efetivo": filamento_efetivo, "material": rec.get("material"), "slot_material": rec.get("slot_material"), "calibracao": rec.get("calibracao")},
+    }
+    return plano
+
+
+def propor(caminho: str, slots: list | None = None, bico: str = "0.4", objetivo: str = "funcional",
+           perfil_dir: str | None = None, impressora: str | None = None) -> dict:
+    from .analisar import _normalizar_slots, analisar
+    if not caminho:
+        raise ErroPreparacao("caminho-vazio", "Não foi indicado nenhum ficheiro.")
+    p = Path(caminho).expanduser().resolve()
+    if not p.is_file():
+        raise ErroPreparacao("ficheiro-inexistente", f"O ficheiro não existe: {p}")
+    if p.suffix.lower() not in (".3mf", ".stl"):
+        raise ErroPreparacao("extensao-nao-suportada", "Propor só aceita .3mf ou .stl.")
+    bico = str(bico or "0.4").replace(",", ".")
+    base_imp = _impressoras.base_slicer(impressora) or _impressoras.IMPRESSORA_PADRAO
+    if bico not in BICOS:
+        raise ErroPreparacao("bico-invalido", "Escolhe um bico de 0.25, 0.4 ou 0.6 mm.")
+    objetivo = str(objetivo or "funcional")
+    if objetivo not in obter_regras()["stl"]["objetivos"]:
+        raise ErroPreparacao("objetivo-invalido", "Objetivo desconhecido.")
+    slots_norm = _normalizar_slots(slots)
+    # Normalizar cores reconhecidas antes de as guardar no plano.
+    for s in slots_norm:
+        c = normalizar_cor(s["cor"])
+        if c:
+            s["cor"] = c
+    rep = analisar(str(p), slots_norm, bico, objetivo, perfil_dir, impressora=base_imp)
+    plano = (_plano_3mf(p, rep, slots_norm, bico, objetivo, perfil_dir, impressora=base_imp)
+             if p.suffix.lower() == ".3mf"
+             else _plano_stl(p, rep, slots_norm, bico, objetivo, perfil_dir, impressora=base_imp))
+    return plano
+
+
+def _config_de_plano(plano: dict) -> dict:
+    try:
+        cfg = plano["_interno"]["config_final"]
+    except (KeyError, TypeError):
+        raise ErroPreparacao("plano-invalido", "O plano não contém as definições finais. Volta a clicar em Propor.")
+    if not isinstance(cfg, dict):
+        raise ErroPreparacao("plano-invalido", "As definições finais do plano são inválidas. Volta a clicar em Propor.")
+    return cfg
+
+
+def _escrever_perfis(dest_dir: Path, cfg: dict, ident: dict, chaves: dict, cores: list[str], materiais: list[str]) -> dict:
+    pasta = dest_dir / "perfis"
+    pasta.mkdir(parents=True, exist_ok=True)
+    maquina_keys, processo_keys, filamento_keys = set(chaves.get("maquina", [])), set(chaves.get("processo", [])), set(chaves.get("filamento", []))
+    arquivos = {}
+    maquina_cfg = {k: cfg[k] for k in sorted(maquina_keys) if k in cfg}
+    processo_cfg = {k: cfg[k] for k in sorted(processo_keys) if k in cfg}
+    maq_file = pasta / "maquina.json"
+    _escrever_json(maq_file, {"tipo": "maquina", "nome": ident["maquina"], "origem": "perfil oficial instalado no Anycubic Slicer Next 2.0.0.7", "configuracao": maquina_cfg})
+    proc_file = pasta / "processo.json"
+    _escrever_json(proc_file, {"tipo": "processo", "nome": ident["processo"], "origem": "perfil oficial + alterações indicadas no diff", "configuracao": processo_cfg})
+    arquivos["maquina"] = maq_file.name
+    arquivos["processo"] = proc_file.name
+    filheaders = []
+    for i, nome in enumerate(ident["filamentos"], 1):
+        conf = {k: cfg[k] for k in sorted(filamento_keys) if k in cfg}
+        if i - 1 < len(cores):
+            conf["filament_colour"] = cores[i - 1]
+        fn = pasta / f"filamento_{i}.json"
+        _escrever_json(fn, {"tipo": "filamento", "indice": i, "nome": nome, "material_do_slot": materiais[i - 1] if i - 1 < len(materiais) else "", "cor_do_slot": cores[i - 1] if i - 1 < len(cores) else "", "origem": "perfil oficial de filamento + cor do slot mapeado", "configuracao": conf})
+        filheaders.append({"indice": i, "nome": nome, "ficheiro": fn.name, "material": materiais[i - 1] if i - 1 < len(materiais) else "", "cor": cores[i - 1] if i - 1 < len(cores) else ""})
+    indice = {"schema": 1, "nota": "Estes ficheiros espelham os perfis efetivamente embutidos no 3MF preparado. Não são instalados no Slicer; o 3MF leva as definições para abrir diretamente.", "maquina": {"nome": ident["maquina"], "ficheiro": maq_file.name}, "processo": {"nome": ident["processo"], "ficheiro": proc_file.name}, "filamentos": filheaders}
+    _escrever_json(pasta / "indice.json", indice)
+    return indice
+
+
+def _membros_protegidos_iguais(orig: list[dict], novo: list[tuple[zipfile.ZipInfo, bytes]]) -> tuple[bool, list[dict]]:
+    mapa = {info.filename: _sha_bytes(data) for info, data in novo}
+    erros = []
+    for item in orig:
+        if mapa.get(item["nome"]) != item["sha256"]:
+            erros.append({"membro": item["nome"], "esperado": item["sha256"], "encontrado": mapa.get(item["nome"])})
+    return not erros, erros
+
+
+def _escrever_3mf(orig: Path, destino: Path, cfg_final: dict) -> None:
+    membros = _ler_membros(orig)
+    dados_cfg = _json_bytes(cfg_final)
+    viu = False
+    with zipfile.ZipFile(destino, "w") as zout:
+        for info, data in membros:
+            if info.filename == CONFIG_MEMBRO:
+                zout.writestr(info, dados_cfg)
+                viu = True
+            else:
+                zout.writestr(info, data)
+        if not viu:
+            zi = zipfile.ZipInfo(CONFIG_MEMBRO, date_time=(2026, 12, 26, 0, 0, 0))
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = 0o600 << 16
+            zout.writestr(zi, dados_cfg)
+
+
+def _relatorio_plano(plano: dict) -> dict:
+    return {k: v for k, v in plano.items() if k not in ("_interno", "analise")}
+
+
+def _reescrever_config_3mf(path: Path, cfg: dict) -> None:
+    """Substitui só project_settings.config num 3MF de trabalho, preservando o resto."""
+    tmp = path.with_name(path.name + ".cfg-" + uuid.uuid4().hex[:8] + ".tmp")
+    try:
+        _escrever_3mf(path, tmp, cfg)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def aplicar(plano_path: str, saida_dir: str, perfil_dir: str | None = None, confirmacao: dict | None = None) -> dict:
+    from ponte_slicer import cli as anycubic
+    raw = Path(plano_path).read_bytes()
+    sha_plano = hashlib.sha256(raw).hexdigest()
+    try:
+        plano = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError) as e:
+        raise ErroPreparacao("plano-ilegivel", "Não foi possível ler o plano. Volta a clicar em Propor.") from e
+    if not isinstance(plano, dict) or plano.get("schema") != 1 or not plano.get("plano_id"):
+        raise ErroPreparacao("plano-invalido", "O ficheiro de plano não é válido. Volta a clicar em Propor.")
+    if not plano.get("pode_aplicar"):
+        motivo = (plano.get("bloqueios") or [{}])[0].get("mensagem") or "O plano tem bloqueios."
+        raise ErroPreparacao("plano-bloqueado", f"Aplicar está bloqueado: {motivo}")
+    if not isinstance(confirmacao, dict) or confirmacao.get("aplicar") is not True:
+        raise ErroPreparacao("confirmacao-em-falta", "Aplicar exige a confirmação explícita do utilizador depois de ver o plano e o diff. Nada foi alterado.")
+    if confirmacao.get("plano_id") != plano.get("plano_id"):
+        raise ErroPreparacao("confirmacao-de-outro-plano", "A confirmação não pertence a este plano. Revê o plano e confirma de novo.")
+    if confirmacao.get("sha256_plano") != sha_plano:
+        raise ErroPreparacao("confirmacao-desatualizada", "O plano mudou depois de ter sido mostrado. Revê a versão atual e confirma de novo; nada foi alterado.")
+    entrada = Path(plano["caminho_entrada"])
+    if not entrada.is_file():
+        raise ErroPreparacao("original-desapareceu", "O ficheiro original já não está disponível. Volta a carregá-lo e a propor.")
+    if _sha_file(entrada) != plano.get("sha256_original"):
+        raise ErroPreparacao("original-alterado", "O ficheiro original mudou desde que foi proposto. Por segurança, volta a clicar em Propor.")
+    final_dir = Path(saida_dir).expanduser().resolve()
+    if final_dir.exists():
+        raise ErroPreparacao("saida-existe", "A pasta de saída já existe. Não vou sobrescrever nada; usa outro plano.")
+    final_dir.parent.mkdir(parents=True, exist_ok=True)
+    stage = final_dir.with_name(final_dir.name + ".tmp-" + uuid.uuid4().hex[:8])
+    stage.mkdir(parents=True, exist_ok=False)
+    nome_saida = entrada.stem + "_preparado.3mf"
+    try:
+        resultado_extra = {}
+        if plano["tipo"] == "3mf":
+            cfg = _config_de_plano(plano)
+            _escrever_3mf(entrada, stage / nome_saida, cfg)
+            interno = plano["_interno"]
+            cores = [m.get("slot_cor", "") for m in plano.get("mapeamento_filamentos", [])]
+            materiais = [m.get("slot_material", "") for m in plano.get("mapeamento_filamentos", [])]
+            perfis = _escrever_perfis(stage, cfg, interno["identidades"], interno["chaves"], cores, materiais)
+            resultado_extra["perfis"] = perfis
+        elif plano["tipo"] == "stl":
+            interno = plano["_interno"]
+            maquina, processo, filamentos = interno["maquina"], interno["processo"], interno["filamentos"]
+            slot_escolhido = next((m for m in plano["opcoes"]["slots"] if m.get("indice") == interno.get("slot_material")), None)
+            cor = normalizar_cor((slot_escolhido or {}).get("cor", "")) or "#f2754e"
+            res = anycubic.gerar_projeto_oficial(maquina, processo, filamentos, overrides=interno.get("overrides") or {}, modelo=entrada, output_dir=stage, output_name="preparado", perfil_dir=perfil_dir, filament_colours=[cor])
+            editavel = Path(res["editable_3mf"])
+            if not editavel.is_file():
+                raise ErroPreparacao("slicer-sem-projeto", "O Slicer Next não deixou um projeto editável para guardar.")
+            cfg = _ler_config_3mf(editavel)
+            if not isinstance(cfg, dict):
+                raise ErroPreparacao("slicer-sem-config", "O projeto gerado pelo Slicer não tem definições legíveis.")
+            allkeys = sorted(cfg)
+            chaves_maquina, chaves_processo, chaves_filamento, _ = _classificar_chaves(maquina, processo, filamentos, allkeys, perfil_dir)
+            cfg["filament_colour"] = [cor]
+            if "filament_colour_info" in cfg:
+                cfg["filament_colour_info"] = [cor]
+            filamento_efetivo = interno.get("filamento_efetivo") or filamentos[0]
+            if interno.get("calibracao"):
+                # A identidade visível no Slicer tem de dizer que o perfil é a
+                # calibração aceite, não um perfil oficial não utilizado.
+                cfg["filament_type"] = [interno.get("material") or cfg.get("filament_type", [""])[0]]
+                cfg["filament_settings_id"] = [filamento_efetivo]
+                _reescrever_config_3mf(editavel, cfg)
+            perfis = _escrever_perfis(stage, cfg, {"maquina": maquina, "processo": processo, "filamentos": [filamento_efetivo]},
+                                      {"maquina": sorted(chaves_maquina), "processo": sorted(chaves_processo), "filamento": sorted(chaves_filamento)}, [cor], [interno.get("material") or ""])
+            # O CLI já fatiou este STL; guardar apenas estatísticas e remover o G-code de saída.
+            resultado_extra["fatiamento_preliminar"] = {"ok": True, "elapsed_s": res.get("elapsed_s"), "printer": res.get("printer"), "process": res.get("process"), "filaments": res.get("filaments"), "plates": res.get("plates", []), "warnings": res.get("warnings", [])}
+            (stage / editavel.name).replace(stage / nome_saida)
+            for p in list(stage.glob("preparado.gcode")) + list(stage.glob("preparado.gcode.3mf")):
+                p.unlink(missing_ok=True)
+            resultado_extra["perfis"] = perfis
+        else:
+            raise ErroPreparacao("tipo-plano-desconhecido", "O plano tem um tipo desconhecido.")
+        # Relatório legível, com caminhos finais (ainda em stage).
+        relatorio = {
+            "schema": 1, "plano_id": plano["plano_id"], "aplicado_em": _agora(), "tipo": plano["tipo"],
+            "arquivo_original": str(entrada), "hash_original_confirmado": plano["sha256_original"],
+            "arquivo_saida_nome": nome_saida, "original_nao_alterado": True, "slicer_profiles_nao_escritos": True,
+            "opcoes": plano["opcoes"], "fonte": plano.get("fonte"), "diff": plano.get("diff"),
+            "mapeamento_filamentos": plano.get("mapeamento_filamentos", []), "bloqueios": plano.get("bloqueios", []), "avisos": plano.get("avisos", []),
+            "perfis": resultado_extra.get("perfis"), **({"fatiamento_preliminar": resultado_extra["fatiamento_preliminar"]} if "fatiamento_preliminar" in resultado_extra else {}),
+            "verificacoes_visuais": ["Abrir no Slicer Next e confirmar que a máquina e o bico escolhidos correspondem ao plano.", "Confirmar a orientação, a primeira camada, o brim e eventuais suportes.", "Em 3MF multicor, confirmar as cores dos objetos pintados; em 3MF com G-code personalizado, confirmar pausas/trocas de cor.", "Rever o diff e os avisos, sobretudo cores pouco próximas, materiais incompatíveis e valores oficiais contraditórios."],
+        }
+        relatorio["hashes"] = {"original_sha256": plano["sha256_original"], "saida_sha256": _sha_file(stage / nome_saida)}
+        _escrever_json(stage / "relatorio_preparacao.json", relatorio)
+        os.replace(stage, final_dir)
+    except Exception:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    return {"ok": True, "plano_id": plano["plano_id"], "tipo": plano["tipo"], "arquivo_saida": str(final_dir / nome_saida), "arquivo_saida_sha256": _sha_file(final_dir / nome_saida), "pasta_saida": str(final_dir), "perfis_dir": str(final_dir / "perfis"), "relatorio": str(final_dir / "relatorio_preparacao.json"), "perfis": resultado_extra.get("perfis"), **({"fatiamento_preliminar": resultado_extra["fatiamento_preliminar"]} if "fatiamento_preliminar" in resultado_extra else {})}
+
+
+def _contem_post_process(obj) -> bool:
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if str(k).lower() == "post_process":
+                if v not in (None, "", [], {}):
+                    return True
+            if _contem_post_process(v):
+                return True
+    elif isinstance(obj, list):
+        return any(_contem_post_process(x) for x in obj)
+    return False
+
+
+def validar(plano_path: str, arquivo_saida: str, validacao_dir: str, perfil_dir: str | None = None) -> dict:
+    from .analisar import analisar
+    from ponte_slicer import cli as anycubic
+    plano = json.loads(Path(plano_path).read_text(encoding="utf-8"))
+    saida = Path(arquivo_saida)
+    original = Path(plano["caminho_entrada"])
+    erros, avisos = [], []
+    estrutura: dict = {}
+    if not saida.is_file():
+        return {"ok": True, "valido": False, "estrutural": {"ok": False, "erros": ["O ficheiro preparado não existe."]}, "fatiamento": {"ok": False, "mensagem": "Não executado."}}
+    try:
+        ha = _sha_file(original)
+        if ha != plano.get("sha256_original"):
+            erros.append("O ficheiro original mudou depois de Propor; o resultado já não corresponde ao plano.")
+        else:
+            estrutura["original_intacto"] = True
+    except OSError:
+        erros.append("O ficheiro original já não está acessível para confirmar o hash.")
+    try:
+        rep = analisar(str(saida), plano["opcoes"].get("slots") or [], plano["opcoes"].get("bico_mm") or "0.4", plano["opcoes"].get("objetivo") or "funcional", perfil_dir)
+    except ErroPreparacao as e:
+        return {"ok": True, "valido": False, "estrutural": {"ok": False, "erros": [e.mensagem]}, "fatiamento": {"ok": False, "mensagem": "Não executado: o 3MF gerado não é legível."}, "avisos": []}
+    antes = plano.get("analise", {}).get("hashes", {})
+    depois = rep.get("hashes", {})
+    estrutura["tipo"] = plano["tipo"]
+    if plano["tipo"] == "3mf":
+        estrutura["hashes"] = {"geometria_antes": antes.get("geometria_sha256"), "geometria_depois": depois.get("geometria_sha256"), "pintura_antes": antes.get("pintura_sha256"), "pintura_depois": depois.get("pintura_sha256")}
+        if depois.get("geometria_sha256") != antes.get("geometria_sha256"):
+            erros.append("O hash da geometria mudou depois de Aplicar.")
+        if depois.get("pintura_sha256") != antes.get("pintura_sha256"):
+            erros.append("O hash da pintura/suportes/costuras pintados mudou depois de Aplicar.")
+        try:
+            membros_novos = _ler_membros(saida)
+            iguais, difs = _membros_protegidos_iguais(plano["_interno"]["membros_protegidos"], membros_novos)
+            estrutura["membros_protegidos_iguais"] = iguais
+            estrutura["membros_protegidos_total"] = len(plano["_interno"]["membros_protegidos"])
+            if not iguais:
+                erros.append("Membros protegidos (geometria, pintura, modificadores, metadados de placas ou G-code) mudaram: " + ", ".join(d["membro"] for d in difs[:8]))
+            cfg_novo = _ler_config_de_membros(membros_novos) or {}
+        except ErroPreparacao as e:
+            cfg_novo = {}
+            erros.append(e.mensagem)
+    else:
+        g0, g1 = plano["analise"].get("geometria", {}), rep.get("geometria", {})
+        estrutura["geometria_triangulos"] = {"antes": g0.get("triangulos"), "depois": g1.get("triangulos")}
+        if g0.get("triangulos") != g1.get("triangulos"):
+            erros.append(f"O número de triângulos mudou ({g0.get('triangulos')} → {g1.get('triangulos')}).")
+        cfg_novo = _ler_config_3mf(saida) or {}
+    esperado = plano.get("resultado_previsto", {})
+    ident = {"printer_settings_id": cfg_novo.get("printer_settings_id"), "print_settings_id": cfg_novo.get("print_settings_id"), "filament_settings_id": cfg_novo.get("filament_settings_id")}
+    estrutura["identidade"] = ident
+    if ident.get("printer_settings_id") != esperado.get("printer_settings_id") and plano["tipo"] == "3mf":
+        erros.append(f"Máquina selecionada inesperada: {ident.get('printer_settings_id')!r}, esperada {esperado.get('printer_settings_id')!r}.")
+    if plano["tipo"] == "stl":
+        if ident.get("printer_settings_id") != esperado.get("maquina"):
+            erros.append(f"Máquina selecionada inesperada: {ident.get('printer_settings_id')!r}, esperada {esperado.get('maquina')!r}.")
+    if _contem_post_process(cfg_novo):
+        erros.append("O 3MF preparado contém um post_process ativo; o fatiamento de teste não será executado por segurança.")
+    estrutura["gcode_personalizado_presente"] = bool(rep.get("gcode_personalizado", {}).get("presente"))
+    estrutura["gcode_personalizado_total"] = rep.get("gcode_personalizado", {}).get("total", 0)
+    estrutura["pintura_atributos"] = rep.get("pintura", {}).get("atributos", 0)
+    estrutura["ok"] = not erros
+    estrutura["erros"] = erros
+    # Fatiamento local de teste, apenas se o estrutural passou e não há post_process.
+    fatiamento: dict
+    if erros:
+        fatiamento = {"ok": False, "executado": False, "mensagem": "Não executado porque a validação estrutural encontrou erros."}
+    else:
+        try:
+            vdir = Path(validacao_dir).expanduser().resolve()
+            if vdir.exists() and any(vdir.iterdir()):
+                vdir = vdir.with_name(vdir.name + "-" + uuid.uuid4().hex[:8])
+            sha_antes_fatiar = _sha_file(saida)
+            res = anycubic.fatiar_teste(saida, vdir, output_name="validacao", perfil_dir=perfil_dir)
+            fatiamento = {"ok": True, "pasta": str(vdir), "printer": res.get("printer"), "process": res.get("process"), "filaments": res.get("filaments"), "plates": res.get("plates", []), "warnings": res.get("warnings", [])}
+            # Confirmar que o fatiador não alterou o resultado.
+            if _sha_file(saida) != sha_antes_fatiar:
+                erros.append("O ficheiro preparado mudou durante o fatiamento de teste.")
+        except ErroPreparacao as e:
+            fatiamento = {"ok": False, "executado": False, "codigo": e.codigo,
+                          "sem_slicer": e.codigo == "slicer-ausente",
+                          "mensagem": ("Sem Slicer Next instalado: o ficheiro foi preparado, mas não houve fatiamento de teste. " + e.mensagem)
+                          if e.codigo == "slicer-ausente" else e.mensagem}
+    estrutura["ok"] = not erros
+    estrutura["erros"] = erros
+    valido = estrutura["ok"] and fatiamento.get("ok", False)
+    resultado = {"ok": True, "valido": valido, "plano_id": plano.get("plano_id"), "arquivo_saida": str(saida), "arquivo_saida_sha256": _sha_file(saida), "estrutural": estrutura, "fatiamento": fatiamento, "avisos": avisos + plano.get("avisos", []), "conferir_visualmente": ["Máquina e bico selecionados no Slicer Next coincidem com o plano.", "Orientação, primeira camada, brim e suportes.", "Cores das peças pintadas e G-code personalizado (pausas/trocas de cor)."]}
+    return resultado

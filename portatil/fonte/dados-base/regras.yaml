@@ -1,0 +1,133 @@
+# Regras editáveis do DSH Preparar 3MF.
+# Depois de guardar, a próxima análise/proposta usa estes valores (não é preciso reiniciar).
+# Os perfis oficiais continuam a vir do Slicer Next. Os ajustes abaixo são estimativas explícitas.
+
+schema: 1
+versao: 1
+
+cor:
+  # ΔE00 máximo para considerar uma cor "próxima" de um slot. 10 é um limite provisório.
+  delta_e_maximo: 10
+
+materiais:
+  # Para cada material de origem, que materiais do slot são aceites.
+  compatibilidade:
+    PLA: [PLA, PLA+]
+    PLA+: [PLA, PLA+]
+    PETG: [PETG]
+
+stl:
+  ajustes:
+    # Margem de temperatura da mesa texturizada para o ambiente frio referido (~17 °C).
+    acrescimo_mesa_c: 5
+    mesa_maxima_c: 85
+    # Largura mínima do brim para reduzir o risco de descolagem no primeiro teste.
+    brim_minimo_mm: 8
+    # Tetos conservadores de fluxo máximo por material, em mm³/s.
+    teto_fluxo_mm3_s:
+      PLA: 12
+      PLA+: 12
+      PETG: 10
+  # Os mínimos opcionais só se aplicam quando o objetivo os define.
+  objetivos:
+    equilibrado:
+      rotulo: Equilibrado
+      camadas:
+        "0.25": 0.10
+        "0.4": 0.20
+        "0.6": 0.30
+      nota: Base Standard oficial com um compromisso entre rigidez, acabamento e tempo. Os mínimos abaixo são sugestões para testar, não valores oficiais.
+      paredes_min: 3
+      camadas_superiores_min: 4
+      camadas_inferiores_min: 3
+      preenchimento_min_pct: 20
+    resistencia:
+      rotulo: Resistência
+      camadas:
+        "0.25": 0.08
+        "0.4": 0.20
+        "0.6": 0.30
+      nota: Mais paredes e preenchimento para rigidez. São sugestões de engenharia para testar, não valores oficiais.
+      paredes_min: 4
+      camadas_superiores_min: 5
+      camadas_inferiores_min: 4
+      preenchimento_min_pct: 25
+    acabamento:
+      rotulo: Acabamento
+      camadas:
+        "0.25": 0.06
+        "0.4": 0.12
+        "0.6": 0.18
+      nota: Camada mais fina para superfície; é mais lento do que o perfil Standard de 0.20 mm. Ajustes de parede/preenchimento são estimativas.
+    rapidez:
+      rotulo: Rapidez
+      camadas:
+        "0.25": 0.14
+        "0.4": 0.28
+        "0.6": 0.42
+      nota: Camada mais alta para reduzir o tempo; o teto de fluxo conservador continua a limitar a velocidade real. Confirma a qualidade da superfície.
+    decorativo:
+      rotulo: Decorativo
+      camadas:
+        "0.25": 0.06
+        "0.4": 0.12
+        "0.6": 0.18
+      nota: Usa o perfil Standard oficial com camada mais fina para superfície; é mais lento do que a base funcional.
+    funcional:
+      rotulo: Funcional
+      camadas:
+        "0.25": 0.08
+        "0.4": 0.20
+        "0.6": 0.30
+      nota: Base Standard oficial; mais paredes e preenchimento são uma sugestão de engenharia para rigidez.
+      paredes_min: 4
+      camadas_superiores_min: 5
+      camadas_inferiores_min: 4
+      preenchimento_min_pct: 25
+    exterior:
+      rotulo: Exterior / sol
+      camadas:
+        "0.25": 0.08
+        "0.4": 0.20
+        "0.6": 0.30
+      nota: Para exterior, o PETG é em geral mais adequado do que PLA/PLA+ pela resistência térmica. Ajustes de rigidez iguais aos do objetivo funcional.
+      paredes_min: 4
+      camadas_superiores_min: 5
+      camadas_inferiores_min: 4
+      preenchimento_min_pct: 25
+    rapido:
+      rotulo: Rápido
+      camadas:
+        "0.25": 0.14
+        "0.4": 0.28
+        "0.6": 0.42
+      nota: Usa um perfil Standard oficial de camada mais alta; o teto de fluxo conservador continua a limitar a velocidade real.
+    menos_purga:
+      rotulo: Menos purga
+      camadas:
+        "0.25": 0.08
+        "0.4": 0.20
+        "0.6": 0.30
+      nota: Um STL é uma só malha, sem atribuições de cor: não há trocas de cor nem purga entre materiais. Não foi alterado nenhum volume de purga.
+
+# Ordem de confiança das fontes. Uma calibração aceite do utilizador prevalece sobre o perfil oficial;
+# nunca é aplicada sem aceitação explícita e o conflito aparece no plano.
+prioridades:
+  - calibracao_usuario
+  - perfil_oficial
+  - wiki_fabricante
+  - comunidade
+
+# Limites adicionais usados na validação da proposta de IA. Os limites do
+# bico, do perfil de filamento e da máquina vêm sempre dos perfis do Slicer.
+ia:
+  temperatura_bico_min_c: 150
+  temperatura_bico_max_c: 320
+  temperatura_mesa_max_c: 100
+  velocidade_max_mm_s: 400
+  velocidade_primeira_camada_max_mm_s: 120
+  paredes_max: 10
+  camadas_max: 15
+  enchimento_min_pct: 5
+  enchimento_max_pct: 60
+  brim_max_mm: 20

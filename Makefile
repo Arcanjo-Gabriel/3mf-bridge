@@ -1,0 +1,30 @@
+PYTHON ?= python3
+FONTE := portatil/fonte
+
+.PHONY: static test test-noslicer build-windows build-linux clean
+
+static:
+	$(PYTHON) -m compileall -q $(FONTE)/motor $(FONTE)/servidor $(FONTE)/ia $(FONTE)/ponte_slicer $(FONTE)/ferramentas $(FONTE)/testes $(FONTE)/principal.py $(FONTE)/mcp_principal.py $(FONTE)/mcp_servidor.py $(FONTE)/mcp_janela.py
+	node --check $(FONTE)/recursos/web/app.js
+
+# Full integration suite. Requires Anycubic Slicer Next 2.0.0.7 (CLI headless),
+# mcp, and the bundled profile/reference resources.
+test:
+	cd $(FONTE) && $(PYTHON) -m unittest discover -s testes
+
+# Fast CI subset that does not call the Slicer Next CLI.
+test-noslicer:
+	cd $(FONTE) && set -e; for pattern in test_ia.py test_motor.py test_mcp.py test_portatil.py; do \
+		PREPARAR3MF_IGNORAR_SLICER=1 $(PYTHON) -m unittest discover -s testes -p "$$pattern"; \
+	done
+
+# Run on Windows. Linux/AppImage builds use the same script on Linux with
+# APPIMAGETOOL and APPIMAGE_RUNTIME set (or placed under /opt/p3mf-lab).
+build-windows:
+	cd $(FONTE) && $(PYTHON) ferramentas/empacotar.py
+
+build-linux:
+	cd $(FONTE) && $(PYTHON) ferramentas/empacotar.py
+
+clean:
+	$(PYTHON) -c "import pathlib, shutil; root=pathlib.Path('.'); [shutil.rmtree(p, ignore_errors=True) for p in list(root.rglob('__pycache__'))+list(root.rglob('build-win'))+list(root.rglob('build-linux'))]"
