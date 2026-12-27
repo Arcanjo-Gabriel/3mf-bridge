@@ -33,7 +33,7 @@ jobs:
           node --check portatil/fonte/recursos/web/app.js
 
   unit-noslicer:
-    name: Unit tests without Slicer Next
+    name: Unit tests without slicer CLIs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,9 +47,9 @@ jobs:
         run: |
           cd portatil/fonte
           set -e
-          for pattern in test_ia.py test_motor.py test_mcp.py test_portatil.py test_idiomas.py; do
+          for pattern in test_ia.py test_motor.py test_mcp.py test_portatil.py test_idiomas.py test_marcas.py; do
             echo "== $pattern (no Slicer CLI) =="
             PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p "$pattern"
           done
       - name: Static checks reminder
-        run: echo "Full integration tests need Anycubic Slicer Next 2.0.0.7 and are run locally."
+        run: echo "Full integration tests need Anycubic Slicer Next 2.0.0.7 (and optionally Bambu Studio 02.09.02.65) and are run locally."
