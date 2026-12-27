@@ -1,7 +1,7 @@
 name: Publicar release 0.5.0 (temporario)
 
 on:
-  workflow_dispatch:
+  push:
 
 permissions:
   contents: write
