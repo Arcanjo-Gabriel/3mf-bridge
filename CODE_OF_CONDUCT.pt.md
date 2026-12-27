@@ -92,7 +92,7 @@ série de ações.
 **Consequência:** um aviso com consequências para o comportamento continuado.
 Nenhuma interação com as pessoas envolvidas, incluindo interação não solicitada
 com quem aplica o Código de Conduta, durante um período especificado. Isto inclui
-e evitar interações em espaços da comunidade e também em canais externos, como
+evitar interações em espaços da comunidade e também em canais externos, como
 redes sociais. A violação destes termos pode levar a uma proibição temporária ou
 permanente.
 
