@@ -1,9 +1,12 @@
 # Preparar 3MF
 
-Preparar 3MF is a local tool for getting `.3mf` and `.stl` files ready for 3D printers. It currently
-supports **Anycubic** (the historical default is the Kobra S1 Max Combo with ACE 2 Pro) and **Bambu
-Lab** through the official profiles installed with Anycubic Slicer Next and Bambu Studio. It examines
-the model, maps colours and materials to filament slots, and proposes a plan you can review. Plans
+**English** | [Português](README.pt.md)
+
+Preparar 3MF **0.5.0 (revision 5)** is a local tool for getting `.3mf` and `.stl` files ready for 3D
+printers. It supports **Anycubic** through official profiles from Anycubic Slicer Next (bundled copies
+are used as a fallback; the default is the Kobra S1 Max Combo with ACE 2 Pro) and **Bambu Lab**
+through official profiles from a local Bambu Studio installation. It examines the model, maps colours
+and materials to filament slots, and proposes a plan you can review. Plans
 come from local rules, an optional AI provider, or both, and take accepted calibrations into account.
 Applying a plan writes a new 3MF file and leaves the original untouched. Before the app opens that
 file in the slicer for its brand, it checks the exact output with a local slicing test.
@@ -13,6 +16,21 @@ DeepSeek Harness bundle; the desktop version is a local web app in your system b
 is available in Portuguese, English and French and can be changed from the selector in the header.
 Preparar 3MF never prints or sends a file to a printer, and there is no printer-control API in the
 project. Slicing the final job and printing are actions you take in the slicer.
+
+## Download
+
+Prebuilt packages for v0.5.0 (revision 5) are available on the
+[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.5.0): a Windows
+x64 ZIP, a Linux x64 AppImage and tar, and `SHA256SUMS.txt`. The release notes list the SHA-256
+hashes. The packages do not include user data.
+
+## Documentation languages
+
+English is the canonical language for the project documentation. Complete Portuguese versions are
+available for the [README](README.pt.md), [contributing guide](CONTRIBUTING.pt.md),
+[code of conduct](CODE_OF_CONDUCT.pt.md), [third-party notices](THIRD_PARTY_NOTICES.pt.md) and
+[plugin README](plugin/README.pt.md). The application interface is available in Portuguese, English
+and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) remain in Portuguese.
 
 ## What it does
 
@@ -27,9 +45,10 @@ project. Slicing the final job and printing are actions you take in the slicer.
   supports and custom G-code, matches colours with CIEDE2000, maps materials to filament slots and
   selects official process and filament profiles. Each plan reports current value → proposed → reason.
 - **Support preparation and model splitting.** The review screen checks whether the model fits the
-  selected printer's printable volume, measures overhang/support-contact area and compares candidate
-  orientations. It can slice orientations and support variants (tree/organic vs normal, 30°/45°,
-  interface on/off, build-plate-only, no supports) with the brand slicer CLI and its official
+  selected printer's printable volume, measures overhang/support-contact area and compares up to 24
+  candidate orientations. It can slice those orientations and support variants (no supports;
+  tree/organic and normal supports at 30° and 45°; tree/organic at 30° on the build plate only; and
+  tree/organic at 30° without a support interface) with the brand slicer CLI and its official
   profiles, without modifying them. If the model does not fit, or the overhang suggests excessive
   support, the app explains why and suggests rotating and/or cutting. A user-chosen X/Y/Z plane
   produces two watertight/manifold parts; optional pin/hole connectors have explicit radial
@@ -55,14 +74,15 @@ project. Slicing the final job and printing are actions you take in the slicer.
   require your confirmation in the app window; tool output is sanitised.
 - **Harness links.** The app can set up connections for DeepSeek Harness (profile `cad3d`), Claude
   Code and Antigravity, back up the client files it changes and run a connection probe. The DeepSeek
-  Harness bundle in [`plugin/`](plugin) is configuration only.
+  Harness bundle in [`plugin/`](plugin) is configuration only; see the
+  [plugin README](plugin/README.md).
 
 ## Requirements
 
 | Component | Requirement |
 |---|---|
 | Operating system | Windows 10/11 x64 with Microsoft Edge, or a modern x64 Linux distribution with Firefox or Chromium (the app opens the system browser) |
-| Anycubic Slicer Next | **2.0.0.7** is the version used for validation; other versions may expose different profiles |
+| Anycubic Slicer Next | **2.0.0.7** is the version used for validation; optional for preparing a 3MF with the bundled Anycubic profiles, but required for Anycubic slicing validation and opening. Other versions may expose different profiles. |
 | Bambu Studio | **02.09.02.65** is the version used for validation; optional — without it the Bambu brand is not offered. Its official profiles are read from the local installation and are never modified. |
 | Python and Node.js (source only) | Python 3.12+; Node.js 20+ only for `node --check` on the web UI; no npm runtime dependencies. Packaged builds need neither. |
 | Python packages | `mcp==2.3.0` for the MCP server; `pyinstaller==6.22.3` and `mcp==2.3.0` for builds; see [`portatil/fonte/requirements-build.txt`](portatil/fonte/requirements-build.txt) and [`requirements-test.txt`](portatil/fonte/requirements-test.txt) |
@@ -72,6 +92,8 @@ project. Slicing the final job and printing are actions you take in the slicer.
 
 The Python source, web UI, tests and resources are under `portatil/fonte/`; `plugin/` is the DeepSeek
 Harness bundle; `requirements.txt`, `Makefile` and `.github/` hold dependencies, shortcuts and CI.
+The packaged user guides `portatil/fonte/LEIA-ME.txt` and `portatil/fonte/LEIA-ME-Linux.txt` are in
+Portuguese.
 
 ## Getting started from source
 
@@ -121,16 +143,16 @@ behaviour has not been validated by this project and needs your confirmation in 
 After **Review summary**, the **Supports and model splitting** panel shows the printable volume of the
 selected profile, the model dimensions, overhang area/percentage, estimated support contact area and
 the best candidate orientations (up to 24 rotations). The result is a **suggestion**, not a
-guarantee: a model that fits no orientation gets a mandatory-split recommendation with a suggested
-plane; a model that fits but has significant overhang gets an orientation and/or optional-cut
-suggestion. Out-of-volume cuts and unsafe geometry (open/non-manifold meshes, planes outside the
-part, planes touching vertices/faces, unfillable sections) are blocked with an explanation.
+guarantee: a model that does not fit in any orientation gets a recommendation that it must be split,
+with a suggested cut plane; a model that fits but has significant overhang gets an orientation and/or
+optional-cut suggestion. Out-of-volume cuts and unsafe geometry (open/non-manifold meshes, planes
+outside the part, planes touching vertices/faces, unfillable sections) are blocked with an explanation.
 
 **Compare orientations and supports in the slicer** runs the real slicer CLI for the selected brand
 on controlled copies and reports time, filament and support material from the generated G-code.
-The candidate variants cover no supports, tree/organic and normal supports at 30° and 45°, supports
-only on the build plate and supports without interface. Official profiles are read from the
-installed slicer and are never written.
+The candidate variants are no supports; tree/organic and normal supports at 30° and 45°;
+tree/organic at 30° on the build plate only; and tree/organic at 30° with no support interface.
+Official profiles are read from the installed slicer and are never written.
 
 For a cut, choose **axis X/Y/Z** and the position in mm relative to the model's bounding box (the
 suggested plane can be loaded with one click). Optional joining connectors have a count, pin
@@ -151,7 +173,8 @@ slicing validation passes and its output hash still matches. **Revalidate parts*
 validation. Nothing is ever printed or sent to a printer.
 
 The connector fit, support removal and joint strength are not guaranteed by geometry. Print a small
-sample and test the fit with your nozzle, filament and calibration before using the final part.
+sample and test connector fit, support removal and joint strength with your nozzle, filament and
+calibration before using the final part.
 
 ### AI providers
 
@@ -207,8 +230,8 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-The full suite was verified on Windows with Python 3.12.10, Anycubic Slicer Next 2.0.0.7 and Bambu
-Studio 02.09.02.65. Its headless integration tests require the matching slicer CLI and official
+The full suite (196 tests) passed on Windows with Python 3.12.10, Anycubic Slicer Next 2.0.0.7 and
+Bambu Studio 02.09.02.65. Its headless integration tests require the matching slicer CLI and official
 profiles; `test_marcas.py` skips its real Bambu tests when Bambu Studio is absent and uses synthetic
 fixtures for the adapter logic in the Slicer-free run.
 
@@ -285,15 +308,18 @@ Next installed is still something the community can help with.
 ## Credits and contributing
 
 Preparar 3MF is written and maintained by [Arcanjo-Gabriel](https://github.com/Arcanjo-Gabriel). The
-Anycubic Slicer profiles and reference material are third-party content from Anycubic Slicer Next
-2.0.0.7; Bambu Studio is used as an optional local source of official profiles and CLI slicing (see
+Anycubic Slicer profiles and reference material are third-party content derived from Anycubic Slicer
+Next (profile family 1.3.x; this delivery was validated with version 2.0.0.7); Bambu Studio is used
+as an optional local source of official profiles and CLI slicing (see
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)). The MCP server uses the Python `mcp` SDK; packages
 are built with PyInstaller, `appimagetool` and the AppImage runtime. DeepSeek Harness, Claude Code
 and Antigravity are optional clients, not affiliated with this project.
 
 Contributions are welcome. The interface is available in Portuguese, English and French; source
 comments and internal identifiers are mostly in Portuguese. Read [`CONTRIBUTING.md`](CONTRIBUTING.md)
-and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) before opening an issue or pull request.
+and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) before opening an issue or pull request. English is
+the canonical language for issues, pull requests and documentation; complete Portuguese versions of
+the main documents are linked at the top of each English file.
 
 ## License
 
