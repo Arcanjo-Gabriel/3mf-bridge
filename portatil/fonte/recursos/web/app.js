@@ -60,6 +60,10 @@ const estado = {
     iaTeste: null, iaTestando: false,
   },
   pendentes: [],
+  divisao: {
+    carregando: false, erro: null, diagnostico: null, comparacao: null, comparando: false,
+    planoDivisao: null, planeando: false, aplicando: false, validando: false, relatorio: null,
+  },
   pendenteAtual: null,
   pendenteDecidindo: false,
   aPreparar: false,
@@ -1307,6 +1311,10 @@ async function reverResumo() {
     });
     if (!dados || !dados.plano) throw Object.assign(new Error('O programa não devolveu a proposta.'), { codigo: 'resposta-invalida' });
     estado.plano = dados.plano;
+    estado.divisao = {
+      carregando: false, erro: null, diagnostico: null, comparacao: null, comparando: false,
+      planoDivisao: null, planeando: false, aplicando: false, validando: false, relatorio: null,
+    };
     estado.abertoAgora = false;
     estado.fluxoAtivo = false;
   } catch (e) {
@@ -2339,6 +2347,7 @@ function renderRevisao() {
   const comp = blocoComparacao(plano);
   if (comp) wrapp.append(comp);
   wrapp.append(blocoIARevisao(plano));
+  wrapp.append(blocoSuportesDivisao(plano));
 
   const nota = aplicado
     ? 'Este plano já criou um ficheiro novo. Vou validar esse mesmo ficheiro antes de abrir; o original continua intacto. Nunca imprimo.'
@@ -5561,6 +5570,563 @@ async function decidirPendente(decisao) {
   estado.pendenteDecidindo = false;
   definirBotoesPendente();
   setTimeout(() => { talvezAbrirPendente(); pollPendentes(); }, 0);
+}
+
+/* ---------- Suportes e divisão ---------- */
+
+function divisaoTrabalhoId(plano) {
+  const orig = (plano && plano.ficheiro_original) || {};
+  const t = estado.trabalho || {};
+  return String(orig.trabalho_id || t.trabalho_id || '');
+}
+
+function divisaoBicoAtual() {
+  const o = estado.plano && estado.plano.opcoes;
+  return String((o && o.bico_mm) || bicoAssistente());
+}
+
+function divisaoObjetivoAtual() {
+  const o = estado.plano && estado.plano.opcoes;
+  return String((o && o.objetivo) || estado.objetivo || 'funcional');
+}
+
+function motivoDivisaoTexto(codigo) {
+  const mapa = {
+    'nao-cabe-nenhuma-orientacao': 'Não cabe em nenhuma orientação testada. É necessária uma divisão ou outra impressora/bico.',
+    'nao-cabe-orientacao-atual': 'Não cabe na orientação atual, mas há orientações que cabem. Roda o modelo ou divide-o.',
+    'cabe': 'Cabe no volume de impressão deste perfil.',
+    'suporte-excessivo': 'A saliência é significativa e pode exigir suporte excessivo.',
+    'orientacao-alternativa-reduz-suporte': 'Há uma orientação alternativa que reduz bastante a saliência.',
+    'volume-desconhecido': 'Não foi possível ler o volume de impressão do perfil; confirma o encaixe no slicer.',
+  };
+  return mapa[String(codigo || '')] || '';
+}
+
+function formDivisaoInicial(diag) {
+  const dims = (diag && diag.dimensoes_atuais_mm) || { x: 0, y: 0, z: 0 };
+  const sug = diag && diag.corte_sugerido && Array.isArray(diag.corte_sugerido.planos) ? diag.corte_sugerido.planos[0] : null;
+  const eixo = sug && sug.eixo ? String(sug.eixo).toLowerCase() : 'z';
+  const dim = Number(dims[eixo] || dims.z || 0);
+  const pos = sug && sug.posicao_relativa_mm !== undefined ? Number(sug.posicao_relativa_mm) : dim / 2;
+  return {
+    eixo,
+    posicao: Number.isFinite(pos) ? String(Math.round(pos * 100) / 100) : '0',
+    conectores: true,
+    numero: 2,
+    diametro: 3.0,
+    folga: 0.2,
+    profundidade: 3.0,
+    suporte: 'auto',
+  };
+}
+
+function metricaDivisao(rotulo, valor, sub) {
+  return h('div', { class: 'metrica' },
+    h('span', { class: 'metrica-rotulo' }, rotulo),
+    h('span', { class: 'metrica-valor' }, valor),
+    sub ? h('span', { class: 'metrica-sub' }, sub) : null);
+}
+
+function erroInlineDivisao(mensagem, tentar) {
+  const caixa = h('div', { class: 'painel-aviso', role: 'alert', style: { marginTop: '12px' } },
+    h('strong', {}, 'Não consegui concluir a operação de divisão'),
+    h('p', {}, limparMensagem(mensagem) || 'O pedido não foi concluído. Nada foi alterado.'));
+  if (typeof tentar === 'function') {
+    const btn = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button' }, 'Tentar outra vez');
+    btn.addEventListener('click', () => { ocupado(true, 'A tentar outra vez…'); Promise.resolve(tentar()).finally(() => ocupado(false)); });
+    caixa.append(btn);
+  }
+  return caixa;
+}
+
+async function carregarDiagnosticoDivisao(tid) {
+  const d = estado.divisao;
+  if (!tid || d.carregando) return;
+  d.carregando = true;
+  d.erro = null;
+  if (estado.tela === 'revisao') renderRevisao();
+  try {
+    const dados = await api('POST', '/api/suportes/diagnosticar', {
+      trabalho_id: tid, bico_mm: divisaoBicoAtual(), objetivo: divisaoObjetivoAtual(),
+      angulo_suporte_graus: 45, impressora: impressoraBaseAtual(),
+    });
+    d.diagnostico = dados.diagnostico || null;
+    if (!d.diagnostico) throw Object.assign(new Error('O programa não devolveu o diagnóstico.'), { codigo: 'resposta-invalida' });
+    if (!d.form) d.form = formDivisaoInicial(d.diagnostico);
+  } catch (e) {
+    d.erro = e;
+    d.diagnostico = null;
+  } finally {
+    d.carregando = false;
+    if (estado.tela === 'revisao') renderRevisao();
+  }
+}
+
+async function compararSuportesDivisao(tid) {
+  const d = estado.divisao;
+  if (d.comparando) return;
+  d.comparando = true;
+  d.comparacao = null;
+  d.erroComparacao = null;
+  renderRevisao();
+  ocupado(true, 'A fatiar orientações e variantes de suporte no slicer da marca…');
+  try {
+    const dados = await api('POST', '/api/suportes/comparar', {
+      trabalho_id: tid, bico_mm: divisaoBicoAtual(), objetivo: divisaoObjetivoAtual(),
+      max_orientacoes: 2, angulo_suporte_graus: 45, impressora: impressoraBaseAtual(),
+    });
+    d.comparacao = dados.comparacao || null;
+    if (!d.comparacao) throw Object.assign(new Error('O programa não devolveu a comparação.'), { codigo: 'resposta-invalida' });
+  } catch (e) {
+    d.erroComparacao = e;
+  } finally {
+    d.comparando = false;
+    ocupado(false);
+    if (estado.tela === 'revisao') renderRevisao();
+  }
+}
+
+function obterFormDivisao() {
+  const d = estado.divisao;
+  if (!d.form) d.form = formDivisaoInicial(d.diagnostico);
+  return d.form;
+}
+
+function marcarFormAlteradoDivisao(renderizar = false) {
+  const d = estado.divisao;
+  if (d.planoDivisao && d.planoDivisao.estado === 'planeado') d.planoDivisao = null;
+  d.erroPlano = null;
+  if (renderizar && estado.tela === 'revisao') renderRevisao();
+}
+
+async function planearDivisao(tid) {
+  const d = estado.divisao;
+  if (d.planeando) return;
+  const f = obterFormDivisao();
+  const pos = Number(String(f.posicao).replace(',', '.'));
+  if (!Number.isFinite(pos)) {
+    d.erroPlano = new Error('Indica uma posição válida para o plano de corte, em milímetros.');
+    renderRevisao();
+    return;
+  }
+  const conectores = {
+    ativo: Boolean(f.conectores),
+    numero: Number(f.numero) || 2,
+    diametro_mm: Number(String(f.diametro).replace(',', '.')) || 3,
+    folga_mm: Number(String(f.folga).replace(',', '.')) || 0.2,
+    profundidade_mm: Number(String(f.profundidade).replace(',', '.')) || 3,
+  };
+  d.planeando = true;
+  d.erroPlano = null;
+  renderRevisao();
+  ocupado(true, 'A planear o corte e a validar a geometria das peças…');
+  try {
+    const dados = await api('POST', '/api/divisao/planear', {
+      trabalho_id: tid, bico_mm: divisaoBicoAtual(), objetivo: divisaoObjetivoAtual(),
+      impressora: impressoraBaseAtual(), eixo: f.eixo, posicao_mm: pos,
+      conectores, suporte_variante: f.suporte || 'auto', angulo_suporte_graus: 45,
+    });
+    d.planoDivisao = dados.divisao || null;
+    if (!d.planoDivisao) throw Object.assign(new Error('O programa não devolveu o plano de corte.'), { codigo: 'resposta-invalida' });
+    toast('Plano de corte pronto para rever. Nada foi alterado ainda.', 'ok', 5200);
+  } catch (e) {
+    d.erroPlano = e;
+  } finally {
+    d.planeando = false;
+    ocupado(false);
+    if (estado.tela === 'revisao') renderRevisao();
+  }
+}
+
+async function confirmarAplicarDivisao() {
+  const d = estado.divisao;
+  const plano = d.planoDivisao;
+  if (!plano || d.aplicando) return;
+  const ok = await pedirConfirmacao({
+    titulo: 'Confirmar corte e preparação das peças',
+    paragrafos: [
+      'Vou criar uma pasta de saída nova com as partes cortadas e os respetivos 3MF preparados. O ficheiro original não é alterado.',
+      'Cada parte será validada e fatiada no slicer da marca antes de poder ser aberta. O encaixe dos conectores depende do bico, do filamento e da calibração e precisa de teste físico.',
+      'Nunca imprimo nem envio nada para a impressora.',
+    ],
+    confirmar: 'Confirmar e aplicar corte',
+    cancelar: 'Cancelar',
+    icone: 'aviso',
+  });
+  if (!ok) return;
+  d.aplicando = true;
+  d.erroPlano = null;
+  renderRevisao();
+  ocupado(true, 'A cortar, preparar e fatiar cada parte no slicer da marca…');
+  try {
+    const dados = await api('POST', '/api/divisao/aplicar', {
+      divisao_id: plano.divisao_id, confirmado: true, sha256_plano: plano.sha256_plano,
+    });
+    d.planoDivisao = dados.divisao || null;
+    d.relatorio = dados.relatorio || null;
+    const validadas = Boolean(d.planoDivisao && d.planoDivisao.resumo && d.planoDivisao.resumo.todas_validadas);
+    toast(validadas ? 'Corte aplicado e peças validadas no slicer.' : 'Corte aplicado, mas há peças sem validação. Revê os erros antes de abrir.', validadas ? 'ok' : 'aviso', 7000);
+  } catch (e) {
+    d.erroPlano = e;
+    toast('Não foi possível aplicar o corte. Nada foi alterado.', 'erro', 6000);
+  } finally {
+    d.aplicando = false;
+    ocupado(false);
+    if (estado.tela === 'revisao') renderRevisao();
+  }
+}
+
+async function revalidarDivisao() {
+  const d = estado.divisao;
+  const plano = d.planoDivisao;
+  if (!plano || d.validando) return;
+  d.validando = true;
+  renderRevisao();
+  ocupado(true, 'A revalidar e fatiar cada parte no slicer da marca…');
+  try {
+    const dados = await api('POST', '/api/divisao/validar', { divisao_id: plano.divisao_id });
+    d.planoDivisao = dados.divisao || plano;
+    const validadas = Boolean(d.planoDivisao.resumo && d.planoDivisao.resumo.todas_validadas);
+    toast(validadas ? 'Peças revalidadas com sucesso.' : 'A revalidação não passou em todas as peças.', validadas ? 'ok' : 'aviso', 6000);
+  } catch (e) {
+    d.erroPlano = e;
+  } finally {
+    d.validando = false;
+    ocupado(false);
+    if (estado.tela === 'revisao') renderRevisao();
+  }
+}
+
+async function abrirParteDivisao(indice) {
+  const d = estado.divisao;
+  const plano = d.planoDivisao;
+  if (!plano) return;
+  try {
+    ocupado(true, 'A abrir a parte validada no slicer…');
+    const dados = await api('POST', '/api/divisao/abrir', { divisao_id: plano.divisao_id, parte: indice });
+    if (dados.divisao) d.planoDivisao = dados.divisao;
+    toast('Slicer aberto com a parte validada.', 'ok', 5200);
+  } catch (e) {
+    mostrarErro(e, { contexto: 'abertura' });
+  } finally {
+    ocupado(false);
+    if (estado.tela === 'revisao') renderRevisao();
+  }
+}
+
+function novaTentativaDivisao() {
+  const d = estado.divisao;
+  d.planoDivisao = null;
+  d.erroPlano = null;
+  renderRevisao();
+}
+
+function campoNumeroDivisao(id, rotulo, valor, passo, min, max, aoMudar, desativado) {
+  const inp = h('input', { id, type: 'number', value: String(valor), step: String(passo), min: String(min), max: String(max), disabled: Boolean(desativado) });
+  inp.addEventListener('change', () => { aoMudar(inp.value); });
+  return h('div', { class: 'campo' }, h('label', { for: id }, rotulo), inp);
+}
+
+function blocoDiagnosticoDivisao(diag, tid) {
+  const d = estado.divisao;
+  const vol = diag.volume_impressao || {};
+  const med = diag.medicoes_atuais || {};
+  const bloco = h('div', { class: 'divisao-diagnostico' });
+  bloco.append(h('h4', {}, 'Diagnóstico por impressora, bico e objetivo'));
+  const metricas = h('div', { class: 'metricas' },
+    metricaDivisao('Impressora', String(diag.impressora || '—'), vol.rotulo || vol.slicer || ''),
+    metricaDivisao('Volume de impressão', vol.disponivel ? `${fmtNum(vol.x_mm, 0)} × ${fmtNum(vol.y_mm, 0)} × ${fmtNum(vol.z_mm, 0)} mm` : '—', vol.perfil || vol.motivo || ''),
+    metricaDivisao('Modelo', diag.dimensoes_atuais_mm ? `${fmtNum(diag.dimensoes_atuais_mm.x, 1)} × ${fmtNum(diag.dimensoes_atuais_mm.y, 1)} × ${fmtNum(diag.dimensoes_atuais_mm.z, 1)} mm` : '—', String(diag.orientacao_atual || '')),
+    metricaDivisao('Cabe na orientação atual', diag.cabe === true ? 'Sim' : (diag.cabe === false ? 'Não' : '—'), ''));
+  bloco.append(metricas);
+  const metricas2 = h('div', { class: 'metricas' },
+    metricaDivisao('Saliência (sobrehang)', `${fmtNum(med.area_saliencia_mm2, 1)} mm²`, `${fmtNum(med.percentagem_saliencia, 1)} % da superfície`),
+    metricaDivisao('Contacto com a mesa', `${fmtNum(med.area_contacto_mesa_mm2, 1)} mm²`, ''),
+    metricaDivisao('Contacto com suporte (estimado)', `${fmtNum(med.area_contacto_suporte_estimada_mm2, 1)} mm²`, 'estimativa geométrica'),
+    metricaDivisao('Suporte estimado', `${fmtNum(med.volume_suporte_estimado_cm3, 2)} cm³`, `altura média ${fmtNum(med.altura_media_suporte_mm, 1)} mm`));
+  bloco.append(metricas2);
+  const motivos = Array.isArray(diag.motivos) ? diag.motivos : [];
+  const rec = h('div', { class: 'divisao-recomendacao' }, h('strong', {}, 'Recomendação'));
+  for (const m of motivos) {
+    const txt = motivoDivisaoTexto(m);
+    if (txt) rec.append(h('p', {}, txt));
+  }
+  if (diag.orientacao_recomendada && diag.orientacao_recomendada_descricao) {
+    rec.append(h('p', {},
+      h('span', {}, 'Orientação sugerida: '),
+      h('strong', {}, String(diag.orientacao_recomendada_descricao)),
+      h('span', {}, ' (sugestão; a divisão preserva a orientação do corte).')));
+  }
+  if (diag.suporte_excessivo) {
+    rec.append(h('p', { class: 'nota' }, diag.criterio_suporte_excessivo ? String(diag.criterio_suporte_excessivo) : 'A saliência pode exigir suporte excessivo.'));
+  }
+  bloco.append(rec);
+  const sugestao = diag.corte_sugerido;
+  if (sugestao && Array.isArray(sugestao.planos) && sugestao.planos.length) {
+    const p0 = sugestao.planos[0];
+    const caixa = h('div', { class: 'divisao-sugestao' },
+      h('strong', {}, sugestao.necessario ? 'Divisão obrigatória recomendada' : 'Corte opcional sugerido'));
+    if (sugestao.explicacao) caixa.append(h('p', {}, String(sugestao.explicacao)));
+    caixa.append(h('p', {},
+      h('span', {}, 'Eixo: '), h('strong', {}, String(p0.eixo)), ' · ',
+      h('span', {}, 'Posição relativa à caixa (mm): '), h('strong', {}, fmtNum(p0.posicao_relativa_mm, 2))));
+    const btnUsar = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button' }, 'Usar plano sugerido');
+    btnUsar.addEventListener('click', () => {
+      const f = obterFormDivisao();
+      f.eixo = String(p0.eixo || 'Z').toLowerCase();
+      f.posicao = String(p0.posicao_relativa_mm);
+      marcarFormAlteradoDivisao(true);
+    });
+    caixa.append(btnUsar);
+    bloco.append(caixa);
+  }
+  const cands = Array.isArray(diag.orientacoes_candidatas) ? diag.orientacoes_candidatas : [];
+  if (cands.length) {
+    const detalhes = h('details', {}, h('summary', {}, 'Orientações candidatas (sugestão)'));
+    const corpo = h('tbody');
+    for (const o of cands) {
+      const m = o.medicoes || {};
+      corpo.append(h('tr', {},
+        h('td', {}, String(o.descricao || o.id)),
+        h('td', { class: 'col-num' }, `${fmtNum(m.dimensoes_mm && m.dimensoes_mm.x, 1)} × ${fmtNum(m.dimensoes_mm && m.dimensoes_mm.y, 1)} × ${fmtNum(m.dimensoes_mm && m.dimensoes_mm.z, 1)}`),
+        h('td', {}, badge(o.cabe === true ? 'Sim' : (o.cabe === false ? 'Não' : '—'), o.cabe === true ? 'ok' : (o.cabe === false ? 'erro' : 'info'))),
+        h('td', { class: 'col-num' }, `${fmtNum(m.percentagem_saliencia, 1)} %`),
+        h('td', { class: 'col-num' }, fmtNum(m.volume_suporte_estimado_cm3, 2)),
+        h('td', { class: 'col-num' }, fmtNum(m.area_contacto_mesa_mm2, 1))));
+    }
+    detalhes.append(h('div', { class: 'tabela-rolagem curta' }, h('table', { class: 'tabela' },
+      h('thead', {}, h('tr', {},
+        h('th', {}, 'Orientação'), h('th', {}, 'Dimensões (mm)'), h('th', {}, 'Cabe'),
+        h('th', {}, 'Saliência'), h('th', {}, 'Suporte estimado (cm³)'), h('th', {}, 'Contacto com a mesa (mm²)'))),
+      corpo)));
+    bloco.append(detalhes);
+  }
+  const acoes = h('div', { class: 'acoes', style: { marginTop: '14px' } });
+  const btnComparar = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-div-comparar', disabled: d.comparando }, d.comparando ? 'A fatiar variantes de suporte…' : 'Comparar orientações e suportes no slicer');
+  btnComparar.addEventListener('click', () => compararSuportesDivisao(tid));
+  acoes.append(btnComparar);
+  bloco.append(acoes);
+  bloco.append(h('p', { class: 'nota' }, 'A comparação usa o CLI do slicer da marca com os perfis oficiais, em cópias controladas e sem alterar perfis. Nunca imprime nem envia para a impressora.'));
+  const comp = d.comparacao;
+  if (d.erroComparacao) {
+    bloco.append(erroInlineDivisao(d.erroComparacao.message || String(d.erroComparacao), () => compararSuportesDivisao(tid)));
+  } else if (comp) {
+    const caixaComp = h('div', { class: 'divisao-comparacao' }, h('h4', {}, 'Resultado do fatiamento real no slicer'));
+    if (!comp.disponivel) {
+      caixaComp.append(h('p', { class: 'nota' }, limparMensagem(String(comp.motivo || 'A comparação não está disponível.'))));
+    } else {
+      if (comp.melhor_variante) {
+        caixaComp.append(h('p', {},
+          h('span', {}, 'Melhor combinação fatiada: '),
+          h('strong', {}, String((comp.melhor_orientacao && comp.melhor_orientacao.descricao) || '')),
+          h('span', {}, ' · '),
+          h('strong', {}, String(comp.melhor_variante.rotulo || comp.melhor_variante.id))));
+      }
+      const res = Array.isArray(comp.resultados) ? comp.resultados : [];
+      const corpo = h('tbody');
+      for (const r of res) {
+        corpo.append(h('tr', {},
+          h('td', {}, String(r.descricao_orientacao || r.orientacao)),
+          h('td', {}, String(r.rotulo || r.variante)),
+          h('td', {}, r.ok ? badge('OK', 'ok') : badge('Falhou', 'erro')),
+          h('td', { class: 'col-num' }, r.tempo_s !== null && r.tempo_s !== undefined ? fmtDuracaoSegundos(r.tempo_s) : '—'),
+          h('td', { class: 'col-num' }, r.material_g !== null && r.material_g !== undefined ? `${fmtNum(r.material_g, 2)} g` : '—'),
+          h('td', { class: 'col-num' }, r.suporte_g !== null && r.suporte_g !== undefined ? `${fmtNum(r.suporte_g, 3)} g` : '—'),
+          h('td', { class: 'col-num' }, r.suporte_pct !== null && r.suporte_pct !== undefined ? `${fmtNum(r.suporte_pct, 1)} %` : '—'),
+          h('td', {}, r.recomendada ? badge('Recomendada', 'ok') : (r.nota ? h('span', { class: 'nota' }, String(r.nota)) : ''))));
+      }
+      caixaComp.append(h('div', { class: 'tabela-rolagem' }, h('table', { class: 'tabela' },
+        h('thead', {}, h('tr', {},
+          h('th', {}, 'Orientação'), h('th', {}, 'Variante de suporte'), h('th', {}, 'Fatiamento'),
+          h('th', {}, 'Tempo'), h('th', {}, 'Material'), h('th', {}, 'Suporte estimado'), h('th', {}, '% suporte'), h('th', {}, 'Nota'))),
+        corpo)));
+      caixaComp.append(h('p', { class: 'nota' }, 'Tempo e material são estimativas do G-code do slicer; o suporte é somado a partir das extrusões marcadas como suporte. Confirma visualmente no slicer.'));
+    }
+    bloco.append(caixaComp);
+  }
+  return bloco;
+}
+
+function blocoFormularioCorteDivisao(diag, tid) {
+  const d = estado.divisao;
+  const f = obterFormDivisao();
+  const dims = diag.dimensoes_atuais_mm || { x: 0, y: 0, z: 0 };
+  const bloco = h('div', { class: 'divisao-formulario' }, h('h4', {}, 'Plano de corte e conectores'));
+  bloco.append(h('p', { class: 'nota' }, 'Escolhe o eixo e a posição do plano relativamente à caixa do modelo (mm). O corte preserva a escala e a orientação e nunca altera o ficheiro original.'));
+  const selectEixo = h('select', { id: 'div-eixo' },
+    ['x', 'y', 'z'].map((e) => h('option', { value: e, selected: String(f.eixo) === e }, e.toUpperCase())));
+  selectEixo.addEventListener('change', () => {
+    f.eixo = selectEixo.value;
+    const dim = Number(dims[f.eixo] || 0);
+    f.posicao = String(Math.round((dim / 2) * 100) / 100);
+    marcarFormAlteradoDivisao(true);
+  });
+  const g1 = h('div', { class: 'form-grelha dois' },
+    h('div', { class: 'campo' }, h('label', { for: 'div-eixo' }, 'Eixo do corte'), selectEixo),
+    campoNumeroDivisao('div-posicao', 'Posição relativa à caixa (mm)', f.posicao, 0.1, 0, Math.max(0, Number(dims[f.eixo] || 0)),
+      (v) => { f.posicao = v; marcarFormAlteradoDivisao(false); }));
+  bloco.append(g1);
+  const chk = h('input', { id: 'div-conectores', type: 'checkbox', checked: Boolean(f.conectores) });
+  chk.addEventListener('change', () => { f.conectores = chk.checked; marcarFormAlteradoDivisao(true); });
+  bloco.append(h('label', { class: 'divisao-check', for: 'div-conectores' }, chk, h('span', {}, 'Adicionar conectores de união (pinos numa parte, buracos na outra)')));
+  const g2 = h('div', { class: 'form-grelha quatro' },
+    campoNumeroDivisao('div-numero', 'Número de conectores', f.numero, 1, 1, 8, (v) => { f.numero = v; marcarFormAlteradoDivisao(false); }, !f.conectores),
+    campoNumeroDivisao('div-diametro', 'Diâmetro do pino (mm)', f.diametro, 0.1, 1, 30, (v) => { f.diametro = v; marcarFormAlteradoDivisao(false); }, !f.conectores),
+    campoNumeroDivisao('div-folga', 'Folga radial (mm)', f.folga, 0.05, 0, 1, (v) => { f.folga = v; marcarFormAlteradoDivisao(false); }, !f.conectores),
+    campoNumeroDivisao('div-profundidade', 'Profundidade do pino (mm)', f.profundidade, 0.5, 0.5, 100, (v) => { f.profundidade = v; marcarFormAlteradoDivisao(false); }, !f.conectores));
+  bloco.append(g2);
+  bloco.append(h('p', { class: 'nota' }, 'Valores conservadores por omissão: pino Ø3,0 mm, folga radial 0,20 mm (buraco Ø3,4 mm), profundidade 3,0 mm. O encaixe depende do bico, do filamento e da calibração e precisa de teste físico.'));
+  const variantes = [
+    ['auto', 'Automático (recomendado)'], ['perfil', 'Perfil oficial (sem alterar suportes)'],
+    ['sem_suportes', 'Sem suportes'], ['tree_30', 'Tree/organic · 30°'], ['normal_30', 'Normal · 30°'],
+    ['tree_45', 'Tree/organic · 45°'], ['normal_45', 'Normal · 45°'],
+    ['tree_30_so_mesa', 'Tree/organic · 30° · só na mesa'], ['tree_30_sem_interface', 'Tree/organic · 30° · sem interface'],
+  ];
+  const selSup = h('select', { id: 'div-suporte' }, variantes.map(([v, rot]) => h('option', { value: v, selected: String(f.suporte) === v }, rot)));
+  selSup.addEventListener('change', () => { f.suporte = selSup.value; marcarFormAlteradoDivisao(false); });
+  bloco.append(h('div', { class: 'form-grelha dois', style: { marginTop: '12px' } },
+    h('div', { class: 'campo' }, h('label', { for: 'div-suporte' }, 'Suportes candidatos para as peças preparadas'), selSup),
+    h('div', { class: 'campo' }, h('span', { class: 'nota' }, 'As candidatas são sugestões: revê-as no slicer e testa a remoção dos suportes.'))));
+  const btnPlanear = h('button', { class: 'btn btn-primario', type: 'button', id: 'div-planear', disabled: d.planeando }, d.planeando ? 'A planear o corte…' : 'Planear corte');
+  btnPlanear.addEventListener('click', () => planearDivisao(tid));
+  bloco.append(h('div', { class: 'acoes', style: { marginTop: '14px' } }, btnPlanear));
+  if (d.erroPlano) bloco.append(erroInlineDivisao(d.erroPlano.message || String(d.erroPlano)));
+  return bloco;
+}
+
+function blocoPlanoDivisaoAplicado(plano) {
+  const d = estado.divisao;
+  const corte = plano.corte || {};
+  const con = corte.conectores || {};
+  const aplicado = plano.estado === 'aplicado' && Array.isArray(plano.partes) && plano.partes.length;
+  const bloco = h('div', { class: 'divisao-plano-corte', id: 'divisao-plano' });
+  bloco.append(h('h4', {}, aplicado ? 'Peças cortadas, preparadas e validadas' : 'Pré-visualização do plano de corte'));
+  if (!aplicado) {
+    const partes = Array.isArray(corte.partes) ? corte.partes : [];
+    bloco.append(h('div', { class: 'metricas' },
+      metricaDivisao('Eixo', String(corte.eixo || '—'), ''),
+      metricaDivisao('Posição relativa à caixa (mm)', fmtNum(corte.posicao_relativa_mm, 2), ''),
+      metricaDivisao('Posição absoluta (mm)', fmtNum(corte.posicao_absoluta_mm, 2), ''),
+      metricaDivisao('Conectores', con.aplicados ? `${con.opcoes ? con.opcoes.numero : ''} × Ø${fmtNum(con.diametro_pino_mm, 2)} mm` : 'Sem conectores', '')));
+    const corpo = h('tbody');
+    for (const p of partes) {
+      const val = p.validacao || {};
+      corpo.append(h('tr', {},
+        h('td', {}, h('strong', {}, `Parte ${p.indice}`)),
+        h('td', {}, String(p.lado_eixo || p.lado || '')),
+        h('td', { class: 'col-num' }, `${fmtNum(p.dimensoes_mm && p.dimensoes_mm.x, 1)} × ${fmtNum(p.dimensoes_mm && p.dimensoes_mm.y, 1)} × ${fmtNum(p.dimensoes_mm && p.dimensoes_mm.z, 1)}`),
+        h('td', { class: 'col-num' }, fmtNum(p.volume_mm3, 1)),
+        h('td', {}, p.papel_conectores === 'pinos' ? 'Pinos' : (p.papel_conectores === 'buracos' ? 'Buracos' : 'Nenhum')),
+        h('td', {}, val.valida ? badge('Estanque e manifold', 'ok') : badge('Falhou', 'erro'))));
+    }
+    bloco.append(h('div', { class: 'tabela-rolagem' }, h('table', { class: 'tabela' },
+      h('thead', {}, h('tr', {},
+        h('th', {}, 'Parte'), h('th', {}, 'Lado'), h('th', {}, 'Dimensões (mm)'), h('th', {}, 'Volume (mm³)'),
+        h('th', {}, 'Conectores'), h('th', {}, 'Verificação'))),
+      corpo)));
+    if (con.aplicados) {
+      bloco.append(h('div', { class: 'divisao-conectores' },
+        h('strong', {}, 'Conectores de união'),
+        h('p', {}, `Pino Ø${fmtNum(con.diametro_pino_mm, 3)} mm · buraco Ø${fmtNum(con.diametro_buraco_mm, 3)} mm · ` +
+          `folga radial ${fmtNum(con.folga_radial_mm, 3)} mm (diametral ${fmtNum(con.folga_diametral_mm, 3)} mm)`),
+        h('p', {}, `Profundidade do pino ${fmtNum(con.profundidade_pino_mm, 2)} mm · profundidade do buraco ${fmtNum(con.profundidade_buraco_mm, 2)} mm · ` +
+          `folga de fundo ${fmtNum(con.folga_fundo_mm, 2)} mm`),
+        h('p', {}, `Parede local mínima ${fmtNum(con.espessura_local_minima_mm, 2)} mm · margem de parede ${fmtNum(con.margem_parede_mm, 2)} mm · ` +
+          `pinos na parte ${con.pinos_na_parte} · buracos na parte ${con.buracos_na_parte}`),
+        con.profundidade_ajustada ? h('p', { class: 'nota' }, 'A profundidade foi ajustada automaticamente para não atravessar a parede; confirma os valores acima.') : null,
+        h('p', { class: 'nota' }, 'A folga é explícita. O encaixe real depende do bico, do filamento e da calibração: imprime uma amostra e testa fisicamente.')));
+    }
+    const avisos = normalizarMensagens(plano.avisos || [], 'info');
+    if (avisos.length) {
+      bloco.append(h('ul', { class: 'lista-avisos' }, avisos.map((m) => h('li', {},
+        badge(m.nivel === 'erro' ? 'erro' : (m.nivel === 'aviso' ? 'aviso' : 'info'), m.nivel === 'info' ? 'info' : (m.nivel === 'erro' ? 'erro' : 'aviso')),
+        h('span', {}, m.texto)))));
+    }
+    bloco.append(h('p', { class: 'nota' }, 'Confirmar o corte cria uma pasta de saída nova. Cada parte é preparada com os perfis oficiais e validada/fatiada no slicer da marca antes de poder ser aberta. O original não é alterado.'));
+    const btnAplicar = h('button', { class: 'btn btn-primario btn-grande', type: 'button', id: 'div-aplicar', disabled: d.aplicando || !plano.pode_aplicar },
+      d.aplicando ? 'A cortar e a validar as peças…' : 'Confirmar e aplicar corte');
+    btnAplicar.addEventListener('click', confirmarAplicarDivisao);
+    bloco.append(h('div', { class: 'acoes', style: { marginTop: '14px' } }, btnAplicar));
+    return bloco;
+  }
+  // Estado aplicado
+  const resumo = plano.resumo || {};
+  bloco.append(h('div', { class: 'metricas' },
+    metricaDivisao('Validação', resumo.todas_validadas ? 'Todas as peças' : 'Há falhas', resumo.todas_validadas ? 'validadas e fatiadas' : 'revê os erros abaixo'),
+    metricaDivisao('Tempo total estimado', resumo.tempo_total_s !== null && resumo.tempo_total_s !== undefined ? fmtDuracaoSegundos(resumo.tempo_total_s) : '—', 'G-code do slicer'),
+    metricaDivisao('Material total estimado', resumo.material_total_g !== null && resumo.material_total_g !== undefined ? `${fmtNum(resumo.material_total_g, 2)} g` : '—', 'G-code do slicer'),
+    metricaDivisao('Suporte total estimado', resumo.suporte_total_estimado_g !== null && resumo.suporte_total_estimado_g !== undefined ? `${fmtNum(resumo.suporte_total_estimado_g, 3)} g` : '—', 'extrusões de suporte no G-code')));
+  for (const p of plano.partes || []) {
+    const val = p.validacao || {};
+    const valida = val.valido === true;
+    const est = val.estrutural || {};
+    const fat = val.fatiamento || {};
+    const sup = p.suporte_estimado_gcode || {};
+    const cartao = h('div', { class: 'divisao-parte', id: `divisao-parte-${p.indice}` });
+    cartao.append(h('div', { class: 'linha-titulo' },
+      h('h4', {}, `Parte ${p.indice} · ${p.papel_conectores === 'pinos' ? 'pinos' : (p.papel_conectores === 'buracos' ? 'buracos' : 'sem conectores')}`),
+      valida ? badge('Validada e fatiada', 'ok') : badge('Validação falhou', 'erro')));
+    cartao.append(h('p', { class: 'nota' },
+      `${fmtNum(p.dimensoes_mm && p.dimensoes_mm.x, 1)} × ${fmtNum(p.dimensoes_mm && p.dimensoes_mm.y, 1)} × ${fmtNum(p.dimensoes_mm && p.dimensoes_mm.z, 1)} mm · ` +
+      `${fmtNum(p.volume_mm3, 1)} mm³ · ${p.variante_suportes_escolhida || ''}`));
+    if (p.variante_suportes_motivo) cartao.append(h('p', { class: 'nota' }, `Variante de suporte: ${p.variante_suportes_motivo}`));
+    if (valida) {
+      cartao.append(h('div', { class: 'metricas' },
+        metricaDivisao('Tempo estimado', p.tempo_s ? String(p.tempo_s) : '—', 'slicer'),
+        metricaDivisao('Material', p.material_g ? `${String(p.material_g)} g` : '—', 'slicer'),
+        metricaDivisao('Suporte estimado', sup.suporte_g !== undefined ? `${fmtNum(sup.suporte_g, 3)} g` : '—', sup.percentagem_extrusao_suporte !== undefined ? `${fmtNum(sup.percentagem_extrusao_suporte, 1)} % da extrusão` : ''),
+        metricaDivisao('Camadas', p.camadas !== null && p.camadas !== undefined ? String(p.camadas) : '—', '')));
+    } else {
+      const erros = [];
+      if (Array.isArray(est.erros)) erros.push(...est.erros);
+      if (fat.mensagem) erros.push(fat.mensagem);
+      if (erros.length) cartao.append(h('ul', { class: 'lista-erros' }, erros.map((x) => h('li', {}, limparMensagem(String(x))))));
+    }
+    const btnAbrir = h('button', { class: 'btn btn-primario', type: 'button', id: `btn-div-abrir-${p.indice}`, disabled: !valida || Boolean(p.aberto_em) ? !valida : false },
+      valida ? 'Abrir no slicer' : 'Abrir no slicer (bloqueado até validar)');
+    btnAbrir.addEventListener('click', () => abrirParteDivisao(p.indice));
+    cartao.append(h('div', { class: 'acoes' }, btnAbrir));
+    bloco.append(cartao);
+  }
+  const btnRevalidar = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-div-revalidar', disabled: d.validando }, d.validando ? 'A revalidar…' : 'Revalidar peças');
+  btnRevalidar.addEventListener('click', revalidarDivisao);
+  const btnNovo = h('button', { class: 'btn btn-fantasma', type: 'button', id: 'btn-div-novo' }, 'Novo corte');
+  btnNovo.addEventListener('click', novaTentativaDivisao);
+  bloco.append(h('div', { class: 'acoes', style: { marginTop: '14px' } }, btnRevalidar, btnNovo));
+  bloco.append(h('p', { class: 'resultado-nota' }, 'Nunca imprimi nem enviei nada para a impressora. O original ficou intacto. O encaixe real, a remoção dos suportes e a resistência da união exigem confirmação física.'));
+  return bloco;
+}
+
+function blocoCorteDivisao(diag, tid) {
+  const d = estado.divisao;
+  const bloco = h('div', { class: 'divisao-corte' });
+  bloco.append(blocoFormularioCorteDivisao(diag, tid));
+  if (d.planoDivisao) bloco.append(blocoPlanoDivisaoAplicado(d.planoDivisao));
+  return bloco;
+}
+
+function blocoSuportesDivisao(plano) {
+  const d = estado.divisao;
+  const tid = divisaoTrabalhoId(plano);
+  const sec = h('section', { class: 'bloco-revisao bloco-divisao', id: 'bloco-divisao', 'aria-labelledby': 'divisao-titulo' },
+    h('div', { class: 'linha-titulo' },
+      h('h3', { id: 'divisao-titulo' }, 'Suportes e divisão do modelo'),
+      badge('Sugestão', 'info')),
+    h('p', { class: 'nota' }, 'Preparação para suportes e divisão: verifica se o modelo cabe no perfil selecionado, mede sobrehang/saliência e sugere orientação ou corte. As recomendações são sugestões, não garantias; confirma sempre no slicer e testa fisicamente.'));
+  if (!tid) {
+    sec.append(h('p', { class: 'nota' }, 'O diagnóstico de suportes precisa de um ficheiro carregado nesta sessão.'));
+    return sec;
+  }
+  if (!d.diagnostico && !d.carregando && !d.erro) {
+    setTimeout(() => carregarDiagnosticoDivisao(tid), 0);
+  }
+  if (d.carregando) sec.append(h('p', { class: 'nota', id: 'divisao-a-carregar' }, 'A medir o volume de impressão, a saliência e as orientações candidatas…'));
+  if (d.erro) sec.append(erroInlineDivisao(d.erro.message || String(d.erro), () => carregarDiagnosticoDivisao(tid)));
+  if (d.diagnostico) {
+    sec.append(blocoDiagnosticoDivisao(d.diagnostico, tid));
+    sec.append(blocoCorteDivisao(d.diagnostico, tid));
+  }
+  return sec;
 }
 
 /* ---------- Arranque final ---------- */

@@ -54,6 +54,31 @@ distributed under its own licence; see the package metadata installed by pip
 Optional validation and acceptance tools use PyYAML and Selenium; they are not
 required to run the application or the core test suite.
 
+## earcut (polygon triangulation)
+
+`portatil/fonte/motor/earcut.py` is a compact, dependency-free Python port of
+the ear-clipping algorithm from **Mapbox earcut**
+(<https://github.com/mapbox/earcut>). It is used only to triangulate planar
+cut caps and connector openings. Mapbox earcut is distributed under the ISC
+License:
+
+> Copyright (c) 2016, Mapbox
+>
+> Permission to use, copy, modify, and/or distribute this software for any
+> purpose with or without fee is hereby granted, provided that the above
+> copyright notice and this permission notice appear in all copies.
+>
+> THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+> WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+> MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+> ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+> WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+> ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+> OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+The port itself is licensed with the rest of this repository under AGPL-3.0;
+the ISC notice above is retained for the upstream algorithm.
+
 ## Build and packaging tools
 
 The Linux AppImage build uses `appimagetool` and an AppImage type-2 runtime.

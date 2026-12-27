@@ -33,6 +33,10 @@ class IdiomasWeb(unittest.TestCase):
             '"Machine et slicers"',
             '"No printers available for this brand"',
             '"Aucune imprimante disponible pour cette marque"',
+            '"Supports and model splitting"',
+            '"Supports et division du modèle"',
+            '"Cut plan and connectors"',
+            '"Plan de coupe et connecteurs"',
         ):
             self.assertIn(marca, catalogo)
 
@@ -49,6 +53,13 @@ class IdiomasWeb(unittest.TestCase):
         self.assertIn("Preparar3MFIdioma", app)
         self.assertIn("function localeAtual()", app)
         self.assertNotIn("toLocaleString('pt-PT'", app)
+
+    def test_interface_tem_painel_de_suportes_e_divisao(self):
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertIn("function blocoSuportesDivisao", app)
+        self.assertIn("function blocoFormularioCorteDivisao", app)
+        self.assertIn("function confirmarAplicarDivisao", app)
+        self.assertIn("Confirmar e aplicar corte", app)
 
 
 if __name__ == "__main__":

@@ -54,6 +54,47 @@ passar. O botão Abrir pasta abre a pasta de dados; no resultado há também
 Calibrações, regras, histórico, detalhes, IA, ligações e Slicer ficam em
 Avançado. Os erros dizem o que aconteceu e o que fazer.
 
+SUPORTES E DIVISÃO
+------------------
+Depois de "Rever resumo", abre-se o painel "Suportes e divisão do modelo".
+Mostra o volume de impressão do perfil escolhido, mede a saliência (sobrehang)
+e estima o contacto/volume de suporte, e compara orientações candidatas. Se não
+couber em nenhuma orientação, recomenda dividir e sugere um plano; se couber
+mas a saliência for excessiva, sugere rodar e/ou cortar. São sugestões: confirma
+sempre no slicer e testa fisicamente.
+
+"Comparar orientações e suportes no slicer" fatia de verdade, pelo CLI do
+slicer da marca e com os perfis oficiais (só leitura), variantes como sem
+suportes, tree/organic e normal a 30°/45°, suporte só na mesa e sem interface.
+O tempo, o material e o suporte estimado vêm do G-code gerado. Nunca imprime
+nem envia para a impressora.
+
+Para dividir, escolhe o eixo X/Y/Z e a posição em mm relativa à caixa do modelo
+(podes usar o plano sugerido). Os conectores de união são opcionais: número,
+diâmetro do pino, folga radial e profundidade. Por omissão são 2 conectores,
+pino Ø3,0 mm, folga radial 0,20 mm (buraco Ø3,4 mm) e profundidade 3,0 mm. A
+folga é explícita; o fundo do buraco fica mais fundo que o pino. Se o buraco
+atravessar uma parede fina, a profundidade é ajustada ou o plano é bloqueado.
+
+"Planear corte" só mostra a pré-visualização das duas partes (volumes,
+dimensões, estanque/manifold, pinos/buracos e folgas). "Confirmar e aplicar
+corte" pede confirmação explícita e cria uma pasta nova em dados\saidas: grava
+cada parte em STL e 3MF simples de geometria, prepara um 3MF por parte com os
+perfis oficiais e a variante de suporte escolhida/automática, e valida/fatia
+cada parte no slicer da marca. O botão "Abrir no slicer" só fica ativo por
+parte depois de essa parte passar a validação estrutural e o fatiamento real,
+e se o ficheiro não tiver mudado. "Revalidar peças" repete a validação.
+
+O corte só aceita STL e 3MF simples com uma malha sem pintura/cores; um 3MF
+pintado ou composto é bloqueado com explicação para não perder dados do autor.
+O corte preserva a escala e a orientação do modelo e nunca altera o original.
+Um corte só por operação, segundo um plano alinhado aos eixos.
+
+O encaixe dos conectores depende do bico, do filamento e da calibração da
+impressora; a remoção dos suportes e a resistência da união também dependem
+do material e da peça. Imprime uma amostra e testa fisicamente antes da peça
+final. A aplicação nunca imprime nem envia nada para a impressora.
+
 IA E PRIVACIDADE
 ----------------
 - Fornecedores: OpenAI, Anthropic (Claude), Google Gemini, DeepSeek e OpenRouter;
@@ -138,10 +179,13 @@ Bambu Studio):
 
 TESTES E LIMITAÇÕES CONHECIDAS
 ------------------------------
-- A suite automática tem 179 testes: inclui os testes herdados, portabilidade,
+- A suite automática tem 196 testes: inclui os testes herdados, portabilidade,
   migração, IA, pedidos pendentes, MCP, ligações, OpenRouter, impressoras,
-  idiomas e os novos testes multi-marca/Bambu (alguns saltam se o Bambu Studio
-  não estiver instalado). Ver HANDOFF.md e estado.md.
+  idiomas, os testes multi-marca/Bambu e os novos testes de suportes/divisão
+  (corte, manifold, conectores, preservação do original, comparação real de
+  variantes e parte cortada validada/fatiada em Bambu Studio A1 e Anycubic S1
+  Max; os testes que precisam de slicer saltam se ele não estiver instalado).
+  Ver HANDOFF.md e estado.md.
 - O executável Windows foi testado sem Python no PATH; o AppImage Linux foi
   compilado/testado em Fedora 45 WSL2 (e não em Nobara nem num Fedora físico).
   O Slicer Next e o Bambu Studio em Linux não foram testados; sem slicer a validação estrutural

@@ -50,6 +50,23 @@ def executar(pedido: dict) -> dict:
     if acao == "abrir":
         from .abrir import abrir_plano
         return abrir_plano(pedido.get("plano_path", ""), pedido.get("perfil_dir"))
+    if acao == "diagnosticar-suportes":
+        from .suportes import diagnosticar_suportes
+        return diagnosticar_suportes(
+            pedido.get("caminho", ""), pedido.get("bico") or "0.4", pedido.get("objetivo") or "funcional",
+            pedido.get("impressora"), pedido.get("marca"), float(pedido.get("angulo_suporte_graus") or 45))
+    if acao == "comparar-suportes":
+        from .suportes import comparar_suportes
+        return comparar_suportes(
+            pedido.get("caminho", ""), pedido.get("slots") or [], pedido.get("bico") or "0.4",
+            pedido.get("objetivo") or "funcional", pedido.get("perfil_dir"), pedido.get("impressora"),
+            pedido.get("marca"), pedido.get("orientacoes"), pedido.get("variantes"),
+            int(pedido.get("max_orientacoes") or 2), float(pedido.get("angulo_suporte_graus") or 45))
+    if acao == "planear-corte":
+        from .divisao import planear_corte
+        return planear_corte(
+            pedido.get("caminho", ""), pedido.get("eixo") or "z",
+            float(pedido.get("posicao_mm")), pedido.get("conectores"), pedido.get("bico") or "0.4")
     raise ErroPreparacao("acao-desconhecida", f"Ação desconhecida: {acao!r}. Nada foi alterado.")
 
 

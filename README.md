@@ -26,6 +26,18 @@ project. Slicing the final job and printing are actions you take in the slicer.
 - **Files and plans.** For 3MF and STL input, the app analyses geometry, colour, materials, painting,
   supports and custom G-code, matches colours with CIEDE2000, maps materials to filament slots and
   selects official process and filament profiles. Each plan reports current value → proposed → reason.
+- **Support preparation and model splitting.** The review screen checks whether the model fits the
+  selected printer's printable volume, measures overhang/support-contact area and compares candidate
+  orientations. It can slice orientations and support variants (tree/organic vs normal, 30°/45°,
+  interface on/off, build-plate-only, no supports) with the brand slicer CLI and its official
+  profiles, without modifying them. If the model does not fit, or the overhang suggests excessive
+  support, the app explains why and suggests rotating and/or cutting. A user-chosen X/Y/Z plane
+  produces two watertight/manifold parts; optional pin/hole connectors have explicit radial
+  clearance, conservative defaults and wall-thickness checks. STL and simple unpainted 3MF are
+  accepted; painted or multi-object 3MF are blocked with a clear explanation. Applying a split needs
+  explicit confirmation, creates a new output folder, prepares each part's 3MF and validates/slices
+  each part in the brand slicer before **Open in slicer** becomes available. The original is never
+  changed. Connector fit depends on nozzle, filament and calibration and needs a physical test.
 - **Rules and calibrations.** You can edit rules for objectives and conservative safety limits.
   Accepted calibrations (temperature, flow ratio, volumetric flow, pressure advance) are kept per
   spool and apply to the selected printer and brand, material and nozzle; older calibrations without
@@ -104,6 +116,43 @@ Bambu; Bambu jobs keep the official profile values. Only the S1 Max configuratio
 the ACE 2 Pro. Bambu Studio can slice the prepared 3MF locally, but physical AMS/multi-colour
 behaviour has not been validated by this project and needs your confirmation in Bambu Studio.
 
+### Support preparation and model splitting
+
+After **Review summary**, the **Supports and model splitting** panel shows the printable volume of the
+selected profile, the model dimensions, overhang area/percentage, estimated support contact area and
+the best candidate orientations (up to 24 rotations). The result is a **suggestion**, not a
+guarantee: a model that fits no orientation gets a mandatory-split recommendation with a suggested
+plane; a model that fits but has significant overhang gets an orientation and/or optional-cut
+suggestion. Out-of-volume cuts and unsafe geometry (open/non-manifold meshes, planes outside the
+part, planes touching vertices/faces, unfillable sections) are blocked with an explanation.
+
+**Compare orientations and supports in the slicer** runs the real slicer CLI for the selected brand
+on controlled copies and reports time, filament and support material from the generated G-code.
+The candidate variants cover no supports, tree/organic and normal supports at 30° and 45°, supports
+only on the build plate and supports without interface. Official profiles are read from the
+installed slicer and are never written.
+
+For a cut, choose **axis X/Y/Z** and the position in mm relative to the model's bounding box (the
+suggested plane can be loaded with one click). Optional joining connectors have a count, pin
+diameter, radial clearance and pin depth; conservative defaults are 2 connectors, Ø3.0 mm pin,
+0.20 mm radial clearance (Ø3.4 mm hole) and 3.0 mm depth. The app adds a little extra depth to the
+hole and refuses or shortens connectors that would pierce a thin local wall. Clearance is radial and
+explicit; the connector geometry is built into watertight caps so each part remains a closed manifold.
+The split keeps the cut geometry's scale and orientation. Only STL and simple 3MF with a single
+unpainted mesh are accepted for cutting; painted/coloured or composite 3MF are blocked until their
+attributes can be preserved with validation.
+
+**Plan cut** only previews the two parts (volume, dimensions, manifold/watertight checks, connector
+roles and clearances). **Confirm and apply cut** asks for an explicit confirmation, creates a fresh
+folder under `dados/saidas/`, writes each part as STL and simple geometry 3MF, prepares each part's
+3MF with the official profiles and the chosen/automatic support variant, and runs the real slicing
+validation per part. **Open in slicer** is enabled per part only after that part's structural and
+slicing validation passes and its output hash still matches. **Revalidate parts** repeats the
+validation. Nothing is ever printed or sent to a printer.
+
+The connector fit, support removal and joint strength are not guaranteed by geometry. Print a small
+sample and test the fit with your nozzle, filament and calibration before using the final part.
+
 ### AI providers
 
 Open **Advanced > AI**, pick a provider, enter a model and a valid API key, then click **Test** and
@@ -173,6 +222,7 @@ PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_mcp.p
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_portatil.py
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_idiomas.py
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_marcas.py
+PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_divisao_suportes.py
 ```
 
 GitHub Actions runs the static checks and this Slicer-free subset on Ubuntu. The slicing integration
@@ -219,6 +269,15 @@ this release (0.4 and 0.6 mm are). When a 3MF originated in a different brand/sl
 process values are not transposed to the Bambu official profile (geometry, painting, custom G-code
 and modifiers are preserved and the plan says so); a 3MF created in Bambu Studio keeps its process
 values. AMS slot/storage behaviour and multi-colour hardware compatibility have not been validated.
+
+Support preparation and splitting have been validated with the real Anycubic Slicer Next CLI on the
+Anycubic Kobra S1 Max (0.4 mm) and with Bambu Studio 02.09.02.65 on the Bambu Lab A1 (0.4 mm):
+geometry cuts (box, cylinder and STL), pin/hole clearance and volume checks, manifold/watertight
+checks, real support-variant comparisons and per-part validation were exercised. The geometry checks
+are topological (edges, orientation and vertex fans); they do not prove the absence of every
+self-intersection in arbitrary meshes. Connector fit, removal of supports and strength of the joint
+need physical testing and remain human acceptance items. A single axis-aligned cut per operation and
+unpainted STL/simple 3MF input are the deliberately limited scope of this release.
 
 Linux builds have run under WSL and Fedora. Testing on physical Fedora or Nobara hardware with Slicer
 Next installed is still something the community can help with.

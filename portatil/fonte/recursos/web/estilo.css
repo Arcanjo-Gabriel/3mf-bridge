@@ -799,3 +799,32 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--teal-700); wid
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
 }
+
+/* ---------- Suportes e divisão ---------- */
+.bloco-divisao { border-left: 4px solid var(--teal-600); }
+.divisao-diagnostico, .divisao-formulario, .divisao-plano-corte {
+  margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--linha);
+}
+.divisao-diagnostico h4, .divisao-formulario h4, .divisao-plano-corte h4 { margin-top: 0; }
+.divisao-recomendacao, .divisao-sugestao, .divisao-conectores {
+  background: var(--creme-claro); border: 1px solid var(--linha); border-radius: 14px;
+  padding: 12px 15px; margin: 12px 0; line-height: 1.5;
+}
+.divisao-recomendacao p, .divisao-sugestao p, .divisao-conectores p { margin: 5px 0; }
+.divisao-check {
+  display: flex; align-items: center; gap: 9px; margin: 14px 0;
+  color: #33463e; font-size: 14px; font-weight: 650; cursor: pointer;
+}
+.divisao-parte {
+  background: var(--creme-claro); border: 1px solid var(--linha); border-radius: 16px;
+  padding: 14px 16px; margin: 12px 0;
+}
+.divisao-parte .metricas { margin: 10px 0; }
+.divisao-parte .linha-titulo { margin-bottom: 4px; }
+.divisao-parte .linha-titulo h4 { margin: 0; }
+.divisao-comparacao { margin-top: 14px; }
+.divisao-comparacao h4 { margin-top: 14px; }
+@media (max-width: 760px) {
+  .bloco-divisao .form-grelha.quatro { grid-template-columns: 1fr 1fr; }
+  .bloco-divisao .metricas { grid-template-columns: 1fr 1fr; }
+}

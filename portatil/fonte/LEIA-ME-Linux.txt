@@ -66,6 +66,46 @@ No Linux, o Slicer Next e o Bambu Studio podem não estar instalados/testados. S
 validação estrutural passa mas não há fatiamento de teste nem abertura; o
 Aplicar continua a funcionar e cria o ficheiro novo.
 
+SUPORTES E DIVISÃO
+------------------
+Depois de "Rever resumo", o painel "Suportes e divisão do modelo" mostra o
+volume de impressão do perfil escolhido, mede a saliência (sobrehang) e estima
+o contacto/volume de suporte, comparando orientações candidatas. Se não couber
+em nenhuma orientação, recomenda dividir e sugere um plano; se couber mas a
+saliência for excessiva, sugere rodar e/ou cortar. São sugestões: confirma
+sempre no slicer e testa fisicamente.
+
+"Comparar orientações e suportes no slicer" fatia localmente, pelo CLI do
+slicer da marca com os perfis oficiais (só leitura), variantes como sem
+suportes, tree/organic e normal a 30°/45°, suporte só na mesa e sem interface.
+Sem slicer instalado não há comparação real nem validação/fatiamento das
+partes, e "Abrir no slicer" fica bloqueado.
+
+Para dividir, escolhe o eixo X/Y/Z e a posição em mm relativa à caixa do modelo
+(o plano sugerido pode ser usado com um clique). Os conectores de união são
+opcionais: número, diâmetro do pino, folga radial e profundidade; os valores
+conservadores por omissão são 2 conectores, pino Ø3,0 mm, folga radial 0,20 mm
+(buraco Ø3,4 mm) e profundidade 3,0 mm. A folga é explícita; se o buraco
+atravessar uma parede fina, a profundidade é ajustada ou o plano é bloqueado.
+
+"Planear corte" só pré-visualiza as duas partes (volumes, dimensões,
+estanque/manifold, pinos/buracos e folgas). "Confirmar e aplicar corte" pede
+confirmação explícita e cria uma pasta nova em dados/saidas com cada parte em
+STL e 3MF simples de geometria, um 3MF preparado por parte com os perfis
+oficiais e a variante de suporte, e a validação/fatiamento real de cada parte.
+"Abrir no slicer" só fica ativo por parte depois de essa validação passar e o
+ficheiro não ter mudado; "Revalidar peças" repete a validação.
+
+O corte só aceita STL e 3MF simples com uma malha sem pintura/cores; 3MF
+pintado ou composto é bloqueado com explicação. Preserva a escala e a
+orientação do modelo e nunca altera o original. Um corte por operação, segundo
+um plano alinhado aos eixos.
+
+O encaixe dos conectores, a remoção dos suportes e a resistência da união
+dependem do bico, do filamento, da calibração e do material e exigem teste
+físico; não há garantia. A aplicação nunca imprime nem envia nada para a
+impressora.
+
 IA E PRIVACIDADE
 ----------------
 Fornecedores: OpenAI, Anthropic, Google Gemini, DeepSeek e OpenRouter; todos

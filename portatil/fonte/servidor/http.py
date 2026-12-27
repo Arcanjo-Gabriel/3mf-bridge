@@ -24,7 +24,7 @@ from pathlib import Path
 from motor.caminhos import dados_dir, recursos_dir
 from motor.erros import ErroPreparacao
 from motor.limites import MAX_FICHEIRO
-from . import ligacoes, pendentes, servico
+from . import divisao as divisao_servico, ligacoes, pendentes, servico
 from .migracao import migrar_dados
 
 COOKIE = "p3mf_token"
@@ -35,6 +35,8 @@ _ERROS_409 = {
     "confirmar-mudanca-bobina", "validacao-em-falta", "validacao-de-outro-plano", "validacao-estrutural-falhou",
     "validacao-fatiamento-falhou", "saida-alterada-desde-validar", "nao-aplicado", "abertura-fora-das-saidas",
     "pedido-ja-respondido", "pedido-expirado",
+    "corte-fora-limites", "corte-inseguro", "conectores-sem-espaco", "conectores-parede-fina",
+    "divisao-bloqueada",
 }
 
 
@@ -303,6 +305,11 @@ class Handler(BaseHTTPRequestHandler):
             if rota.startswith("/api/trabalho/"):
                 tid = rota[len("/api/trabalho/"):]
                 self._enviar_json(200, {"ok": True, "trabalho": servico.obter_trabalho(tid)}); return
+            if rota == "/api/divisoes":
+                self._enviar_json(200, {"ok": True, "divisoes": divisao_servico.listar()}); return
+            if rota.startswith("/api/divisao/"):
+                did = rota[len("/api/divisao/"):]
+                self._enviar_json(200, {"ok": True, "divisao": divisao_servico.obter(did)}); return
             self._enviar_erro(404, "rota-desconhecida", "Rota desconhecida.")
         except ErroPreparacao as e:
             self._erro_preparacao(e)
@@ -358,6 +365,30 @@ class Handler(BaseHTTPRequestHandler):
                 self._enviar_json(200, {"ok": True, **servico.validar_plano(str(dados.get("plano_id") or ""))}); return
             if rota == "/api/abrir":
                 self._enviar_json(200, {"ok": True, **servico.abrir_plano_api(str(dados.get("plano_id") or ""))}); return
+            if rota == "/api/suportes/diagnosticar":
+                res = divisao_servico.diagnosticar_trabalho(
+                    str(dados.get("trabalho_id") or ""), str(dados.get("bico_mm") or "0.4"),
+                    str(dados.get("objetivo") or "funcional"),
+                    float(dados.get("angulo_suporte_graus") or 45), dados.get("impressora"))
+                self._enviar_json(200, {"ok": True, "diagnostico": res}); return
+            if rota == "/api/suportes/comparar":
+                res = divisao_servico.comparar_trabalho(
+                    str(dados.get("trabalho_id") or ""), str(dados.get("bico_mm") or "0.4"),
+                    str(dados.get("objetivo") or "funcional"),
+                    orientacoes=dados.get("orientacoes") if isinstance(dados.get("orientacoes"), list) else None,
+                    variantes=dados.get("variantes") if isinstance(dados.get("variantes"), list) else None,
+                    max_orientacoes=int(dados.get("max_orientacoes") or 2),
+                    angulo_suporte_graus=float(dados.get("angulo_suporte_graus") or 45),
+                    impressora=dados.get("impressora"))
+                self._enviar_json(200, {"ok": True, "comparacao": res}); return
+            if rota == "/api/divisao/planear":
+                self._enviar_json(200, {"ok": True, "divisao": divisao_servico.planear(dados)}); return
+            if rota == "/api/divisao/aplicar":
+                self._enviar_json(200, {"ok": True, **divisao_servico.aplicar_divisao(dados)}); return
+            if rota == "/api/divisao/validar":
+                self._enviar_json(200, {"ok": True, **divisao_servico.validar_divisao(dados)}); return
+            if rota == "/api/divisao/abrir":
+                self._enviar_json(200, {"ok": True, **divisao_servico.abrir_parte(dados)}); return
             if rota == "/api/sair":
                 self._enviar_json(200, {"ok": True, "mensagem": "Servidor local a encerrar. Podes fechar o separador."})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()

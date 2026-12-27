@@ -16,7 +16,7 @@ test:
 
 # Fast CI subset that does not call either slicer CLI.
 test-noslicer:
-	cd $(FONTE) && set -e; for pattern in test_ia.py test_motor.py test_mcp.py test_portatil.py test_idiomas.py test_marcas.py; do \
+	cd $(FONTE) && set -e; for pattern in test_ia.py test_motor.py test_mcp.py test_portatil.py test_idiomas.py test_marcas.py test_divisao_suportes.py; do \
 		PREPARAR3MF_IGNORAR_SLICER=1 $(PYTHON) -m unittest discover -s testes -p "$$pattern"; \
 	done
 

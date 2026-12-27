@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 import re
 import shutil
@@ -478,6 +479,91 @@ def gcode_stats(path: str | Path) -> dict:
     return stats
 
 
+def gcode_suporte_stats(path: str | Path) -> dict:
+    """Estimativa da extrusão marcada como suporte no G-code (mm e gramas).
+
+    Lê ``;TYPE:`` (Orca/Anycubic) e ``; FEATURE:`` (Bambu) e soma o E positivo
+    dos movimentos de extrusão nesses segmentos. Não é uma medição da
+    impressora; é uma estimativa a partir do G-code gerado pelo slicer.
+    """
+    path = Path(path)
+    tipo_atual = ""
+    absoluto = True
+    ultimo_e = 0.0
+    total_mm = 0.0
+    suporte_mm = 0.0
+    diametro = 1.75
+    densidade = 1.24
+    try:
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if line.startswith("; CONFIG_BLOCK_END"):
+                    break
+                if "filament_diameter" in line and "=" in line:
+                    vals = re.findall(r"-?\d+(?:\.\d+)?", line.split("=", 1)[1])
+                    if vals:
+                        diametro = float(vals[0])
+                elif "filament_density" in line and "=" in line:
+                    vals = re.findall(r"-?\d+(?:\.\d+)?", line.split("=", 1)[1])
+                    if vals:
+                        densidade = float(vals[0])
+    except OSError:
+        pass
+    try:
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if line.startswith(";"):
+                    corpo = line[1:].strip()
+                    if line.startswith(";TYPE:"):
+                        tipo_atual = corpo.split(":", 1)[1].strip()
+                    elif line.startswith("; FEATURE:") or line.startswith(";FEATURE:"):
+                        tipo_atual = corpo.split(":", 1)[1].strip()
+                    continue
+                if not line or line[0] not in "GMm":
+                    continue
+                cmd = line.split(";", 1)[0].strip()
+                if cmd.startswith("M82"):
+                    absoluto = True
+                    continue
+                if cmd.startswith("M83"):
+                    absoluto = False
+                    continue
+                if cmd.startswith("G92"):
+                    m = re.search(r"\bE(-?(?:\d+(?:\.\d*)?|\.\d+))", cmd)
+                    if m:
+                        ultimo_e = float(m.group(1))
+                    continue
+                if not (cmd.startswith("G1 ") or cmd.startswith("G0 ") or cmd.startswith("G2 ") or cmd.startswith("G3 ")):
+                    continue
+                m = re.search(r"\bE(-?(?:\d+(?:\.\d*)?|\.\d+))", cmd)
+                if not m:
+                    continue
+                e = float(m.group(1))
+                if absoluto:
+                    delta = e - ultimo_e
+                    ultimo_e = e
+                else:
+                    delta = e
+                if delta > 0:
+                    total_mm += delta
+                    if "support" in tipo_atual.lower():
+                        suporte_mm += delta
+    except OSError:
+        pass
+    area = math.pi * (diametro / 2.0) ** 2
+
+    def converter(mm: float) -> float:
+        return area * mm / 1000.0 * densidade
+
+    return {
+        "suporte_mm": round(suporte_mm, 2), "suporte_g": round(converter(suporte_mm), 3),
+        "total_extrusao_mm": round(total_mm, 2), "material_gcode_g": round(converter(total_mm), 3),
+        "percentagem_extrusao_suporte": round(100.0 * suporte_mm / total_mm, 2) if total_mm else 0.0,
+        "diametro_filamento_mm": diametro, "densidade_g_cm3": densidade,
+        "metodo": "soma de extrusões em segmentos marcados como suporte no G-code; estimativa",
+    }
+
+
 def _project_stem(name: str) -> str:
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(name or "projeto")).strip(" .")
     name = re.sub(r"(\.gcode)+$", "", name, flags=re.IGNORECASE).strip(" .")
@@ -778,7 +864,7 @@ def gerar_projeto_oficial(printer: str, process: str, filaments: list[str], over
             raise ErroPreparacao("slicer-cli-falhou",
                 f"O {m.slicer_nome} não conseguiu gerar o projeto oficial. Havia de estar instalado e os perfis da impressora selecionada disponíveis. Nada do original foi alterado. Detalhe: "
                 + detalhe[:1000], {"exit_code": code})
-        plates = [{"gcode": str(g), **gcode_stats(g)} for g in gcodes]
+        plates = [{"gcode": str(g), **gcode_stats(g), "suporte": gcode_suporte_stats(g)} for g in gcodes]
         editavel = out / f"{stem}_project.3mf"
         _strip_gcode(projeto, editavel)
         copia_projeto = out / f"{stem}.gcode.3mf"
@@ -875,7 +961,7 @@ def fatiar_teste(caminho_3mf: str | Path, output_dir: str | Path, output_name: s
         for i, g in enumerate(gcodes, 1):
             target = out / (f"{stem}_{i}.gcode" if len(gcodes) > 1 else f"{stem}.gcode")
             shutil.copy2(g, target)
-            plates.append({"gcode": str(target), **gcode_stats(target)})
+            plates.append({"gcode": str(target), **gcode_stats(target), "suporte": gcode_suporte_stats(target)})
         projeto = work_out / f"{stem}.gcode.3mf"
         if projeto.is_file():
             shutil.copy2(projeto, out / f"{stem}.gcode.3mf")
