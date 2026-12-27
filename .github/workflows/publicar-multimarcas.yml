@@ -1,7 +1,7 @@
 name: Publicar multi-marcas (temporario)
 
 on:
-  workflow_dispatch:
+  push:
 
 permissions:
   contents: write
