@@ -23,7 +23,8 @@ jobs:
           tar -xzf /tmp/pacote.tar.gz -C /tmp/pacote
           find /tmp/pacote -type l -delete
           cp -a /tmp/pacote/. .
-          rm -f .github/workflows/publicar-multimarcas.yml
+          # O GITHUB_TOKEN dos Actions não tem permissão workflows: não tocar em .github/workflows neste commit.
+          git checkout HEAD -- .github/workflows/ci.yml .github/workflows/publicar-multimarcas.yml
       - name: Confirmar alterações esperadas
         run: |
           set -euo pipefail
