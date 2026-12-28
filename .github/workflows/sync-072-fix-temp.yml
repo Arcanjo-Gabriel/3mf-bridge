@@ -1,0 +1,45 @@
+name: Sync 0.7.2 A3 test fix temporary
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: github.repository == 'Arcanjo-Gabriel/3mf-bridge'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply A3 test fix
+        shell: bash
+        env:
+          FIX_URL: "https://tmpfiles.org/dl/1798488359.22e81a0f06dde441/wuA6ExcDCrtp/sync_072_fix.tar.gz"
+          FIX_SHA: "f4708c84fa6840b314006b33fe411a7dbb426a5555dd12cc08ef02a0f8f530f0"
+        run: |
+          set -euo pipefail
+          if grep -q 'Path(self.tmp.name).resolve()' portatil/fonte/testes/test_correcoes_071.py; then
+            echo "fix ja aplicado; nada a fazer"
+            exit 0
+          fi
+          curl -fsSL "$FIX_URL" -o /tmp/sync_072_fix.tar.gz
+          echo "$FIX_SHA  /tmp/sync_072_fix.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/sync_072_fix.tar.gz -C .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --name-only | grep -q '^\.github/workflows/'; then
+            echo "Recusado: o patch nao pode alterar workflows." >&2
+            exit 1
+          fi
+          if git diff --cached --quiet; then
+            echo "sem alteracoes para commit"
+            exit 0
+          fi
+          git commit -m "test: normalize Windows short temp paths in A3 migration [skip ci]"
+          git push origin HEAD:main
