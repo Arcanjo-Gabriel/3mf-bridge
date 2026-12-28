@@ -1,0 +1,44 @@
+name: Sync 0.7.1 temporary
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: github.repository == 'Arcanjo-Gabriel/3mf-bridge'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply 0.7.1 source snapshot
+        shell: bash
+        env:
+          SYNC_URL: "https://tmpfiles.org/dl/1798463815.fcb35d1905acced5/wAAP8rO0DeNl/sync_071.tar.gz"
+          SYNC_SHA: "18c5c3a107825fb41f96af5351eac197c9198f53b1b3663ebd3ac37af1357ed1"
+        run: |
+          set -euo pipefail
+          if grep -q 'VERSAO = "0.7.1"' portatil/fonte/motor/__init__.py; then
+            echo "main ja esta em 0.7.1; nada a fazer"
+            exit 0
+          fi
+          if ! grep -q 'VERSAO = "0.7.0"' portatil/fonte/motor/__init__.py; then
+            echo "main nao esta em 0.7.0 nem 0.7.1; abortado" >&2
+            exit 1
+          fi
+          curl -fsSL "$SYNC_URL" -o /tmp/sync_071.tar.gz
+          echo "$SYNC_SHA  /tmp/sync_071.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/sync_071.tar.gz -C .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          if git diff --cached --name-only | grep -q '^\.github/workflows/'; then
+            echo "Recusado: o patch nao pode alterar workflows." >&2
+            exit 1
+          fi
+          git commit -m "release: Preparar 3MF 0.7.1 (revision 8) [skip ci]"
+          git push origin HEAD:main
