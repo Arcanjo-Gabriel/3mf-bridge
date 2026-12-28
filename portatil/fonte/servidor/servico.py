@@ -25,7 +25,10 @@ from ia.seguranca_chave import tem_chave
 from motor import VERSAO
 from motor.analisar import analisar
 from motor.caminhos import app_dir, backups_dir, cache_dir, logs_dir, temp_dir
-from motor.calibracoes import estado_calibracao_slot, guardar_calibracao, listar_calibracoes, remover_calibracao
+from motor.calibracoes import (
+    estado_calibracao_slot, guardar_calibracao, listar_calibracoes, remover_calibracao,
+    valores_perfil_oficial,
+)
 from motor.impressoras import marcas_disponiveis
 from motor.caminhos import dados_dir, dados_base_dir, dados_base_dir as _db
 from motor.comparacao import comparar_plano
@@ -216,6 +219,11 @@ def calibracoes_resumo() -> dict:
             if e.get("estado") != "nenhuma":
                 estados.append({"slot": s["indice"], "material": mat, "bico_mm": bico, **e})
     return {"slots": slots, "calibracoes": cals, "estados": estados, "regras": resumo_regras(obter_regras())}
+
+
+def perfil_oficial_calibracao(material: str, bico_mm: str, impressora: str | None = None) -> dict:
+    """Valores de referência do perfil oficial do slicer (leitura apenas)."""
+    return valores_perfil_oficial(material, bico_mm, impressora or _impressora_atual())
 
 
 def guardar_calibracao_api(dados: dict) -> dict:

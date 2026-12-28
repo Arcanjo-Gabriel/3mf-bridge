@@ -1,4 +1,4 @@
-"""Migração segura de dados para a pasta portátil 0.7.0.
+"""Migração segura de dados para a pasta portátil 0.7.1.
 
 O que é migrado, por esta ordem de preferência:
 
@@ -103,6 +103,10 @@ def normalizar_calibracoes(calibracoes, slots: list[dict], origem: str) -> tuple
         if not isinstance(c, dict):
             continue
         item = dict(c)
+        origem_cal = str(item.get("origem") or "medicao").strip().lower()
+        item["origem"] = origem_cal if origem_cal in ("medicao", "referencia_oficial") else "medicao"
+        if item["origem"] != "referencia_oficial":
+            item.pop("perfil_oficial", None)
         if not str(item.get("impressora") or "").strip():
             item["impressora"] = "Anycubic Kobra S1 Max"
         m = marca_de_impressora(item.get("impressora"), item.get("marca") or item.get("marca_id"))
@@ -322,7 +326,7 @@ def _migrar_de(origem: Path, destino: Path, tipo: str, origem_bruta: Path | str 
         if base.is_file():
             _escrever_atomico(destino / "regras.yaml", base.read_text(encoding="utf-8-sig"))
     _escrever_atomico(destino / "calibracoes.json", json.dumps(
-        {"schema": 2, "calibracoes": cals, "atualizado_em": _agora()}, ensure_ascii=False, indent=2) + "\n")
+        {"schema": 3, "calibracoes": cals, "atualizado_em": _agora()}, ensure_ascii=False, indent=2) + "\n")
     ia = _migrar_ia(origem, destino)
     historico = {"copiado": False, "pastas": [], "planos": 0}
     if tipo == "0.4.0":
@@ -340,16 +344,17 @@ def _atualizar_calibracoes_no_local(destino: Path) -> dict | None:
     bruto = _ler_json(p, None)
     if not isinstance(bruto, dict) or not isinstance(bruto.get("calibracoes"), list):
         return None
-    precisa = bruto.get("schema") != 2 or any(
-        isinstance(c, dict) and ("bobina_marca" not in c or "bobina_cor" not in c or "marca" not in c)
+    precisa = bruto.get("schema") != 3 or any(
+        isinstance(c, dict) and ("bobina_marca" not in c or "bobina_cor" not in c or "marca" not in c
+                                 or c.get("origem") not in ("medicao", "referencia_oficial"))
         for c in bruto["calibracoes"])
     if not precisa:
         return None
     slots = normalizar_slots(_ler_json(destino / "slots.json", []))
     cals, migradas = normalizar_calibracoes(bruto["calibracoes"], slots, "0.3.0")
-    _escrever_atomico(p, json.dumps({"schema": 2, "calibracoes": cals, "atualizado_em": _agora()},
+    _escrever_atomico(p, json.dumps({"schema": 3, "calibracoes": cals, "atualizado_em": _agora()},
                                     ensure_ascii=False, indent=2) + "\n")
-    return {"schema": 2, "calibracoes": len(cals), "calibracoes_ligadas_a_bobina": migradas}
+    return {"schema": 3, "calibracoes": len(cals), "calibracoes_ligadas_a_bobina": migradas}
 
 
 def _atualizar_assistente_no_local(destino: Path) -> dict | None:

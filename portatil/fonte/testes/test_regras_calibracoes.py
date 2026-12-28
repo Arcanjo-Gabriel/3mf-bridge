@@ -22,6 +22,7 @@ preparar_ambiente("p3mf-regras-")
 from motor.analisar import analisar  # noqa: E402
 from motor.calibracoes import (  # noqa: E402
     aplicar_em_linhas, guardar_calibracao, listar_calibracoes, remover_calibracao,
+    valores_perfil_oficial,
 )
 from motor.erros import ErroPreparacao  # noqa: E402
 from motor.preparar import _compat_material, _ler_config_3mf, _sha_file, aplicar, propor, validar  # noqa: E402
@@ -138,6 +139,110 @@ class Calibracoes(unittest.TestCase):
         self.assertEqual(novas[1]["sugerido"], 0.95)
         self.assertEqual(len(conflitos), 2)
         self.assertEqual(conflitos[0]["oficial"], 220)
+
+    def _referencia(self, material="PLA", bico="0.4", **extra):
+        with patch.dict(os.environ, {"PREPARAR3MF_IGNORAR_SLICER": "1"}):
+            perfil = valores_perfil_oficial(material, bico, "Anycubic Kobra S1 Max")
+        base = {
+            "slot": 1, "nome": f"Referência {material} {bico}", "material": material, "bico_mm": bico,
+            **perfil["valores"],
+            "fonte": f"Perfil oficial: {perfil['nome_perfil']} — referência, não medição",
+            "data": "2026-12-28", "aceite": True, "bobina_marca": "Anycubic", "bobina_cor": "#000000",
+            "origem": "referencia_oficial",
+            "perfil_oficial": {
+                "nome": perfil["nome_perfil"], "slicer": perfil["slicer"], "marca": perfil["marca"],
+                "material": perfil["material"], "bico_mm": perfil["bico_mm"],
+                "impressora": perfil["impressora"], "fonte_perfis": perfil["fonte_perfis"],
+            },
+        }
+        base.update(extra)
+        return base
+
+    def test_referencia_oficial_le_perfil_e_guarda_origem(self):
+        with patch.dict(os.environ, {"DSH_3MF_CALIBRACOES": str(self.arquivo), "PREPARAR3MF_IGNORAR_SLICER": "1"}):
+            perfil = valores_perfil_oficial("PLA", "0.4", "Anycubic Kobra S1 Max")
+            self.assertEqual(perfil["nome_perfil"], "Anycubic PLA @Anycubic Kobra S1 Max 0.4 nozzle")
+            self.assertEqual(perfil["valores"], {
+                "temperatura_c": 220, "temperatura_primeira_camada_c": 230, "flow_ratio": 0.98,
+                "fluxo_maximo_mm3_s": 15, "pressure_advance": 0.034,
+            })
+            medicao = guardar_calibracao(CALIBRACAO)
+            self.assertEqual(medicao["origem"], "medicao")
+            ref = guardar_calibracao(self._referencia(slot=2, bobina_cor="#2855d8"))
+            self.assertEqual(ref["origem"], "referencia_oficial")
+            self.assertEqual(ref["perfil_oficial"]["nome"], perfil["nome_perfil"])
+            self.assertTrue(ref["aceite"])
+            bruto = json.loads(self.arquivo.read_text(encoding="utf-8"))
+            self.assertEqual(bruto["schema"], 3)
+            self.assertEqual({x["origem"] for x in bruto["calibracoes"]}, {"medicao", "referencia_oficial"})
+            self.assertEqual(listar_calibracoes()[1]["origem"], "referencia_oficial")
+
+    def test_referencia_oficial_exige_aceitacao_e_metadados_coerentes(self):
+        with patch.dict(os.environ, {"DSH_3MF_CALIBRACOES": str(self.arquivo), "PREPARAR3MF_IGNORAR_SLICER": "1"}):
+            with self.assertRaises(ErroPreparacao) as cm:
+                guardar_calibracao(self._referencia(slot=2, aceite=False))
+            self.assertEqual(cm.exception.codigo, "calibracao-sem-aceitacao")
+            self.assertIn("referência", cm.exception.mensagem.lower())
+            ref = self._referencia(slot=2)
+            ref["perfil_oficial"]["material"] = "PETG"
+            with self.assertRaises(ErroPreparacao) as cm:
+                guardar_calibracao(ref)
+            self.assertEqual(cm.exception.codigo, "referencia-oficial-invalida")
+            ref = self._referencia(slot=2)
+            ref["perfil_oficial"]["nome"] = ""
+            with self.assertRaises(ErroPreparacao) as cm:
+                guardar_calibracao(ref)
+            self.assertEqual(cm.exception.codigo, "referencia-oficial-invalida")
+            self.assertFalse(self.arquivo.exists())
+
+    def test_perfil_oficial_incompleto_falha_fechado(self):
+        with patch("ponte_slicer.cli.consultar_lote", return_value={
+            "resultados": [{
+                "nozzle_temperature": ["220"], "nozzle_temperature_initial_layer": ["230"],
+                "filament_flow_ratio": ["0.98"], "filament_max_volumetric_speed": ["15"],
+            }],
+            "fonte_perfis": "teste", "slicer_instalado": False,
+        }):
+            with self.assertRaises(ErroPreparacao) as cm:
+                valores_perfil_oficial("PLA", "0.4", "Anycubic Kobra S1 Max")
+            self.assertEqual(cm.exception.codigo, "perfil-oficial-incompleto")
+            self.assertEqual(cm.exception.detalhes.get("campos_em_falta"), ["Pressure advance"])
+        with patch("motor.impressoras.filamento_para", return_value=None):
+            with self.assertRaises(ErroPreparacao) as cm:
+                valores_perfil_oficial("PETG", "0.4", "Anycubic Kobra S1 Max")
+            self.assertEqual(cm.exception.codigo, "perfil-oficial-indisponivel")
+
+    def test_referencia_oficial_aplica_em_linhas_sem_dizer_medicao(self):
+        ref = {**self._referencia(), "id": "ref-teste"}
+        linhas = [
+            {"chave": "nozzle_temperature", "rotulo": "Bico", "oficial": 215, "sugerido": 215, "unidade": "°C", "origem": "oficial"},
+            {"chave": "filament_flow_ratio", "rotulo": "Flow ratio", "oficial": 0.98, "sugerido": 0.98, "unidade": "×", "origem": "oficial"},
+        ]
+        novas, conflitos = aplicar_em_linhas(linhas, ref)
+        self.assertEqual(novas[0]["sugerido"], 220)
+        self.assertEqual(novas[0]["origem"], "calibracao_usuario")
+        self.assertEqual(novas[0]["origem_calibracao"], "referencia_oficial")
+        self.assertIn("Referência do perfil oficial aceite", novas[0]["motivo"])
+        self.assertIn("não é uma medição desta bobina", novas[0]["motivo"])
+        self.assertEqual(len(conflitos), 1)
+        self.assertEqual(conflitos[0]["oficial"], 215)
+
+    def test_referencia_oficial_desbloqueia_plaper_025_com_mensagem_propria(self):
+        with patch.dict(os.environ, {"DSH_3MF_CALIBRACOES": str(self.arquivo), "PREPARAR3MF_IGNORAR_SLICER": "1"}):
+            ref = self._referencia(material="PLA+", bico="0.25")
+            ref["bobina_cor"] = "#000000"
+            guardar_calibracao(ref)
+            r = analisar(str(RAIZ / "amostras" / "cubo.stl"), SLOTS_PLA_PLUS_025, "0.25", "funcional")
+            self.assertNotIn("plaper-025-bloqueado", {b["codigo"] for b in r["bloqueios"]})
+            rec = r["recomendacoes_stl"]
+            self.assertTrue(rec["disponivel"], rec.get("motivo"))
+            self.assertEqual(rec["calibracao"]["origem"], "referencia_oficial")
+            codigos = {a["codigo"] for a in rec["avisos"]}
+            self.assertIn("plaper-025-calibrado", codigos)
+            self.assertIn("calibracao-aplicada", codigos)
+            mensagens = " ".join(a["mensagem"] for a in rec["avisos"])
+            self.assertIn("referência oficial aceite", mensagens)
+            self.assertIn("Não é uma medição desta bobina", mensagens)
 
     def test_plaper_025_so_desbloqueia_com_calibracao_aceite_do_slot(self):
         with patch.dict(os.environ, {"DSH_3MF_CALIBRACOES": str(self.arquivo)}):

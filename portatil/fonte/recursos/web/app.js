@@ -1,6 +1,6 @@
 'use strict';
 
-/* Preparar 3MF 0.7.0 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
+/* Preparar 3MF 0.7.1 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => Array.from(raiz.querySelectorAll(sel));
@@ -1068,7 +1068,7 @@ async function carregarInicial() {
       estado.migracao = (mig && mig.migracao) || {};
     } catch (e) { /* a nota de migração é acessória */ }
     const versao = $('#rodape-versao');
-    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.7.0'}`;
+    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.7.1'}`;
     ajustarObjetivoSeNecessario();
     estado.wizard = { iniciado: false, passo: 1 };
     if (!assistenteConcluido()) iniciarWizard(1);
@@ -3339,6 +3339,35 @@ function preencherBobinaCalibComSlot(indice) {
   if (nome && !nome.value) nome.value = s.nome ? `${s.material || ''} ${s.nome}`.trim() : '';
 }
 
+function origemCalibracaoAtual() {
+  const el = $('#cal-origem');
+  return el && el.value === 'referencia_oficial' ? 'referencia_oficial' : 'medicao';
+}
+
+function definirOrigemCalibracao(origem, perfil) {
+  const referencia = origem === 'referencia_oficial';
+  const campoOrigem = $('#cal-origem');
+  if (campoOrigem) campoOrigem.value = referencia ? 'referencia_oficial' : 'medicao';
+  const campoPerfil = $('#cal-perfil-oficial');
+  if (campoPerfil) campoPerfil.value = referencia && perfil ? JSON.stringify(perfil) : '';
+  const rotulo = $('#cal-origem-rotulo');
+  if (rotulo) {
+    rotulo.textContent = referencia
+      ? 'Origem: referência do perfil oficial (não é uma medição)'
+      : 'Origem: medição da bobina';
+  }
+  const textoAceite = $('#cal-aceite-texto');
+  if (textoAceite) {
+    textoAceite.textContent = referencia
+      ? 'Confirmo que estes valores são uma referência do perfil oficial (não uma medição desta bobina) e aceito usá-los nas propostas.'
+      : 'Confirmo que estes valores foram medidos nesta bobina e aceito usá-los nas propostas.';
+  }
+  const aviso = $('#cal-referencia-aviso');
+  if (aviso) aviso.classList.toggle('oculto', !referencia);
+  const checkAceite = $('#cal-aceite');
+  if (checkAceite) checkAceite.checked = false;
+}
+
 function limparFormCalibracao(manterSlot = true) {
   const form = $('#calib-form');
   if (!form) return;
@@ -3351,6 +3380,9 @@ function limparFormCalibracao(manterSlot = true) {
     const el = document.getElementById(id);
     if (el) el.value = '';
   }
+  definirOrigemCalibracao('medicao', null);
+  const estadoRef = $('#cal-referencia-estado');
+  if (estadoRef) { estadoRef.textContent = ''; estadoRef.classList.add('oculto'); }
   const picker = $('#cal-cor-picker');
   if (picker) picker.value = '#ffffff';
   $('#cal-data').value = hojeISO();
@@ -3398,6 +3430,8 @@ function carregarCalibracaoNoFormulario(cal, confirmarBobina) {
   $('#cal-fonte').value = cal.fonte || '';
   $('#cal-data').value = cal.data || hojeISO();
   $('#cal-aceite').checked = true;
+  definirOrigemCalibracao(cal.origem || 'medicao', cal.perfil_oficial || null);
+  $('#cal-aceite').checked = true;
   const status = $('#calib-estado');
   if (status) {
     status.className = 'estado-operacao';
@@ -3407,6 +3441,127 @@ function carregarCalibracaoNoFormulario(cal, confirmarBobina) {
   }
   try { form.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { /* opcional */ }
   setTimeout(() => { try { $('#cal-slot').focus({ preventScroll: true }); } catch (e) { /* opcional */ } }, 60);
+}
+
+/* Ajuda contextual das calibrações: informativa, nunca altera valores nem o payload. */
+const AJUDA_CALIBRACAO = {
+  temp: 'Temperatura normal do bico durante a impressão. Obtém-na da embalagem/ficha do filamento, do perfil oficial do slicer ou de uma torre de temperatura. Se não tiveres a certeza, não a guardes como valor medido.',
+  temp1: 'Temperatura do bico na primeira camada; por vezes usa-se alguns graus acima da restante impressão para melhorar a adesão à mesa. Sem indicação específica, usa o mesmo valor da temperatura do bico ou o valor do perfil oficial.',
+  flow: 'Multiplicador de extrusão: 1,000 = quantidade nominal de filamento. Valores abaixo de 1 depositam menos material; acima de 1 depositam mais. Obtém-se com um teste de fluxo no slicer. Não é o fluxo máximo.',
+  flowmax: 'Fluxo volumétrico máximo (mm³/s) que o bico e o hotend conseguem extrudir de forma fiável. Vem da ficha do filamento ou de um teste de fluxo máximo; sobe gradualmente e confirma a extrusão.',
+  pa: 'Compensação da pressão atrasada no hotend, para cantos e mudanças de velocidade. Usa o valor do teste de Pressure Advance/Linear Advance no slicer/firmware; o método e as unidades dependem do slicer e da impressora.',
+  fonte: 'Registo obrigatório de como obtiveste estes valores (ex.: torre de temperatura, teste de fluxo, ficha do filamento ou perfil oficial). Ajuda a distinguir uma medição tua de uma referência.',
+  nome: 'Nome curto para reconheceres esta calibração na lista (ex.: PETG azul 0.25 medido). Não altera os valores nem o que é aplicado.',
+  guia: 'Não sabes que valor colocar? Passa o rato ou toca no ? ao lado de cada campo.',
+  aviso: 'A aplicação não mede valores nem altera o slicer. Usa valores do filamento, do perfil oficial ou de testes de calibração.',
+};
+
+const ajudasCalibracao = new Set();
+
+function fecharAjudasCalibracao(excetoCampo, devolverFoco = false) {
+  let fechou = false;
+  for (const ajuda of Array.from(ajudasCalibracao)) {
+    if (!document.contains(ajuda.campo)) {
+      ajudasCalibracao.delete(ajuda);
+      continue;
+    }
+    if (excetoCampo && ajuda.campo === excetoCampo) continue;
+    if (!ajuda.caixa.hidden) fechou = true;
+    ajuda.esconder(devolverFoco);
+  }
+  return fechou;
+}
+
+document.addEventListener('click', (ev) => {
+  for (const ajuda of Array.from(ajudasCalibracao)) {
+    if (!document.contains(ajuda.campo)) {
+      ajudasCalibracao.delete(ajuda);
+      continue;
+    }
+    if (!ajuda.caixa.hidden && !ajuda.campo.contains(ev.target)) ajuda.esconder(false);
+  }
+}, true);
+
+function anexarAjudaCalibracao(campo, id, rotuloVisivel, rotuloAria, texto) {
+  const ajudaId = `${id}-ajuda`;
+  const botaoId = `${id}-ajuda-btn`;
+  const botao = h('button', {
+    type: 'button', class: 'calib-ajuda-btn', id: botaoId,
+    'aria-label': `Explicar ${rotuloAria}`,
+    'aria-expanded': 'false',
+    'aria-controls': ajudaId,
+    'aria-describedby': ajudaId,
+  }, '?');
+  const caixa = h('div', {
+    class: 'calib-ajuda', id: ajudaId, role: 'tooltip', tabindex: '0', hidden: true,
+  }, texto);
+  const rotulo = h('div', { class: 'calib-campo-rotulo' }, h('label', { for: id }, rotuloVisivel), botao);
+  campo.append(rotulo, caixa);
+
+  const estadoAjuda = { fixado: false, aberto: false, suprimirFoco: false };
+  const mostrar = () => {
+    if (estadoAjuda.aberto) return;
+    estadoAjuda.aberto = true;
+    caixa.hidden = false;
+    botao.setAttribute('aria-expanded', 'true');
+  };
+  const esconder = (devolverFoco = false) => {
+    estadoAjuda.fixado = false;
+    if (estadoAjuda.aberto) {
+      estadoAjuda.aberto = false;
+      caixa.hidden = true;
+      botao.setAttribute('aria-expanded', 'false');
+    }
+    if (devolverFoco) {
+      const ativo = document.activeElement;
+      if (ativo === caixa || ativo === document.body || ativo === null) {
+        estadoAjuda.suprimirFoco = true;
+        try { botao.focus(); } catch (e) { /* opcional */ }
+        estadoAjuda.suprimirFoco = false;
+      }
+    }
+  };
+
+  botao.addEventListener('pointerenter', (ev) => {
+    if (ev.pointerType === 'mouse' && !estadoAjuda.fixado) mostrar();
+  });
+  botao.addEventListener('focus', () => { if (!estadoAjuda.fixado && !estadoAjuda.suprimirFoco) mostrar(); });
+  caixa.addEventListener('focus', () => { if (!estadoAjuda.fixado) mostrar(); });
+  botao.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (estadoAjuda.fixado) esconder();
+    else {
+      estadoAjuda.fixado = true;
+      mostrar();
+    }
+  });
+  campo.addEventListener('pointerleave', (ev) => {
+    if (ev.pointerType === 'mouse' && !estadoAjuda.fixado && !campo.contains(document.activeElement)) esconder();
+  });
+  campo.addEventListener('focusout', (ev) => {
+    if (!estadoAjuda.fixado && !(ev.relatedTarget && campo.contains(ev.relatedTarget))) esconder();
+  });
+  campo.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && estadoAjuda.aberto) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      esconder(true);
+    }
+  });
+
+  ajudasCalibracao.add({ campo, caixa, esconder });
+  return { rotulo, botao, caixa };
+}
+
+function campoNumericoCalibracao(id, rotuloVisivel, rotuloAria, min, max, step, textoAjuda) {
+  const campo = h('div', { class: 'campo calib-campo-com-ajuda' });
+  anexarAjudaCalibracao(campo, id, rotuloVisivel, rotuloAria, textoAjuda);
+  campo.append(h('input', {
+    type: 'number', id, step, min, max, required: true, inputmode: 'decimal',
+    'aria-describedby': `${id}-ajuda`,
+  }));
+  return campo;
 }
 
 function renderPainelCalibracoes(painel) {
@@ -3419,6 +3574,7 @@ function renderPainelCalibracoes(painel) {
         h('p', { class: 'aba-ajuda', style: { marginBottom: '0' } }, 'Uma calibração aceite liga-se a um slot, material, bico, marca e cor. Prevalece sobre o perfil oficial e sobre a IA.'))));
   painel.append(h('p', { class: 'aba-ajuda' }, 'Só uma calibração aceite e ligada à bobina atual desbloqueia PLA+ 0.25 e PETG 0.25. Se a bobina mudar, confirma a mudança antes de a usares.'));
   painel.append(h('p', { class: 'aba-ajuda' }, `As calibrações são guardadas para a impressora selecionada (${rotuloImpressoraAtual()}). Uma calibração de outra impressora fica inativa e não é aplicada.`));
+  painel.append(h('p', { class: 'aba-ajuda' }, 'Podes preencher os campos com os valores do perfil oficial do slicer como referência (botão «Usar perfil oficial como referência»). Esses valores ficam marcados como referência oficial e não como medição desta bobina; revê-os e confirma a aceitação.'));
 
   const inativas = cals.filter((c) => !estadoCalibracaoLocal(c, estado.slots).ativa);
   if (inativas.length) {
@@ -3439,9 +3595,11 @@ function renderPainelCalibracoes(painel) {
     for (const c of cals) {
       const info = estadoCalibracaoLocal(c, estado.slots);
       const card = h('article', { class: `cartao-calib${info.ativa ? '' : ' alerta'}` });
+      const referencia = c.origem === 'referencia_oficial';
       const titulo = h('div', { class: 'calib-titulo' },
         h('strong', {}, c.nome || 'Calibração'),
         badge(`Slot ${c.slot} · ${c.material} · ${c.bico_mm} mm`, 'info'),
+        badge(referencia ? 'Referência oficial' : 'Medição', referencia ? 'info' : 'ok'),
         badge(info.ativa ? 'Ativa' : 'Inativa', info.ativa ? 'ok' : 'aviso'));
       const acoes = h('div', { class: 'calib-acoes' });
       if (!info.ativa && info.motivo === 'bobina') {
@@ -3466,9 +3624,25 @@ function renderPainelCalibracoes(painel) {
   }
   painel.append(lista);
 
+  painel.append(h('div', { class: 'calib-ajuda-guia', id: 'calib-ajuda-guia' },
+    h('p', {}, AJUDA_CALIBRACAO.guia),
+    h('p', {}, AJUDA_CALIBRACAO.aviso)));
+
   const form = h('form', { id: 'calib-form', class: 'calib-form', autocomplete: 'off' });
   form.append(h('input', { type: 'hidden', id: 'cal-id' }));
+  form.append(h('input', { type: 'hidden', id: 'cal-origem', value: 'medicao' }));
+  form.append(h('input', { type: 'hidden', id: 'cal-perfil-oficial', value: '' }));
   form.append(h('h4', { id: 'calib-form-titulo' }, 'Nova calibração'));
+  form.append(h('div', { class: 'calib-referencia' },
+    h('div', { class: 'calib-referencia-acoes' },
+      h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', id: 'btn-usar-perfil-oficial' },
+        'Usar perfil oficial como referência')),
+    h('p', { class: 'ajuda' },
+      'Preenche os campos com os valores do perfil oficial do slicer para o material, bico e impressora escolhidos. Fica marcada como referência oficial, não como medição desta bobina; revê os valores e confirma a aceitação para guardar.'),
+    h('p', { class: 'calib-origem', id: 'cal-origem-rotulo' }, 'Origem: medição da bobina'),
+    h('p', { class: 'calib-referencia-estado oculto', id: 'cal-referencia-estado', role: 'status', 'aria-live': 'polite' }),
+    h('p', { class: 'calib-referencia-aviso oculto', id: 'cal-referencia-aviso' },
+      'Referência oficial carregada. Não são valores medidos nesta bobina; revê-os e confirma a aceitação.')));
   const g1 = h('div', { class: 'form-grelha tres' });
   const selectSlot = h('select', { id: 'cal-slot', required: true });
   selectSlot.append(h('option', { value: '1' }, 'Slot 1'));
@@ -3482,7 +3656,13 @@ function renderPainelCalibracoes(painel) {
   form.append(g1);
 
   const g2 = h('div', { class: 'form-grelha tres', style: { marginTop: '14px' } });
-  g2.append(h('div', { class: 'campo campo-span2' }, h('label', { for: 'cal-nome' }, 'Nome da calibração'), h('input', { type: 'text', id: 'cal-nome', maxlength: '80', placeholder: 'Ex.: PETG azul 0.25 medido', autocomplete: 'off' })));
+  const campoNome = h('div', { class: 'campo campo-span2 calib-campo-com-ajuda' });
+  anexarAjudaCalibracao(campoNome, 'cal-nome', 'Nome da calibração', 'Nome da calibração', AJUDA_CALIBRACAO.nome);
+  campoNome.append(h('input', {
+    type: 'text', id: 'cal-nome', maxlength: '80', placeholder: 'Ex.: PETG azul 0.25 medido',
+    autocomplete: 'off', 'aria-describedby': 'cal-nome-ajuda',
+  }));
+  g2.append(campoNome);
   g2.append(h('div', { class: 'campo' }, h('label', { for: 'cal-data' }, 'Data da medição'), h('input', { type: 'date', id: 'cal-data', required: true })));
   form.append(g2);
 
@@ -3495,23 +3675,27 @@ function renderPainelCalibracoes(painel) {
   form.append(g3);
 
   const g4 = h('div', { class: 'form-grelha tres', style: { marginTop: '14px' } });
-  const numero = (id, rotulo, min, max, step) => h('div', { class: 'campo' },
-    h('label', { for: id }, rotulo),
-    h('input', { type: 'number', id, step, min, max, required: true, inputmode: 'decimal' }));
-  g4.append(numero('cal-temp', 'Temperatura do bico (°C)', '150', '350', '1'));
-  g4.append(numero('cal-temp1', 'Temperatura da 1.ª camada (°C)', '150', '350', '1'));
-  g4.append(numero('cal-flow', 'Flow ratio', '0.3', '2', '0.001'));
-  g4.append(numero('cal-flowmax', 'Fluxo máximo (mm³/s)', '0.1', '100', '0.1'));
-  g4.append(numero('cal-pa', 'Pressure advance', '0', '2', '0.001'));
+  g4.append(campoNumericoCalibracao('cal-temp', 'Temperatura do bico (°C)', 'Temperatura do bico', '150', '350', '1', AJUDA_CALIBRACAO.temp));
+  g4.append(campoNumericoCalibracao('cal-temp1', 'Temperatura da 1.ª camada (°C)', 'Temperatura da 1.ª camada', '150', '350', '1', AJUDA_CALIBRACAO.temp1));
+  g4.append(campoNumericoCalibracao('cal-flow', 'Flow ratio', 'Flow ratio', '0.3', '2', '0.001', AJUDA_CALIBRACAO.flow));
+  g4.append(campoNumericoCalibracao('cal-flowmax', 'Fluxo máximo (mm³/s)', 'Fluxo máximo', '0.1', '100', '0.1', AJUDA_CALIBRACAO.flowmax));
+  g4.append(campoNumericoCalibracao('cal-pa', 'Pressure advance', 'Pressure advance', '0', '2', '0.001', AJUDA_CALIBRACAO.pa));
   form.append(g4);
 
   const g5 = h('div', { class: 'form-grelha', style: { marginTop: '14px' } });
-  g5.append(h('div', { class: 'campo' }, h('label', { for: 'cal-fonte' }, 'Fonte / como foi medido'), h('input', { type: 'text', id: 'cal-fonte', maxlength: '400', placeholder: 'Ex.: torre de temperatura + teste de fluxo no slicer', required: true, autocomplete: 'off' })));
+  const campoFonte = h('div', { class: 'campo calib-campo-com-ajuda' });
+  anexarAjudaCalibracao(campoFonte, 'cal-fonte', 'Fonte / como foi medido', 'Fonte / como foi medido', AJUDA_CALIBRACAO.fonte);
+  campoFonte.append(h('input', {
+    type: 'text', id: 'cal-fonte', maxlength: '400',
+    placeholder: 'Ex.: torre de temperatura + teste de fluxo no slicer',
+    required: true, autocomplete: 'off', 'aria-describedby': 'cal-fonte-ajuda',
+  }));
+  g5.append(campoFonte);
   form.append(g5);
 
   const checkAceite = h('input', { type: 'checkbox', id: 'cal-aceite' });
   form.append(h('label', { class: 'check destaque', for: 'cal-aceite' }, checkAceite,
-    h('span', {}, 'Confirmo que estes valores foram medidos nesta bobina e aceito usá-los nas propostas.')));
+    h('span', { id: 'cal-aceite-texto' }, 'Confirmo que estes valores foram medidos nesta bobina e aceito usá-los nas propostas.')));
   const checkConfirmar = h('input', { type: 'checkbox', id: 'cal-confirmar' });
   form.append(h('label', { class: 'check aviso-bobina', for: 'cal-confirmar' }, checkConfirmar,
     h('span', {}, 'A bobina mudou: confirmo que quero substituir a calibração antiga pela bobina atual (marca e cor acima).')));
@@ -3519,6 +3703,66 @@ function renderPainelCalibracoes(painel) {
   const btnSalvar = h('button', { class: 'btn btn-primario', type: 'submit', id: 'btn-guardar-calib' }, 'Guardar calibração aceite');
   const btnLimpar = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-limpar-calib' }, 'Limpar formulário');
   btnLimpar.addEventListener('click', () => { limparFormCalibracao(true); });
+  const btnPerfilOficial = form.querySelector('#btn-usar-perfil-oficial');
+  if (btnPerfilOficial) {
+    btnPerfilOficial.addEventListener('click', async () => {
+      if (btnPerfilOficial.disabled) return;
+      const material = ($('#cal-material') && $('#cal-material').value) || '';
+      const bico = ($('#cal-bico') && $('#cal-bico').value) || '';
+      const impressora = impressoraBaseAtual();
+      const estadoReferencia = $('#cal-referencia-estado');
+      btnPerfilOficial.disabled = true;
+      btnPerfilOficial.setAttribute('aria-busy', 'true');
+      if (estadoReferencia) {
+        estadoReferencia.classList.remove('oculto');
+        estadoReferencia.textContent = 'A ler o perfil oficial do slicer…';
+      }
+      try {
+        const resp = await api('GET', `/api/calibracoes/perfil-oficial?material=${encodeURIComponent(material)}&bico_mm=${encodeURIComponent(bico)}&impressora=${encodeURIComponent(impressora)}`);
+        const perfil = resp && resp.perfil;
+        if (!perfil || !perfil.valores) throw new Error('A resposta não trouxe valores do perfil oficial.');
+        const ids = {
+          temperatura_c: 'cal-temp',
+          temperatura_primeira_camada_c: 'cal-temp1',
+          flow_ratio: 'cal-flow',
+          fluxo_maximo_mm3_s: 'cal-flowmax',
+          pressure_advance: 'cal-pa',
+        };
+        for (const [campo, id] of Object.entries(ids)) {
+          const el = document.getElementById(id);
+          if (!el || perfil.valores[campo] === undefined || perfil.valores[campo] === null) continue;
+          el.value = String(perfil.valores[campo]);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        const idioma = window.Preparar3MFIdioma;
+        const traduzir = (texto) => (idioma && typeof idioma.traduzir === 'function' ? idioma.traduzir(texto) : texto);
+        const fonte = $('#cal-fonte');
+        if (fonte) {
+          fonte.value = `${traduzir('Perfil oficial')}: ${perfil.nome_perfil || perfil.perfil || ''} — ${traduzir('referência, não medição')}`;
+          fonte.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        definirOrigemCalibracao('referencia_oficial', {
+          nome: perfil.nome_perfil || perfil.perfil || '',
+          slicer: perfil.slicer || '',
+          marca: perfil.marca || '',
+          material: perfil.material || material,
+          bico_mm: perfil.bico_mm || bico,
+          impressora: perfil.impressora || impressora,
+          fonte_perfis: perfil.fonte_perfis || '',
+        });
+        if (estadoReferencia) estadoReferencia.textContent = 'Valores de referência do perfil oficial carregados.';
+      } catch (e) {
+        if (estadoReferencia) {
+          estadoReferencia.textContent = limparMensagem(e && e.message)
+            || 'Não consegui ler o perfil oficial do slicer para este material/bico/impressora.';
+        }
+        if (e && (e.codigo === 'sem-servidor' || e.status >= 500)) mostrarErro(e, { contexto: 'calibracoes' });
+      } finally {
+        btnPerfilOficial.disabled = false;
+        btnPerfilOficial.removeAttribute('aria-busy');
+      }
+    });
+  }
   form.append(h('div', { class: 'operacao-linha' }, btnSalvar, btnLimpar));
   form.addEventListener('submit', salvarCalibracaoPainel);
   selectSlot.addEventListener('change', () => {
@@ -3528,8 +3772,8 @@ function renderPainelCalibracoes(painel) {
       preencherBobinaCalibComSlot(Number(selectSlot.value) || 1);
     }
   });
-  const picker = $('#cal-cor-picker');
-  const corTexto = $('#cal-cor');
+  const picker = form.querySelector('#cal-cor-picker');
+  const corTexto = form.querySelector('#cal-cor');
   if (picker && corTexto) {
     picker.addEventListener('input', () => { corTexto.value = picker.value; });
     corTexto.addEventListener('input', () => {
@@ -3555,10 +3799,25 @@ async function salvarCalibracaoPainel(ev) {
   if (estado.avancado.calibSalvando) return;
   const form = $('#calib-form');
   if (!form) return;
+  const origem = origemCalibracaoAtual();
+  let perfilOficial = null;
+  if (origem === 'referencia_oficial') {
+    try {
+      perfilOficial = JSON.parse(($('#cal-perfil-oficial') && $('#cal-perfil-oficial').value) || 'null');
+    } catch (e) { perfilOficial = null; }
+  }
   const checkAceite = $('#cal-aceite');
   if (!checkAceite || !checkAceite.checked) {
-    mostrarEstadoCalib('erro', 'Falta a aceitação explícita', 'Marca a confirmação de que estes valores foram medidos nesta bobina. Sem isso, a calibração não é guardada.');
+    const aviso = origem === 'referencia_oficial'
+      ? 'Marca a confirmação de referência oficial: estes valores não são uma medição desta bobina. Sem isso, a referência não é guardada.'
+      : 'Marca a confirmação de que estes valores foram medidos nesta bobina. Sem isso, a calibração não é guardada.';
+    mostrarEstadoCalib('erro', 'Falta a aceitação explícita', aviso);
     if (checkAceite) { try { checkAceite.focus(); } catch (e) { /* opcional */ } }
+    return;
+  }
+  if (origem === 'referencia_oficial' && (!perfilOficial || !perfilOficial.nome)) {
+    mostrarEstadoCalib('erro', 'Falta o perfil oficial de referência',
+      'Usa o botão «Usar perfil oficial como referência» novamente para carregar os metadados do perfil oficial.');
     return;
   }
   if (!form.reportValidity()) return;
@@ -3589,6 +3848,8 @@ async function salvarCalibracaoPainel(ev) {
     aceite: true,
     confirmar_mudanca_bobina: Boolean($('#cal-confirmar') && $('#cal-confirmar').checked),
   };
+  payload.origem = origem;
+  if (origem === 'referencia_oficial') payload.perfil_oficial = perfilOficial;
   const id = $('#cal-id').value;
   if (id) payload.id = id;
   else payload.impressora = impressoraBaseAtual();
@@ -3634,8 +3895,13 @@ async function salvarCalibracaoPainel(ev) {
     mostrarEstadoCalib('aviso', 'Calibração guardada, mas inativa', motivoInatividadeCalib(atual, estado.slots) || 'A bobina indicada não coincide com o slot atual.');
     toast('Calibração guardada, mas ainda não está ativa.', 'ok', 6000);
   } else {
-    mostrarEstadoCalib('ok', '', 'Calibração aceite guardada e ligada à bobina.');
-    toast('Calibração guardada. A calibração aceite prevalece sobre as regras e a IA.');
+    if (origem === 'referencia_oficial') {
+      mostrarEstadoCalib('ok', '', 'Referência oficial aceite guardada e ligada à bobina.');
+      toast('Referência oficial guardada. Prevalece sobre as regras e a IA.');
+    } else {
+      mostrarEstadoCalib('ok', '', 'Calibração aceite guardada e ligada à bobina.');
+      toast('Calibração guardada. A calibração aceite prevalece sobre as regras e a IA.');
+    }
   }
 }
 
@@ -5076,6 +5342,7 @@ document.addEventListener('keydown', (ev) => {
   const digitando = alvo && (alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA'
     || alvo.tagName === 'SELECT' || alvo.isContentEditable);
   if (ev.key === 'Escape') {
+    if (fecharAjudasCalibracao(null, true)) { ev.preventDefault(); return; }
     const caixa = document.getElementById('ajuda-atalhos');
     if (caixa) caixa.remove();
     return;

@@ -2,7 +2,7 @@
 
 **English** | [Português](README.pt.md)
 
-Preparar 3MF **0.7.0 (revision 7)** is a local tool for getting `.3mf` and `.stl` files ready for 3D
+Preparar 3MF **0.7.1 (revision 8)** is a local tool for getting `.3mf` and `.stl` files ready for 3D
 printers. It supports **Anycubic** through official profiles from Anycubic Slicer Next (bundled copies
 are used as a fallback; the default is the Kobra S1 Max Combo with ACE 2 Pro) and **Bambu Lab**
 through official profiles from a local Bambu Studio installation. It also supports **Creality**,
@@ -24,11 +24,11 @@ project. Slicing the final job and printing are actions you take in the slicer.
 
 ## Download
 
-The latest published prebuilt packages are v0.7.0 (revision 7), available on the
-[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.0): a Windows
+The latest published prebuilt packages are v0.7.1 (revision 8), available on the
+[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.1): a Windows
 x64 ZIP, a Linux x64 AppImage and tar, and `SHA256SUMS.txt`. The release notes list the SHA-256
-hashes. The packages do not include user data. Earlier v0.6.0 (revision 6) and v0.5.0 (revision 5)
-releases remain available on their own release pages.
+hashes. The packages do not include user data. Earlier v0.7.0 (revision 7), v0.6.0 (revision 6) and
+v0.5.0 (revision 5) releases remain available on their own release pages.
 
 ## Documentation languages
 
@@ -82,7 +82,18 @@ and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) rem
 - **Rules and calibrations.** You can edit rules for objectives and conservative safety limits.
   Accepted calibrations (temperature, flow ratio, volumetric flow, pressure advance) are kept per
   spool and apply to the selected printer and brand, material and nozzle; older calibrations without
-  a printer or brand are treated as S1 Max / Anycubic calibrations.
+  a printer or brand are treated as S1 Max / Anycubic calibrations. Each technical calibration field
+  has a `?` button with short help in Portuguese, English and French (opens on hover, keyboard focus
+  or click/tap; closes with Esc or a click outside) explaining where the value should come from —
+  filament packaging/datasheet, official slicer profile or a calibration test (temperature tower,
+  flow test, Pressure Advance/Linear Advance). The source field is mandatory, the help is
+  informative only, and the app never measures values or changes the slicer. The **Use official
+  profile as reference** button reads the slicer's official filament profile for the selected
+  printer, material and nozzle and fills the form; the saved entry is marked as an official
+  reference (not a spool measurement), has its own confirmation text and stores the profile
+  metadata. A complete official reference is required: if the profile does not define any field, the
+  button reports it and does not invent values. After confirmation, an official reference can be
+  applied to proposals and stays distinguishable from a user measurement in the list and plan.
 - **Optional AI.** OpenAI, Anthropic, Google Gemini, DeepSeek and OpenRouter are supported. Without a
   key the app uses local rules only and makes no network request. With a key, the provider gets a
   compact summary, not the model file or its path, and answers must pass strict schema and limit
@@ -289,7 +300,7 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-The full suite (234 tests) passed on Windows with Python 3.12.10, Anycubic Slicer Next 2.0.0.7,
+The full suite (245 tests) passed on Windows with Python 3.12.10, Anycubic Slicer Next 2.0.0.7,
 Bambu Studio 02.09.02.65 and OrcaSlicer 2.5.5. Its headless integration tests require the matching
 slicer CLI and official profiles; `test_marcas.py` and `test_orca.py` skip their real slicer tests
 when the corresponding installation is absent and use synthetic fixtures for the adapter logic in

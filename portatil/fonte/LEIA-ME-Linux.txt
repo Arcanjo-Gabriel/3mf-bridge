@@ -1,4 +1,4 @@
-Preparar 3MF 0.7.0 — Linux (AppImage)
+Preparar 3MF 0.7.1 — Linux (AppImage)
 =====================================
 
 Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
@@ -13,7 +13,7 @@ ou Français. A escolha fica guardada para as próximas aberturas.
 
 FICHEIROS
 ---------
-- Preparar3MF-0.7.0-x86_64.AppImage — a aplicação.
+- Preparar3MF-0.7.1-x86_64.AppImage — a aplicação.
 - Preparar3MF-MCP — executável de consola para o servidor MCP (faz parte da
   aplicação; não é preciso abri-lo à mão).
 - _internal_mcp/ — runtime do executável MCP; tem de ficar ao lado dele.
@@ -64,6 +64,30 @@ pasta" abre a pasta de dados; no resultado há "Abrir pasta" da saída.
 
 Calibrações, regras, histórico, detalhes, IA, ligações e Slicer ficam em
 Avançado. Os erros dizem o que fazer.
+
+CALIBRAÇÕES
+-----------
+Em Avançado > Calibrações podes guardar valores medidos por bobina ou uma
+referência do perfil oficial do slicer. Cada campo
+técnico — Temperatura do bico, Temperatura da 1.ª camada, Flow ratio, Fluxo
+máximo (mm³/s), Pressure advance e Fonte / como foi medido — tem um botão «?»
+ao lado do nome. A ajuda abre ao passar o rato, ao receber foco por teclado ou
+ao tocar/clicar; fecha com Esc ou com um clique fora. A Fonte é obrigatória e
+regista como obtiveste os valores. Usa dados da embalagem/ficha do filamento,
+do perfil oficial do slicer ou de testes de calibração (torre de temperatura,
+teste de fluxo, Pressure Advance/Linear Advance); não inventes valores nem
+guardes como medido aquilo de que não tens a certeza. A aplicação não mede
+valores nem altera o slicer: só guarda e aplica a calibração aceite que
+confirmaste. A ajuda é informativa e não altera os campos, a validação nem o
+que é enviado ao servidor.
+
+O botão «Usar perfil oficial como referência» lê os valores do perfil oficial do
+slicer para o material, bico e impressora escolhidos e preenche os campos. A
+calibração fica marcada como Referência oficial (não é uma medição desta
+bobina), com texto de confirmação próprio. Se o perfil oficial não existir ou
+não declarar todos os campos, o botão não inventa valores e explica o que
+falta. Uma referência aceite pode ser aplicada nas propostas, mas a lista e o
+plano mostram que a origem é uma referência, não uma medição da bobina.
 
 No Linux, o Slicer Next e o Bambu Studio podem não estar instalados/testados. Sem slicer, a
 validação estrutural passa mas não há fatiamento de teste nem abertura; o
@@ -193,7 +217,7 @@ CLIQUES PARA CONFIRMAR NO SLICER
 
 LIMITAÇÕES DESTA ENTREGA
 ------------------------
-- A suite automática tem 234 testes; inclui comparação Orca lida depois de
+- A suite automática tem 245 testes; inclui comparação Orca lida depois de
   CONFIG_BLOCK_END, cortes oblíquos/múltiplos, conectores e presets, 3MF
   pintado de peça única, preview/relatórios, lote, presets, histórico,
   comparação, migração/rollback, catálogo Orca configurável e rejeição de
@@ -230,5 +254,4 @@ LIMITAÇÕES DESTA ENTREGA
   a impressão física e o comportamento CFS/MMU/multicor continuam por validar.
 - O browser é um componente do sistema; o instalador não traz nenhum.
 
-Versão 0.7.0 (preparação local; ainda não publicada) — ver estado.md para
-evidências, testes e lista completa.
+Versão 0.7.1 — ver estado.md para evidências, testes e lista completa.

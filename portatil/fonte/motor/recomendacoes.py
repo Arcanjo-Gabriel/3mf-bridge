@@ -432,26 +432,43 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
 
     conflitos_calibracao: list[dict] = []
     if calibracao:
+        referencia_cal = str(calibracao.get("origem") or "medicao") == "referencia_oficial"
         if "pressure_advance" in calibracao and not any(ln.get("chave") == "pressure_advance" for ln in linhas):
             linhas.append(_linha(
                 "pressure_advance", "Pressure advance", None, "×", calibracao["pressure_advance"],
-                motivo="Medição aceite do utilizador; o perfil oficial não declara pressure advance.",
+                motivo=(
+                    "Referência oficial aceite do utilizador; o perfil não declara pressure advance."
+                    if referencia_cal
+                    else "Medição aceite do utilizador; o perfil oficial não declara pressure advance."
+                ),
             ))
         linhas, conflitos_calibracao = aplicar_em_linhas(linhas, calibracao)
         if calibracao["material"] == "PLA+" and calibracao["bico_mm"] == "0.25":
             avisos.append({
                 "codigo": "plaper-025-calibrado", "nivel": "info",
-                "mensagem": "PLA+ 0.25 mm desbloqueado por uma calibração aceite deste slot; a base oficial é PLA 0.25 e os valores medidos são os da tua calibração. Confirma o resultado no Slicer antes de imprimir.",
+                "mensagem": (
+                    "PLA+ 0.25 mm desbloqueado por uma referência oficial aceite deste slot; a base oficial é PLA 0.25 e os valores vêm do perfil oficial de referência. Confirma o resultado no Slicer antes de imprimir."
+                    if referencia_cal
+                    else "PLA+ 0.25 mm desbloqueado por uma calibração aceite deste slot; a base oficial é PLA 0.25 e os valores medidos são os da tua calibração. Confirma o resultado no Slicer antes de imprimir."
+                ),
             })
         if conflitos_calibracao:
             detalhes = "; ".join(f"{c['rotulo']}: oficial {c['oficial']} → calibração {c['calibracao']}" for c in conflitos_calibracao)
             avisos.append({
                 "codigo": "calibracao-difere-do-oficial", "nivel": "aviso",
-                "mensagem": f"A calibração aceite do slot {slot_n} difere do perfil oficial: {detalhes}. O plano usa a calibração e mantém o valor oficial visível na tabela.",
+                "mensagem": (
+                    f"A referência oficial aceite do slot {slot_n} difere do perfil oficial: {detalhes}. O plano usa a referência e mantém o valor oficial visível na tabela."
+                    if referencia_cal
+                    else f"A calibração aceite do slot {slot_n} difere do perfil oficial: {detalhes}. O plano usa a calibração e mantém o valor oficial visível na tabela."
+                ),
             })
         avisos.append({
             "codigo": "calibracao-aplicada", "nivel": "info",
-            "mensagem": f"Calibração aceite do slot {slot_n} ({calibracao['nome'] or 'sem apelido'}) aplicada à proposta: {calibracao['fonte']} ({calibracao['data']}).",
+            "mensagem": (
+                f"Referência oficial aceite do slot {slot_n} ({calibracao['nome'] or 'sem apelido'}) aplicada à proposta: {calibracao['fonte']} ({calibracao['data']}). Não é uma medição desta bobina."
+                if referencia_cal
+                else f"Calibração aceite do slot {slot_n} ({calibracao['nome'] or 'sem apelido'}) aplicada à proposta: {calibracao['fonte']} ({calibracao['data']})."
+            ),
         })
 
     if material != "PETG" and objetivo == "exterior":
@@ -499,7 +516,10 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
         fonte["calibracao"] = {
             "id": calibracao["id"], "slot": calibracao["slot"], "data": calibracao["data"],
             "fonte": calibracao["fonte"], "perfil_base": _perfil_base_calibracao(material, bico, base_imp),
+            "origem": calibracao.get("origem") or "medicao",
         }
+        if calibracao.get("perfil_oficial"):
+            fonte["calibracao"]["perfil_oficial"] = calibracao["perfil_oficial"]
     return {
         "disponivel": True, "tipo": "stl", "bico_mm": bico, "material": material, "slot_material": slot_n,
         "objetivo": objetivo, "objetivo_rotulo": obj["rotulo"],

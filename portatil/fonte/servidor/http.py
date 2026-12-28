@@ -66,7 +66,7 @@ class AplicacaoHTTP(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Preparar3MF/0.7.0"
+    server_version = "Preparar3MF/0.7.1"
     sys_version = ""
 
     # Não registar a linha de pedido: o URL de arranque contém o token.
@@ -304,6 +304,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._enviar_json(200, {"ok": True, "slots": servico.ler_slots()}); return
             if rota == "/api/regras":
                 self._enviar_json(200, {"ok": True, **servico.ler_regras_texto()}); return
+            if rota == "/api/calibracoes/perfil-oficial":
+                qs = urllib.parse.parse_qs(u.query)
+                material = (qs.get("material") or [""])[0]
+                bico = (qs.get("bico_mm") or qs.get("bico") or [""])[0]
+                impressora = (qs.get("impressora") or [""])[0] or None
+                self._enviar_json(200, {"ok": True, "perfil": servico.perfil_oficial_calibracao(material, bico, impressora)}); return
             if rota == "/api/calibracoes":
                 self._enviar_json(200, {"ok": True, **servico.calibracoes_resumo()}); return
             if rota == "/api/ia/config":

@@ -61,7 +61,7 @@ def main() -> int:
         post = {"Cookie": cookie, "X-Preparar3mf": "1"}; base_h = {"Cookie": cookie}
         conn = http.client.HTTPConnection("127.0.0.1", porta, timeout=300)
         st, _, d = req(conn, "GET", "/api/saude", base_h); saude = json.loads(d)
-        assert st == 200 and saude["versao"] == "0.7.0", saude
+        assert st == 200 and saude["versao"] == "0.7.1", saude
         ev["dados_dir"] = saude["dados_dir"]; ev["migracao"] = json.loads(req(conn, "GET", "/api/migracao", base_h)[2]).get("migracao")
         ev["assistente_concluido"] = saude.get("assistente_concluido")
         for harness in ("dsh", "claude", "antigravity"):

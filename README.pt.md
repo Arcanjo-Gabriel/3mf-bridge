@@ -2,7 +2,7 @@
 
 [English](README.md) | **Português**
 
-O Preparar 3MF **0.7.0 (revisão 7)** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
+O Preparar 3MF **0.7.1 (revisão 8)** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
 para impressoras 3D. Suporta **Anycubic** através dos perfis oficiais do Anycubic Slicer Next (as
 cópias incluídas são usadas como alternativa; por omissão, a Kobra S1 Max Combo com ACE 2 Pro) e
 **Bambu Lab** através dos perfis oficiais de uma instalação local do Bambu Studio. Também suporta
@@ -26,11 +26,12 @@ ações que tomas no slicer.
 
 ## Download
 
-Os pacotes pré-compilados **publicados** mais recentes são os da v0.7.0 (revisão 7), disponíveis na
-[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.0):
+Os pacotes pré-compilados **publicados** mais recentes são os da v0.7.1 (revisão 8), disponíveis na
+[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.1):
 um ZIP para Windows x64, um AppImage e um tar para Linux x64, e `SHA256SUMS.txt`. As notas da release
-listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.6.0
-(revisão 6) e v0.5.0 (revisão 5) continuam disponíveis nas suas próprias páginas de release.
+listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.7.0
+(revisão 7), v0.6.0 (revisão 6) e v0.5.0 (revisão 5) continuam disponíveis nas suas próprias páginas
+de release.
 
 ## Idiomas da documentação
 
@@ -88,6 +89,17 @@ em português.
   conservadores. As calibrações aceites (temperatura, flow ratio, fluxo volumétrico, pressure
   advance) são guardadas por bobina e aplicam-se à impressora e marca, material e bico selecionados;
   calibrações antigas sem impressora ou marca são tratadas como calibrações da S1 Max / Anycubic.
+  Cada campo técnico da calibração tem um botão `?` com ajuda curta em português, inglês e francês
+  (abre ao passar o rato, ao receber foco por teclado ou ao clicar/tocar; fecha com Esc ou um clique
+  fora) que explica de onde deve vir o valor — embalagem/ficha do filamento, perfil oficial do
+  slicer ou um teste de calibração (torre de temperatura, teste de fluxo, Pressure Advance/Linear
+  Advance). A fonte é obrigatória, a ajuda é só informativa e a aplicação nunca mede valores nem
+  altera o slicer. O botão **Usar perfil oficial como referência** lê o perfil oficial de filamento
+  do slicer para a impressora, material e bico selecionados e preenche o formulário; o registo fica
+  marcado como referência oficial (não é uma medição da bobina), tem texto de confirmação próprio e
+  guarda os metadados do perfil. A referência oficial tem de estar completa: se o perfil não definir
+  algum campo, o botão avisa e não inventa valores. Depois de confirmada, uma referência oficial pode
+  ser aplicada nas propostas e fica distinguível de uma medição tua na lista e no plano.
 - **IA opcional.** São suportados OpenAI, Anthropic, Google Gemini, DeepSeek e OpenRouter. Sem chave,
   a aplicação usa apenas regras locais e não faz pedidos de rede. Com chave, o fornecedor recebe um
   resumo compacto, não o ficheiro do modelo nem o seu caminho, e as respostas têm de passar por
@@ -302,7 +314,7 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-A suite completa (234 testes) passou no Windows com Python 3.12.10, Anycubic Slicer Next 2.0.0.7,
+A suite completa (245 testes) passou no Windows com Python 3.12.10, Anycubic Slicer Next 2.0.0.7,
 Bambu Studio 02.09.02.65 e OrcaSlicer 2.5.5. Os testes de integração sem interface exigem o CLI e os
 perfis oficiais do slicer correspondente; `test_marcas.py` e `test_orca.py` saltam os testes reais
 quando a instalação correspondente não está presente e usam fixtures sintéticas para a lógica dos

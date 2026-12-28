@@ -367,8 +367,9 @@ class MigracaoDados030(unittest.TestCase):
                 self.assertEqual([s["indice"] for s in slots], [1, 2, 3, 4])
                 self.assertIn("marca", slots[0])
                 cals = json.loads((novo / "calibracoes.json").read_text(encoding="utf-8"))
-                self.assertEqual(cals["schema"], 2)
+                self.assertEqual(cals["schema"], 3)
                 c = cals["calibracoes"][0]
+                self.assertEqual(c["origem"], "medicao")
                 self.assertEqual(c["bobina_cor"], "#2855d8")
                 self.assertEqual(c["bobina_marca"], "")
                 self.assertEqual(c["migrada_de"], "0.3.0")

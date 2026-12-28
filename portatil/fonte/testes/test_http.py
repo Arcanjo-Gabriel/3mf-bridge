@@ -116,6 +116,48 @@ class HTTPServidor(unittest.TestCase):
         self.assertIn(b'id="seletor-idioma"', dados)
         self.assertIn(b'src="/idiomas.js"', dados)
 
+    def test_1b_perfil_oficial_e_referencia_por_http(self):
+        qs = urllib.parse.urlencode({
+            "material": "PLA", "bico_mm": "0.4", "impressora": "Anycubic Kobra S1 Max",
+        })
+        st, obj = self.json_req("GET", f"/api/calibracoes/perfil-oficial?{qs}", {"Cookie": self.cookie})
+        self.assertEqual(st, 200, obj)
+        self.assertTrue(obj["ok"])
+        perfil = obj["perfil"]
+        self.assertEqual(perfil["nome_perfil"], "Anycubic PLA @Anycubic Kobra S1 Max 0.4 nozzle")
+        self.assertEqual(set(perfil["valores"]), {
+            "temperatura_c", "temperatura_primeira_camada_c", "flow_ratio",
+            "fluxo_maximo_mm3_s", "pressure_advance",
+        })
+        st, obj = self.json_req("GET", "/api/calibracoes/perfil-oficial?material=XYZ&bico_mm=0.4",
+                                {"Cookie": self.cookie})
+        self.assertGreaterEqual(st, 400, obj)
+        self.assertIn("erro", obj)
+        payload = {
+            "slot": 1, "nome": "Ref HTTP PLA 0.4", "material": "PLA", "bico_mm": "0.4",
+            **perfil["valores"],
+            "fonte": "Perfil oficial: Anycubic PLA @Anycubic Kobra S1 Max 0.4 nozzle — referência, não medição",
+            "data": "2026-12-28", "aceite": True, "bobina_marca": "Anycubic", "bobina_cor": "#000000",
+            "origem": "referencia_oficial",
+            "perfil_oficial": {
+                "nome": perfil["nome_perfil"], "slicer": perfil["slicer"], "marca": perfil["marca"],
+                "material": perfil["material"], "bico_mm": perfil["bico_mm"],
+                "impressora": perfil["impressora"], "fonte_perfis": perfil["fonte_perfis"],
+            },
+        }
+        st, obj = self.json_req("POST", "/api/calibracoes", self.post, payload)
+        self.assertEqual(st, 200, obj)
+        salva = obj["calibracao"]
+        self.assertEqual(salva["origem"], "referencia_oficial")
+        self.assertEqual(salva["perfil_oficial"]["nome"], perfil["nome_perfil"])
+        st, obj = self.json_req("GET", "/api/calibracoes", {"Cookie": self.cookie})
+        self.assertEqual(st, 200, obj)
+        encontrada = [c for c in obj["calibracoes"] if c["id"] == salva["id"]]
+        self.assertEqual(len(encontrada), 1)
+        self.assertEqual(encontrada[0]["origem"], "referencia_oficial")
+        st, obj = self.json_req("POST", "/api/calibracoes/remover", self.post, {"id": salva["id"]})
+        self.assertEqual(st, 200, obj)
+
     def test_2_fluxo_completo_3mf(self):
         # Slots e upload de um 3MF real já adaptado à S1 Max (pintura/suportes).
         st, obj = self.json_req("POST", "/api/slots", self.post, {"slots": [

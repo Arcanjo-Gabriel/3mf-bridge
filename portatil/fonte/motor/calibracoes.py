@@ -1,8 +1,9 @@
 """Calibrações por bobina, guardadas apenas no pacote.
 
-Uma calibração é uma medição explícita do utilizador. Fica ligada a um slot,
-material e bico; não substitui o perfil oficial até ser aceite (``aceite:
-true``) e o plano mostra sempre os valores oficiais e o conflito. O módulo
+Uma calibração é uma medição explícita do utilizador ou uma referência oficial
+do perfil do slicer, sempre confirmada (``aceite: true``). Fica ligada a um
+slot, material e bico; o plano mostra sempre os valores oficiais e o conflito.
+O módulo lê perfis oficiais apenas para a referência pedida pelo utilizador;
 não escreve no Slicer, não imprime e não fala com a rede.
 """
 
@@ -26,6 +27,9 @@ from ponte_slicer.marcas import marca_de_impressora, normalizar_marca
 
 MATERIAIS = ("PLA", "PLA+", "PETG")
 BICOS = ("0.25", "0.4", "0.6")
+ORIGEM_MEDICAO = "medicao"
+ORIGEM_REFERENCIA = "referencia_oficial"
+ORIGENS = (ORIGEM_MEDICAO, ORIGEM_REFERENCIA)
 
 # campo da calibração -> (chave do perfil, rótulo, unidade, mínimo, máximo)
 CAMPOS = {
@@ -68,6 +72,44 @@ def _numero(dados: dict, campo: str) -> float:
     return int(n) if n.is_integer() else n
 
 
+def _origem(dados: dict) -> str:
+    origem = str(dados.get("origem") or ORIGEM_MEDICAO).strip().lower()
+    if origem not in ORIGENS:
+        raise _erro("A origem da calibração tem de ser 'medicao' ou 'referencia_oficial'.")
+    return origem
+
+
+def _perfil_oficial_referencia(dados: dict, material: str, bico: str, impressora: str, marca: str) -> dict:
+    """Valida os metadados da referência oficial e devolve uma cópia normalizada."""
+    bruto = dados.get("perfil_oficial") if isinstance(dados, dict) else None
+    if not isinstance(bruto, dict):
+        raise _erro(
+            "A referência oficial precisa dos metadados do perfil oficial usado (nome, material, bico e impressora).",
+            "referencia-oficial-invalida",
+        )
+    nome = str(bruto.get("nome") or "").strip()[:200]
+    if not nome:
+        raise _erro("A referência oficial precisa do nome do perfil oficial usado.", "referencia-oficial-invalida")
+    mat_ref = str(bruto.get("material") or "").strip().upper()
+    bico_ref = str(bruto.get("bico_mm") or "").replace(",", ".").strip().removesuffix("mm").strip()
+    imp_ref = _base_impressora(bruto.get("impressora")) or ""
+    if mat_ref and mat_ref != material:
+        raise _erro("A referência oficial não corresponde ao material selecionado; usa o botão novamente.", "referencia-oficial-invalida")
+    if bico_ref and bico_ref != bico:
+        raise _erro("A referência oficial não corresponde ao bico selecionado; usa o botão novamente.", "referencia-oficial-invalida")
+    if imp_ref and imp_ref != impressora:
+        raise _erro("A referência oficial não corresponde à impressora selecionada; usa o botão novamente.", "referencia-oficial-invalida")
+    slicer = str(bruto.get("slicer") or "").strip()[:80]
+    fonte_perfis = str(bruto.get("fonte_perfis") or "").strip()[:200]
+    marca_ref = str(bruto.get("marca") or "").strip().lower()[:40]
+    if marca_ref and marca_ref != marca:
+        raise _erro("A referência oficial não corresponde à marca da impressora selecionada; usa o botão novamente.", "referencia-oficial-invalida")
+    return {
+        "nome": nome, "slicer": slicer, "marca": marca, "fonte_perfis": fonte_perfis,
+        "material": material, "bico_mm": bico, "impressora": impressora,
+    }
+
+
 def _validar_item(dados: dict, *, id_existente: str | None = None, criado_em: str | None = None) -> dict:
     if not isinstance(dados, dict):
         raise _erro("A calibração tem de ser um objeto.")
@@ -90,8 +132,14 @@ def _validar_item(dados: dict, *, id_existente: str | None = None, criado_em: st
     marca_pedida = normalizar_marca(dados.get("marca") or dados.get("marca_id"))
     if marca_pedida and marca_pedida != marca_obj.id:
         raise _erro("A marca da calibração não corresponde à impressora indicada.")
+    origem = _origem(dados)
     aceite = dados.get("aceite") is True
     if not aceite:
+        if origem == ORIGEM_REFERENCIA:
+            raise _erro(
+                "A referência só pode ser guardada depois de confirmares que aceitas usá-la nas propostas (não é uma medição desta bobina). Marca a confirmação explícita.",
+                "calibracao-sem-aceitacao",
+            )
         raise _erro(
             "A calibração só pode ser guardada depois de confirmares que os valores foram medidos nesta bobina e que aceitas usá-los. Marca a confirmação explícita.",
             "calibracao-sem-aceitacao",
@@ -123,6 +171,7 @@ def _validar_item(dados: dict, *, id_existente: str | None = None, criado_em: st
         "backend": marca_obj.backend,
         "slicer": marca_obj.slicer_nome,
         "aceite": True,
+        "origem": origem,
         "fonte": fonte,
         "data": data_cal,
         "perfil_base": _perfil_base_calibracao(material, bico, impressora, marca=marca_obj.id),
@@ -136,13 +185,15 @@ def _validar_item(dados: dict, *, id_existente: str | None = None, criado_em: st
         item["bobina_anterior"] = dados["bobina_anterior"]
     if dados.get("bobina_mudanca_confirmada_em"):
         item["bobina_mudanca_confirmada_em"] = str(dados["bobina_mudanca_confirmada_em"])[:40]
+    if origem == ORIGEM_REFERENCIA:
+        item["perfil_oficial"] = _perfil_oficial_referencia(dados, material, bico, impressora, marca_obj.id)
     for campo in CAMPOS:
         item[campo] = _numero(dados, campo)
     return item
 
 
 def _estrutura(calibracoes: list[dict]) -> dict:
-    return {"schema": 2, "calibracoes": calibracoes}
+    return {"schema": 3, "calibracoes": calibracoes}
 
 
 def _ler_bruto(caminho: Path) -> dict:
@@ -152,8 +203,8 @@ def _ler_bruto(caminho: Path) -> dict:
         bruto = json.loads(caminho.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as e:
         raise _erro(f"Não foi possível ler o ficheiro de calibrações: {caminho}", "calibracoes-ilegiveis") from e
-    if not isinstance(bruto, dict) or bruto.get("schema") not in (1, 2) or not isinstance(bruto.get("calibracoes"), list):
-        raise _erro("O ficheiro de calibrações não tem o formato esperado (schema 1/2).", "calibracoes-invalidas")
+    if not isinstance(bruto, dict) or bruto.get("schema") not in (1, 2, 3) or not isinstance(bruto.get("calibracoes"), list):
+        raise _erro("O ficheiro de calibrações não tem o formato esperado (schema 1/2/3).", "calibracoes-invalidas")
     return bruto
 
 
@@ -355,6 +406,86 @@ def remover_calibracao(id_calibracao: str, caminho: str | Path | None = None) ->
     return {"id": id_calibracao, "removida": True}
 
 
+def _num_perfil(valor):
+    if isinstance(valor, (list, tuple)):
+        valor = valor[0] if valor else None
+    if valor is None or isinstance(valor, bool):
+        return None
+    try:
+        n = float(str(valor).strip().replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+    return int(n) if n.is_integer() else n
+
+
+def valores_perfil_oficial(material: str, bico: str, impressora: str | None = None) -> dict:
+    """Lê os valores de referência do perfil oficial de filamento do slicer.
+
+    Não grava nem altera perfis; só lê o perfil já instalado/incluído para a
+    impressora, material e bico pedidos. Falha fechado se o perfil não existir
+    ou não declarar todos os campos da calibração.
+    """
+    material = str(material or "").strip().upper()
+    bico = str(bico or "").replace(",", ".").strip().removesuffix("mm").strip()
+    if material not in MATERIAIS:
+        raise _erro("O material da referência tem de ser PLA, PLA+ ou PETG.")
+    if bico not in BICOS:
+        raise _erro("O bico da referência tem de ser 0.25, 0.4 ou 0.6 mm.")
+    imp = _base_impressora(impressora) or IMPRESSORA_PADRAO
+    marca_obj = marca_de_impressora(imp)
+    from .impressoras import filamento_para, maquina_para, marca_id as _mid
+    from ponte_slicer import cli as slicer_cli
+    filamento = filamento_para(imp, bico, material)
+    if not filamento:
+        raise _erro(
+            f"Não há perfil oficial de filamento {material} para {imp} com bico {bico} mm. "
+            "Usa o perfil oficial instalado, a ficha do filamento ou um teste de calibração.",
+            "perfil-oficial-indisponivel",
+        )
+    chaves = [dados[0] for dados in CAMPOS.values()]
+    lote = slicer_cli.consultar_lote(
+        [{"kind": "filament", "name": filamento, "printer": maquina_para(imp, bico), "keys": chaves}],
+        marca=_mid(imp),
+    )
+    resultados = lote.get("resultados") if isinstance(lote, dict) else None
+    cfg = resultados[0] if isinstance(resultados, list) and resultados and isinstance(resultados[0], dict) else None
+    if not cfg:
+        raise _erro(f"O perfil oficial {filamento!r} não devolveu configuração legível.", "perfil-oficial-indisponivel")
+    valores: dict[str, int | float] = {}
+    em_falta: list[str] = []
+    for campo, (chave, rotulo, _unidade, minimo, maximo) in CAMPOS.items():
+        valor = _num_perfil(cfg.get(chave))
+        if valor is None:
+            em_falta.append(rotulo)
+            continue
+        if not (minimo <= float(valor) <= maximo):
+            raise _erro(
+                f"O perfil oficial {filamento!r} indica {rotulo} = {valor}, fora dos limites aceites ({minimo:g}–{maximo:g}).",
+                "perfil-oficial-invalido",
+            )
+        valores[campo] = valor
+    if em_falta:
+        raise _erro(
+            f"O perfil oficial {filamento!r} não define: {', '.join(em_falta)}. "
+            "Não é possível obter uma referência completa deste perfil.",
+            "perfil-oficial-incompleto",
+            {"campos_em_falta": em_falta, "perfil": filamento},
+        )
+    return {
+        "impressora": imp,
+        "marca": marca_obj.id,
+        "marca_nome": marca_obj.nome,
+        "slicer": marca_obj.slicer_nome,
+        "material": material,
+        "bico_mm": bico,
+        "nome_perfil": filamento,
+        "fonte_perfis": lote.get("fonte_perfis") or "",
+        "slicer_instalado": bool(lote.get("slicer_instalado")),
+        "slicer_versao": str(lote.get("slicer_versao") or ""),
+        "valores": valores,
+    }
+
+
 def _num_linha(valor) -> float | None:
     try:
         return float(str(valor).strip().rstrip("%"))
@@ -366,12 +497,16 @@ def aplicar_em_linhas(linhas: list[dict], calibracao: dict) -> tuple[list[dict],
     """Copia as linhas da tabela e aplica uma calibração aceite, mostrando conflitos.
 
     O valor oficial nunca é apagado: ``oficial`` fica como veio do Slicer,
-    ``sugerido`` recebe a medição do utilizador, ``origem`` passa a
+    ``sugerido`` recebe a medição/referência aceite, ``origem`` passa a
     ``calibracao_usuario`` e cada diferença aparece em ``conflitos``.
     """
     saida = copy.deepcopy(linhas)
     por_chave = {ln.get("chave"): ln for ln in saida}
     conflitos: list[dict] = []
+    origem_cal = str(calibracao.get("origem") or ORIGEM_MEDICAO)
+    referencia = origem_cal == ORIGEM_REFERENCIA
+    perfil_ref = calibracao.get("perfil_oficial") if isinstance(calibracao.get("perfil_oficial"), dict) else {}
+    perfil_nome = str((perfil_ref or {}).get("nome") or "").strip()
     for campo, (chave, rotulo, unidade, _min, _max) in CAMPOS.items():
         if campo not in calibracao:
             continue
@@ -383,13 +518,22 @@ def aplicar_em_linhas(linhas: list[dict], calibracao: dict) -> tuple[list[dict],
         linha["oficial_original"] = oficial
         linha["sugerido"] = valor
         linha["origem"] = "calibracao_usuario"
+        linha["origem_calibracao"] = origem_cal
         linha["alterado"] = valor != oficial
         linha["revisar"] = False
-        linha["motivo"] = (
-            f"Calibração aceite do utilizador para o slot {calibracao['slot']} "
-            f"({calibracao['nome'] or 'sem apelido'}), {calibracao['data']}, fonte: {calibracao['fonte']}. "
-            "O valor oficial apresentado é o do Slicer e não foi alterado; esta proposta usa a medição porque o utilizador a confirmou."
-        )
+        if referencia:
+            origem_txt = perfil_nome or calibracao.get("fonte") or "perfil oficial"
+            linha["motivo"] = (
+                f"Referência do perfil oficial aceite para o slot {calibracao['slot']} "
+                f"({calibracao['nome'] or 'sem apelido'}), {calibracao['data']}, perfil: {origem_txt}, fonte: {calibracao['fonte']}. "
+                "O valor oficial apresentado é o do Slicer e não foi alterado; esta proposta usa a referência confirmada pelo utilizador (não é uma medição desta bobina)."
+            )
+        else:
+            linha["motivo"] = (
+                f"Calibração aceite do utilizador para o slot {calibracao['slot']} "
+                f"({calibracao['nome'] or 'sem apelido'}), {calibracao['data']}, fonte: {calibracao['fonte']}. "
+                "O valor oficial apresentado é o do Slicer e não foi alterado; esta proposta usa a medição porque o utilizador a confirmou."
+            )
         of_num = _num_linha(oficial)
         if of_num is None or abs(float(valor) - of_num) > 1e-9:
             conflitos.append({

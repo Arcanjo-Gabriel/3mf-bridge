@@ -564,7 +564,7 @@ def modelo_3mf_xml(malha: Malha, nome: str = "parte") -> str:
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
-        '<metadata name="Application">Preparar 3MF 0.7.0</metadata>'
+        '<metadata name="Application">Preparar 3MF 0.7.1</metadata>'
         f'<resources><object id="1" type="model" name="{escape(nome)}"><mesh>'
         f"<vertices>{vertices}</vertices><triangles>{triangulos}</triangles>"
         "</mesh></object></resources>"

@@ -1,4 +1,4 @@
-/* Preparar 3MF 0.7.0 — interface local, calma e sem dependências. */
+/* Preparar 3MF 0.7.1 — interface local, calma e sem dependências. */
 
 :root {
   --creme: #f5f0e4;
@@ -519,6 +519,42 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--teal-700); wid
 .calib-detalhe strong { color: #46564e; }
 .calib-form { margin-top: 20px; padding-top: 20px; border-top: 1px dashed var(--linha); }
 .calib-form h4 { margin: 0 0 14px; font-family: var(--fonte-titulo); font-weight: 700; font-size: 23px; color: var(--teal-900); }
+.calib-ajuda-guia { margin: 16px 0 8px; padding: 11px 13px; border: 1px solid var(--teal-100); border-left: 4px solid var(--teal-600); border-radius: 12px; background: var(--teal-50); color: var(--tinta-forte); font-size: 13.5px; line-height: 1.5; }
+.calib-ajuda-guia p { margin: 0; }
+.calib-ajuda-guia p + p { margin-top: 4px; color: var(--tinta); }
+.calib-campo-rotulo { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.calib-campo-rotulo > label { color: #2e413a; font-size: 13.5px; font-weight: 650; line-height: 1.35; min-width: 0; }
+.calib-ajuda-btn {
+  position: relative; flex: 0 0 auto; display: inline-grid; place-items: center;
+  width: 28px; height: 28px; min-height: 28px; padding: 0;
+  border: 1px solid var(--teal-600); border-radius: 999px;
+  background: var(--papel); color: var(--teal-800);
+  font: 700 14px/1 var(--fonte-corpo); cursor: help; touch-action: manipulation;
+  transition: background .14s ease, color .14s ease, border-color .14s ease;
+}
+.calib-ajuda-btn::before { content: ''; position: absolute; inset: -6px; border-radius: 999px; }
+.calib-ajuda-btn:hover { background: var(--teal-50); border-color: var(--teal-700); }
+.calib-ajuda-btn[aria-expanded="true"] { background: var(--teal-700); border-color: var(--teal-700); color: var(--creme-claro); }
+.calib-ajuda-btn:focus-visible { outline: 3px solid var(--foco); outline-offset: 2px; }
+.calib-ajuda {
+  margin: 0; padding: 10px 12px; max-width: 100%; min-width: 0;
+  border: 1px solid var(--teal-100); border-left: 4px solid var(--teal-600);
+  border-radius: 12px; background: var(--teal-50); color: var(--tinta-forte);
+  font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere;
+  box-shadow: var(--sombra-leve); animation: calib-ajuda-aparecer .14s ease-out;
+}
+.calib-ajuda[hidden] { display: none !important; }
+.calib-ajuda:focus-visible { outline: 3px solid var(--teal-600); outline-offset: 2px; }
+@keyframes calib-ajuda-aparecer {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: none; }
+}
+.calib-referencia { display: flex; flex-direction: column; gap: 8px; margin: 0 0 14px; padding: 12px 13px; border: 1px dashed var(--teal-100); border-radius: 14px; background: var(--creme-claro); }
+.calib-referencia-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.calib-referencia .ajuda { margin: 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.calib-origem { margin: 0; color: var(--tinta-forte); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.calib-referencia-estado { margin: 0; color: var(--tinta); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.calib-referencia-aviso { margin: 0; padding: 9px 11px; border: 1px solid var(--info-linha); border-radius: 10px; background: var(--info-fundo); color: var(--info); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .aviso-inline { border: 1px solid var(--aviso-linha); background: var(--aviso-fundo); color: var(--aviso); border-radius: 14px; padding: 12px 14px; font-size: 14px; line-height: 1.5; margin-bottom: 14px; display: flex; flex-direction: column; gap: 7px; }
 .aviso-inline.erro { background: var(--erro-fundo); border-color: var(--erro-linha); color: var(--erro); }
 .aviso-inline.ok { background: var(--ok-fundo); border-color: var(--ok-linha); color: var(--ok); }
@@ -798,6 +834,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--teal-700); wid
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+  .calib-ajuda { animation: none; }
 }
 
 /* ---------- Suportes e divisão ---------- */

@@ -455,6 +455,7 @@ def _aplicar_calibracoes_config(cfg: dict, base_cfg: dict, mapeamento: list[dict
                     "indice_filamento": i + 1, "slot": cal["slot"], "campo": campo, "chave": chave,
                     "rotulo": rotulo, "unidade": unidade, "oficial": antigo, "calibracao": valor,
                     "origem": "calibracao_usuario", "calibracao_id": cal["id"],
+                    "origem_calibracao": cal.get("origem") or "medicao",
                 })
             _definir_lista(cfg, chave, i, _texto_config(valor), total)
             if campo == "pressure_advance" and "enable_pressure_advance" in cfg:
@@ -649,14 +650,27 @@ def _plano_3mf(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
     for m in mapeamento:
         cal = m.get("calibracao")
         if cal:
+            referencia_cal = str(cal.get("origem") or "medicao") == "referencia_oficial"
             calibracoes_usadas.append({
                 "indice_filamento": m["indice_origem"], "slot": cal["slot"], "id": cal["id"],
                 "nome": cal["nome"], "material": cal["material"], "bico_mm": cal["bico_mm"],
                 "data": cal["data"], "fonte": cal["fonte"], "aceite": cal["aceite"],
+                "origem": cal.get("origem") or "medicao",
+                **({"perfil_oficial": cal["perfil_oficial"]} if cal.get("perfil_oficial") else {}),
             })
-            avisos.append(_aviso("calibracao-aplicada", f"A calibração aceite do slot {cal['slot']} ({cal['nome']}) foi usada no filamento {m['indice_origem']}: {cal['fonte']} ({cal['data']}).", "info"))
+            avisos.append(_aviso(
+                "calibracao-aplicada",
+                (f"A referência oficial aceite do slot {cal['slot']} ({cal['nome']}) foi usada no filamento {m['indice_origem']}: {cal['fonte']} ({cal['data']}). Não é uma medição desta bobina."
+                 if referencia_cal else
+                 f"A calibração aceite do slot {cal['slot']} ({cal['nome']}) foi usada no filamento {m['indice_origem']}: {cal['fonte']} ({cal['data']})."),
+                "info"))
             if str(m.get("slot_material") or "").upper() == "PLA+" and bico == "0.25":
-                avisos.append(_aviso("plaper-025-calibrado", f"PLA+ 0.25 mm no filamento {m['indice_origem']} usa uma base oficial PLA 0.25 e a calibração aceite do slot {cal['slot']}; confirma o resultado no Slicer.", "info"))
+                avisos.append(_aviso(
+                    "plaper-025-calibrado",
+                    (f"PLA+ 0.25 mm no filamento {m['indice_origem']} usa uma base oficial PLA 0.25 e a referência oficial aceite do slot {cal['slot']}; confirma o resultado no Slicer."
+                     if referencia_cal else
+                     f"PLA+ 0.25 mm no filamento {m['indice_origem']} usa uma base oficial PLA 0.25 e a calibração aceite do slot {cal['slot']}; confirma o resultado no Slicer."),
+                    "info"))
         elif m.get("slot_material") == "PLA+":
             if marca_id == "anycubic":
                 avisos.append(_aviso("filamento-pla-plus", "O slot mapeado é PLA+. O perfil oficial Anycubic PLA+ é usado; confirma no Slicer que o material e a temperatura correspondem à bobina real.", "info"))
@@ -664,7 +678,10 @@ def _plano_3mf(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
                 avisos.append(_aviso("filamento-pla-plus", f"O slot mapeado é PLA+. Foi usado o perfil oficial Bambu mapeado para PLA+; confirma no {marca_info['slicer']} que o material e a temperatura correspondem à bobina real.", "info"))
     if conflitos_calibracao:
         detalhes = "; ".join(f"filamento {c['indice_filamento']} {c['rotulo']}: oficial {c['oficial']} → calibração {c['calibracao']}" for c in conflitos_calibracao)
-        avisos.append(_aviso("calibracao-difere-do-oficial", f"A calibração aceite difere do perfil oficial: {detalhes}. O plano usa a calibração e mantém o oficial visível.", "aviso"))
+        if any(c.get("origem_calibracao") == "referencia_oficial" for c in conflitos_calibracao):
+            avisos.append(_aviso("calibracao-difere-do-oficial", f"A referência oficial aceite difere do perfil oficial: {detalhes}. O plano usa a referência e mantém o oficial visível.", "aviso"))
+        else:
+            avisos.append(_aviso("calibracao-difere-do-oficial", f"A calibração aceite difere do perfil oficial: {detalhes}. O plano usa a calibração e mantém o oficial visível.", "aviso"))
     if marca_id == "anycubic":
         fonte_tipo = "perfis oficiais instalados" if lote.get("slicer_instalado") else "cópia incluída dos perfis (sem Slicer Next instalado)"
         fonte_slicer = (lote.get("slicer_versao") or "2.0.0.7") if lote.get("slicer_instalado") else "sem Slicer Next instalado"
@@ -728,7 +745,10 @@ def _plano_stl(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
             if k == "sparse_infill_density":
                 v = f"{int(round(float(v)))}%"
             overrides[k] = v
-            origem = "calibração aceite do utilizador" if ln.get("origem") == "calibracao_usuario" else "estimativa para testar"
+            if ln.get("origem") == "calibracao_usuario":
+                origem = "referência oficial aceite" if ln.get("origem_calibracao") == "referencia_oficial" else "calibração aceite do utilizador"
+            else:
+                origem = "estimativa para testar"
             alteracoes.append({"chave": k, "rotulo": ln.get("rotulo"), "de": ln.get("oficial"), "para": ln.get("sugerido"), "unidade": ln.get("unidade"), "motivo": ln.get("motivo"), "origem": origem})
         else:
             mantidas.append({"chave": k, "rotulo": ln.get("rotulo"), "valor": ln.get("oficial"), "unidade": ln.get("unidade"), **({"origem": "calibracao_usuario"} if ln.get("origem") == "calibracao_usuario" else {}), **({"revisar": True, "motivo": ln.get("motivo")} if ln.get("revisar") else {})})

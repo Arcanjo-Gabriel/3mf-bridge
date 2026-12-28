@@ -1,4 +1,4 @@
-/* Preparar 3MF 0.7.0 — interface em português, inglês e francês. */
+/* Preparar 3MF 0.7.1 — interface em português, inglês e francês. */
 (function () {
   'use strict';
 
@@ -2009,7 +2009,57 @@
     " — focar a pesquisa do histórico": " — focus history search",
     " — mostrar ou fechar esta ajuda": " — show or hide this help",
     " — fechar esta ajuda": " — close this help",
-    "Preset": "Preset"
+    "Preset": "Preset",
+    "Temperatura normal do bico durante a impressão. Obtém-na da embalagem/ficha do filamento, do perfil oficial do slicer ou de uma torre de temperatura. Se não tiveres a certeza, não a guardes como valor medido.": "Normal nozzle temperature during printing. Get it from the filament packaging/datasheet, the slicer's official profile or a temperature tower. If you are not sure, do not save it as a measured value.",
+    "Temperatura do bico na primeira camada; por vezes usa-se alguns graus acima da restante impressão para melhorar a adesão à mesa. Sem indicação específica, usa o mesmo valor da temperatura do bico ou o valor do perfil oficial.": "Nozzle temperature for the first layer; a few degrees above the rest of the print are sometimes used to improve bed adhesion. Without specific guidance, use the same value as the nozzle temperature or the official profile value.",
+    "Multiplicador de extrusão: 1,000 = quantidade nominal de filamento. Valores abaixo de 1 depositam menos material; acima de 1 depositam mais. Obtém-se com um teste de fluxo no slicer. Não é o fluxo máximo.": "Extrusion multiplier: 1.000 = nominal filament amount. Values below 1 deposit less material; above 1 deposit more. It is obtained with a flow test in the slicer. It is not the maximum flow.",
+    "Fluxo volumétrico máximo (mm³/s) que o bico e o hotend conseguem extrudir de forma fiável. Vem da ficha do filamento ou de um teste de fluxo máximo; sobe gradualmente e confirma a extrusão.": "Maximum volumetric flow (mm³/s) that the nozzle and hotend can reliably extrude. It comes from the filament datasheet or a maximum flow test; raise it gradually and confirm extrusion.",
+    "Compensação da pressão atrasada no hotend, para cantos e mudanças de velocidade. Usa o valor do teste de Pressure Advance/Linear Advance no slicer/firmware; o método e as unidades dependem do slicer e da impressora.": "Compensation for pressure lag in the hotend, for corners and speed changes. Use the value from a Pressure Advance/Linear Advance test in the slicer/firmware; the method and units depend on the slicer and printer.",
+    "Registo obrigatório de como obtiveste estes valores (ex.: torre de temperatura, teste de fluxo, ficha do filamento ou perfil oficial). Ajuda a distinguir uma medição tua de uma referência.": "Mandatory record of how you obtained these values (e.g. temperature tower, flow test, filament datasheet or official profile). It helps distinguish your own measurement from a reference.",
+    "Nome curto para reconheceres esta calibração na lista (ex.: PETG azul 0.25 medido). Não altera os valores nem o que é aplicado.": "Short name to recognise this calibration in the list (e.g. blue PETG 0.25 measured). It does not change the values or what gets applied.",
+    "Não sabes que valor colocar? Passa o rato ou toca no ? ao lado de cada campo.": "Not sure which value to enter? Hover over or tap the ? next to each field.",
+    "A aplicação não mede valores nem altera o slicer. Usa valores do filamento, do perfil oficial ou de testes de calibração.": "The app does not measure values or change the slicer. Use values from the filament, the official profile or calibration tests.",
+    "Explicar Temperatura do bico": "Explain Nozzle temperature",
+    "Explicar Temperatura da 1.ª camada": "Explain First-layer temperature",
+    "Explicar Flow ratio": "Explain Flow ratio",
+    "Explicar Fluxo máximo": "Explain Maximum flow",
+    "Explicar Pressure advance": "Explain Pressure advance",
+    "Explicar Fonte / como foi medido": "Explain Source / how it was measured",
+    "Explicar Nome da calibração": "Explain Calibration name",
+    "Podes preencher os campos com os valores do perfil oficial do slicer como referência (botão «Usar perfil oficial como referência»). Esses valores ficam marcados como referência oficial e não como medição desta bobina; revê-os e confirma a aceitação.": "You can fill the fields with the slicer's official profile values as a reference (the «Use official profile as reference» button). Those values are marked as an official reference, not as a measurement of this spool; review them and confirm acceptance.",
+    "Referência oficial": "Official reference",
+    "Medição": "Measurement",
+    "Usar perfil oficial como referência": "Use official profile as reference",
+    "Preenche os campos com os valores do perfil oficial do slicer para o material, bico e impressora escolhidos. Fica marcada como referência oficial, não como medição desta bobina; revê os valores e confirma a aceitação para guardar.": "Fills the fields with the slicer's official profile values for the selected material, nozzle and printer. It is marked as an official reference, not as a measurement of this spool; review the values and confirm acceptance to save.",
+    "Origem: medição da bobina": "Origin: spool measurement",
+    "Origem: referência do perfil oficial (não é uma medição)": "Origin: official profile reference (not a measurement)",
+    "Confirmo que estes valores são uma referência do perfil oficial (não uma medição desta bobina) e aceito usá-los nas propostas.": "I confirm that these values are a reference from the official profile (not a measurement of this spool) and accept using them in proposals.",
+    "Referência oficial carregada. Não são valores medidos nesta bobina; revê-os e confirma a aceitação.": "Official reference loaded. These are not values measured on this spool; review them and confirm acceptance.",
+    "A ler o perfil oficial do slicer…": "Reading the slicer's official profile…",
+    "A resposta não trouxe valores do perfil oficial.": "The response did not include official profile values.",
+    "Valores de referência do perfil oficial carregados.": "Official profile reference values loaded.",
+    "Não consegui ler o perfil oficial do slicer para este material/bico/impressora.": "Could not read the slicer's official profile for this material/nozzle/printer.",
+    "Marca a confirmação de referência oficial: estes valores não são uma medição desta bobina. Sem isso, a referência não é guardada.": "Tick the official-reference confirmation: these values are not a measurement of this spool. Without it, the reference is not saved.",
+    "Falta o perfil oficial de referência": "Missing official reference profile",
+    "Usa o botão «Usar perfil oficial como referência» novamente para carregar os metadados do perfil oficial.": "Use the «Use official profile as reference» button again to load the official profile metadata.",
+    "Referência oficial aceite guardada e ligada à bobina.": "Accepted official reference saved and linked to the spool.",
+    "Referência oficial guardada. Prevalece sobre as regras e a IA.": "Official reference saved. It takes precedence over rules and AI.",
+    "Perfil oficial": "Official profile",
+    "referência, não medição": "reference, not a measurement",
+    "referência oficial aceite": "accepted official reference",
+    "A origem da calibração tem de ser 'medicao' ou 'referencia_oficial'.": "The calibration origin must be 'medicao' or 'referencia_oficial'.",
+    "A referência oficial precisa dos metadados do perfil oficial usado (nome, material, bico e impressora).": "The official reference needs the metadata of the official profile used (name, material, nozzle and printer).",
+    "A referência oficial precisa do nome do perfil oficial usado.": "The official reference needs the name of the official profile used.",
+    "A referência oficial não corresponde ao material selecionado; usa o botão novamente.": "The official reference does not match the selected material; use the button again.",
+    "A referência oficial não corresponde ao bico selecionado; usa o botão novamente.": "The official reference does not match the selected nozzle; use the button again.",
+    "A referência oficial não corresponde à impressora selecionada; usa o botão novamente.": "The official reference does not match the selected printer; use the button again.",
+    "A referência oficial não corresponde à marca da impressora selecionada; usa o botão novamente.": "The official reference does not match the selected printer brand; use the button again.",
+    "A referência só pode ser guardada depois de confirmares que aceitas usá-la nas propostas (não é uma medição desta bobina). Marca a confirmação explícita.": "The reference can only be saved after you confirm that you accept using it in proposals (it is not a measurement of this spool). Tick the explicit confirmation.",
+    "O material da referência tem de ser PLA, PLA+ ou PETG.": "The reference material must be PLA, PLA+ or PETG.",
+    "O bico da referência tem de ser 0.25, 0.4 ou 0.6 mm.": "The reference nozzle must be 0.25, 0.4 or 0.6 mm.",
+    "O ficheiro de calibrações não tem o formato esperado (schema 1/2/3).": "The calibrations file does not have the expected format (schema 1/2/3).",
+    "Referência oficial aceite do utilizador; o perfil não declara pressure advance.": "Accepted official reference from the user; the profile does not declare pressure advance.",
+    "PLA+ 0.25 mm desbloqueado por uma referência oficial aceite deste slot; a base oficial é PLA 0.25 e os valores vêm do perfil oficial de referência. Confirma o resultado no Slicer antes de imprimir.": "PLA+ 0.25 mm unlocked by an accepted official reference for this slot; the official baseline is PLA 0.25 and the values come from the official reference profile. Check the result in the Slicer before printing."
   },
   "fr": {
     "% em vez de": "% au lieu de",
@@ -4011,7 +4061,57 @@
     " — focar a pesquisa do histórico": " — focus la recherche de l’historique",
     " — mostrar ou fechar esta ajuda": " — afficher ou masquer cette aide",
     " — fechar esta ajuda": " — fermer cette aide",
-    "Preset": "Préréglage"
+    "Preset": "Préréglage",
+    "Temperatura normal do bico durante a impressão. Obtém-na da embalagem/ficha do filamento, do perfil oficial do slicer ou de uma torre de temperatura. Se não tiveres a certeza, não a guardes como valor medido.": "Température normale de la buse pendant l'impression. Obtiens-la sur l'emballage/la fiche du filament, dans le profil officiel du slicer ou avec une tour de température. En cas de doute, ne l'enregistre pas comme valeur mesurée.",
+    "Temperatura do bico na primeira camada; por vezes usa-se alguns graus acima da restante impressão para melhorar a adesão à mesa. Sem indicação específica, usa o mesmo valor da temperatura do bico ou o valor do perfil oficial.": "Température de la buse pour la première couche ; on utilise parfois quelques degrés de plus que pour le reste de l'impression afin d'améliorer l'adhérence au plateau. Sans indication spécifique, utilise la même valeur que la température de la buse ou celle du profil officiel.",
+    "Multiplicador de extrusão: 1,000 = quantidade nominal de filamento. Valores abaixo de 1 depositam menos material; acima de 1 depositam mais. Obtém-se com um teste de fluxo no slicer. Não é o fluxo máximo.": "Multiplicateur d'extrusion : 1,000 = quantité nominale de filament. Les valeurs inférieures à 1 déposent moins de matière ; supérieures à 1, plus de matière. On l'obtient avec un test de débit dans le slicer. Ce n'est pas le débit maximal.",
+    "Fluxo volumétrico máximo (mm³/s) que o bico e o hotend conseguem extrudir de forma fiável. Vem da ficha do filamento ou de um teste de fluxo máximo; sobe gradualmente e confirma a extrusão.": "Débit volumétrique maximal (mm³/s) que la buse et le hotend peuvent extruder de manière fiable. Il provient de la fiche du filament ou d'un test de débit maximal ; augmente-le progressivement et confirme l'extrusion.",
+    "Compensação da pressão atrasada no hotend, para cantos e mudanças de velocidade. Usa o valor do teste de Pressure Advance/Linear Advance no slicer/firmware; o método e as unidades dependem do slicer e da impressora.": "Compensation du retard de pression dans le hotend, pour les coins et les changements de vitesse. Utilise la valeur du test Pressure Advance/Linear Advance dans le slicer/le firmware ; la méthode et les unités dépendent du slicer et de l'imprimante.",
+    "Registo obrigatório de como obtiveste estes valores (ex.: torre de temperatura, teste de fluxo, ficha do filamento ou perfil oficial). Ajuda a distinguir uma medição tua de uma referência.": "Registre obligatoire de la façon dont tu as obtenu ces valeurs (ex. : tour de température, test de débit, fiche du filament ou profil officiel). Il aide à distinguer ta propre mesure d'une référence.",
+    "Nome curto para reconheceres esta calibração na lista (ex.: PETG azul 0.25 medido). Não altera os valores nem o que é aplicado.": "Nom court pour reconnaître cette calibration dans la liste (ex. : PETG bleu 0.25 mesuré). Il ne modifie ni les valeurs ni ce qui est appliqué.",
+    "Não sabes que valor colocar? Passa o rato ou toca no ? ao lado de cada campo.": "Tu ne sais pas quelle valeur saisir ? Survole ou touche le ? à côté de chaque champ.",
+    "A aplicação não mede valores nem altera o slicer. Usa valores do filamento, do perfil oficial ou de testes de calibração.": "L'application ne mesure aucune valeur et ne modifie pas le slicer. Utilise des valeurs du filament, du profil officiel ou de tests de calibration.",
+    "Explicar Temperatura do bico": "Expliquer Température de la buse",
+    "Explicar Temperatura da 1.ª camada": "Expliquer Température de la première couche",
+    "Explicar Flow ratio": "Expliquer Flow ratio",
+    "Explicar Fluxo máximo": "Expliquer Débit maximal",
+    "Explicar Pressure advance": "Expliquer Pressure advance",
+    "Explicar Fonte / como foi medido": "Expliquer Source / méthode de mesure",
+    "Explicar Nome da calibração": "Expliquer Nom de la calibration",
+    "Podes preencher os campos com os valores do perfil oficial do slicer como referência (botão «Usar perfil oficial como referência»). Esses valores ficam marcados como referência oficial e não como medição desta bobina; revê-os e confirma a aceitação.": "Tu peux remplir les champs avec les valeurs du profil officiel du slicer comme référence (bouton « Utiliser le profil officiel comme référence »). Ces valeurs sont marquées comme référence officielle, et non comme une mesure de cette bobine ; relis-les et confirme l'acceptation.",
+    "Referência oficial": "Référence officielle",
+    "Medição": "Mesure",
+    "Usar perfil oficial como referência": "Utiliser le profil officiel comme référence",
+    "Preenche os campos com os valores do perfil oficial do slicer para o material, bico e impressora escolhidos. Fica marcada como referência oficial, não como medição desta bobina; revê os valores e confirma a aceitação para guardar.": "Remplit les champs avec les valeurs du profil officiel du slicer pour la matière, la buse et l'imprimante sélectionnées. Elles sont marquées comme référence officielle, et non comme une mesure de cette bobine ; relis les valeurs et confirme l'acceptation pour enregistrer.",
+    "Origem: medição da bobina": "Origine : mesure de la bobine",
+    "Origem: referência do perfil oficial (não é uma medição)": "Origine : référence du profil officiel (pas une mesure)",
+    "Confirmo que estes valores são uma referência do perfil oficial (não uma medição desta bobina) e aceito usá-los nas propostas.": "Je confirme que ces valeurs sont une référence du profil officiel (et non une mesure de cette bobine) et j'accepte qu'elles soient utilisées dans les propositions.",
+    "Referência oficial carregada. Não são valores medidos nesta bobina; revê-os e confirma a aceitação.": "Référence officielle chargée. Ce ne sont pas des valeurs mesurées sur cette bobine ; relis-les et confirme l'acceptation.",
+    "A ler o perfil oficial do slicer…": "Lecture du profil officiel du slicer…",
+    "A resposta não trouxe valores do perfil oficial.": "La réponse ne contient pas de valeurs du profil officiel.",
+    "Valores de referência do perfil oficial carregados.": "Valeurs de référence du profil officiel chargées.",
+    "Não consegui ler o perfil oficial do slicer para este material/bico/impressora.": "Impossible de lire le profil officiel du slicer pour cette matière/cette buse/cette imprimante.",
+    "Marca a confirmação de referência oficial: estes valores não são uma medição desta bobina. Sem isso, a referência não é guardada.": "Coche la confirmation de référence officielle : ces valeurs ne sont pas une mesure de cette bobine. Sans cela, la référence n'est pas enregistrée.",
+    "Falta o perfil oficial de referência": "Profil officiel de référence manquant",
+    "Usa o botão «Usar perfil oficial como referência» novamente para carregar os metadados do perfil oficial.": "Utilise à nouveau le bouton « Utiliser le profil officiel comme référence » pour charger les métadonnées du profil officiel.",
+    "Referência oficial aceite guardada e ligada à bobina.": "Référence officielle acceptée enregistrée et liée à la bobine.",
+    "Referência oficial guardada. Prevalece sobre as regras e a IA.": "Référence officielle enregistrée. Elle prime sur les règles et l'IA.",
+    "Perfil oficial": "Profil officiel",
+    "referência, não medição": "référence, pas une mesure",
+    "referência oficial aceite": "référence officielle acceptée",
+    "A origem da calibração tem de ser 'medicao' ou 'referencia_oficial'.": "L'origine de la calibration doit être 'medicao' ou 'referencia_oficial'.",
+    "A referência oficial precisa dos metadados do perfil oficial usado (nome, material, bico e impressora).": "La référence officielle doit inclure les métadonnées du profil officiel utilisé (nom, matière, buse et imprimante).",
+    "A referência oficial precisa do nome do perfil oficial usado.": "La référence officielle doit inclure le nom du profil officiel utilisé.",
+    "A referência oficial não corresponde ao material selecionado; usa o botão novamente.": "La référence officielle ne correspond pas à la matière sélectionnée ; utilise à nouveau le bouton.",
+    "A referência oficial não corresponde ao bico selecionado; usa o botão novamente.": "La référence officielle ne correspond pas à la buse sélectionnée ; utilise à nouveau le bouton.",
+    "A referência oficial não corresponde à impressora selecionada; usa o botão novamente.": "La référence officielle ne correspond pas à l'imprimante sélectionnée ; utilise à nouveau le bouton.",
+    "A referência oficial não corresponde à marca da impressora selecionada; usa o botão novamente.": "La référence officielle ne correspond pas à la marque de l'imprimante sélectionnée ; utilise à nouveau le bouton.",
+    "A referência só pode ser guardada depois de confirmares que aceitas usá-la nas propostas (não é uma medição desta bobina). Marca a confirmação explícita.": "La référence ne peut être enregistrée qu'après avoir confirmé que tu acceptes de l'utiliser dans les propositions (ce n'est pas une mesure de cette bobine). Coche la confirmation explicite.",
+    "O material da referência tem de ser PLA, PLA+ ou PETG.": "La matière de la référence doit être PLA, PLA+ ou PETG.",
+    "O bico da referência tem de ser 0.25, 0.4 ou 0.6 mm.": "La buse de la référence doit être de 0,25, 0,4 ou 0,6 mm.",
+    "O ficheiro de calibrações não tem o formato esperado (schema 1/2/3).": "Le fichier des calibrations n'a pas le format attendu (schéma 1/2/3).",
+    "Referência oficial aceite do utilizador; o perfil não declara pressure advance.": "Référence officielle acceptée par l'utilisateur ; le profil ne déclare pas pressure advance.",
+    "PLA+ 0.25 mm desbloqueado por uma referência oficial aceite deste slot; a base oficial é PLA 0.25 e os valores vêm do perfil oficial de referência. Confirma o resultado no Slicer antes de imprimir.": "PLA+ 0,25 mm débloqué par une référence officielle acceptée pour ce slot ; la base officielle est PLA 0,25 et les valeurs proviennent du profil officiel de référence. Confirme le résultat dans le Slicer avant d'imprimer."
   }
 };
   const REGRAS = {
@@ -4873,6 +4973,51 @@
       "^(.+) % da extrusão$",
       "",
       "$1% of extrusion"
+    ],
+    [
+      "^Referência oficial aceite do slot (\\d+) \\((.+)\\) aplicada à proposta: (.+) \\((.+)\\)\\. Não é uma medição desta bobina\\.$",
+      "",
+      "Accepted official reference for slot $1 ($2) applied to the proposal: $3 ($4). This is not a measurement of this spool."
+    ],
+    [
+      "^A referência oficial aceite do slot (\\d+) difere do perfil oficial: (.+)\\. O plano usa a referência e mantém o valor oficial visível na tabela\\.$",
+      "",
+      "The accepted official reference for slot $1 differs from the official profile: $2. The plan uses the reference and keeps the official value visible in the table."
+    ],
+    [
+      "^A referência oficial aceite difere do perfil oficial: (.+)\\. O plano usa a referência e mantém o oficial visível\\.$",
+      "",
+      "The accepted official reference differs from the official profile: $1. The plan uses the reference and keeps the official value visible."
+    ],
+    [
+      "^A referência oficial aceite do slot (\\d+) \\((.+)\\) foi usada no filamento (\\d+): (.+) \\((.+)\\)\\. Não é uma medição desta bobina\\.$",
+      "",
+      "The accepted official reference for slot $1 ($2) was used on filament $3: $4 ($5). This is not a measurement of this spool."
+    ],
+    [
+      "^PLA\\+ 0\\.25 mm no filamento (\\d+) usa uma base oficial PLA 0\\.25 e a referência oficial aceite do slot (\\d+); confirma o resultado no Slicer\\.$",
+      "",
+      "PLA+ 0.25 mm on filament $1 uses an official PLA 0.25 baseline and the accepted official reference for slot $2; check the result in the Slicer."
+    ],
+    [
+      "^Referência do perfil oficial aceite para o slot (\\d+) \\((.+)\\), (.+), perfil: (.+), fonte: (.+)\\. O valor oficial apresentado é o do Slicer e não foi alterado; esta proposta usa a referência confirmada pelo utilizador \\(não é uma medição desta bobina\\)\\.$",
+      "",
+      "Accepted official profile reference for slot $1 ($2), $3, profile: $4, source: $5. The official value shown comes from the Slicer and has not been changed; this proposal uses the reference confirmed by the user (it is not a measurement of this spool)."
+    ],
+    [
+      "^Não há perfil oficial de filamento (.+) para (.+) com bico (.+) mm\\. Usa o perfil oficial instalado, a ficha do filamento ou um teste de calibração\\.$",
+      "",
+      "There is no official filament profile for $1 for $2 with a $3 mm nozzle. Use the installed official profile, the filament datasheet or a calibration test."
+    ],
+    [
+      "^O perfil oficial ['\\\"](.+?)['\\\"] não define: (.+)\\. Não é possível obter uma referência completa deste perfil\\.$",
+      "",
+      "The official profile '$1' does not define: $2. A complete reference cannot be obtained from this profile."
+    ],
+    [
+      "^O perfil oficial ['\\\"](.+?)['\\\"] não devolveu configuração legível\\.$",
+      "",
+      "The official profile '$1' did not return readable configuration."
     ]
   ],
   "fr": [
@@ -5718,6 +5863,51 @@
       "^(.+) % da extrusão$",
       "",
       "$1 % de l’extrusion"
+    ],
+    [
+      "^Referência oficial aceite do slot (\\d+) \\((.+)\\) aplicada à proposta: (.+) \\((.+)\\)\\. Não é uma medição desta bobina\\.$",
+      "",
+      "Référence officielle acceptée pour le slot $1 ($2) appliquée à la proposition : $3 ($4). Ce n'est pas une mesure de cette bobine."
+    ],
+    [
+      "^A referência oficial aceite do slot (\\d+) difere do perfil oficial: (.+)\\. O plano usa a referência e mantém o valor oficial visível na tabela\\.$",
+      "",
+      "La référence officielle acceptée du slot $1 diffère du profil officiel : $2. Le plan utilise la référence et conserve la valeur officielle visible dans le tableau."
+    ],
+    [
+      "^A referência oficial aceite difere do perfil oficial: (.+)\\. O plano usa a referência e mantém o oficial visível\\.$",
+      "",
+      "La référence officielle acceptée diffère du profil officiel : $1. Le plan utilise la référence et conserve la valeur officielle visible."
+    ],
+    [
+      "^A referência oficial aceite do slot (\\d+) \\((.+)\\) foi usada no filamento (\\d+): (.+) \\((.+)\\)\\. Não é uma medição desta bobina\\.$",
+      "",
+      "La référence officielle acceptée du slot $1 ($2) a été utilisée sur le filament $3 : $4 ($5). Ce n'est pas une mesure de cette bobine."
+    ],
+    [
+      "^PLA\\+ 0\\.25 mm no filamento (\\d+) usa uma base oficial PLA 0\\.25 e a referência oficial aceite do slot (\\d+); confirma o resultado no Slicer\\.$",
+      "",
+      "PLA+ 0,25 mm sur le filament $1 utilise une base officielle PLA 0,25 et la référence officielle acceptée pour le slot $2 ; confirme le résultat dans le Slicer."
+    ],
+    [
+      "^Referência do perfil oficial aceite para o slot (\\d+) \\((.+)\\), (.+), perfil: (.+), fonte: (.+)\\. O valor oficial apresentado é o do Slicer e não foi alterado; esta proposta usa a referência confirmada pelo utilizador \\(não é uma medição desta bobina\\)\\.$",
+      "",
+      "Référence du profil officiel acceptée pour le slot $1 ($2), $3, profil : $4, source : $5. La valeur officielle affichée est celle du Slicer et n'a pas été modifiée ; cette proposition utilise la référence confirmée par l'utilisateur (ce n'est pas une mesure de cette bobine)."
+    ],
+    [
+      "^Não há perfil oficial de filamento (.+) para (.+) com bico (.+) mm\\. Usa o perfil oficial instalado, a ficha do filamento ou um teste de calibração\\.$",
+      "",
+      "Il n'y a pas de profil officiel de filament $1 pour $2 avec une buse de $3 mm. Utilise le profil officiel installé, la fiche du filament ou un test de calibration."
+    ],
+    [
+      "^O perfil oficial ['\\\"](.+?)['\\\"] não define: (.+)\\. Não é possível obter uma referência completa deste perfil\\.$",
+      "",
+      "Le profil officiel '$1' ne définit pas : $2. Impossible d'obtenir une référence complète à partir de ce profil."
+    ],
+    [
+      "^O perfil oficial ['\\\"](.+?)['\\\"] não devolveu configuração legível\\.$",
+      "",
+      "Le profil officiel '$1' n'a pas renvoyé de configuration lisible."
     ]
   ]
 };

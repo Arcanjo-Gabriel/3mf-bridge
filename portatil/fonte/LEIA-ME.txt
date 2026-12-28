@@ -1,4 +1,4 @@
-Preparar 3MF 0.7.0 — Windows portátil
+Preparar 3MF 0.7.1 — Windows portátil
 ======================================
 
 Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
@@ -57,6 +57,30 @@ passar. O botão Abrir pasta abre a pasta de dados; no resultado há também
 
 Calibrações, regras, histórico, detalhes, IA, ligações e Slicer ficam em
 Avançado. Os erros dizem o que aconteceu e o que fazer.
+
+CALIBRAÇÕES
+-----------
+Em Avançado > Calibrações podes guardar valores medidos por bobina ou uma
+referência do perfil oficial do slicer. Cada campo
+técnico — Temperatura do bico, Temperatura da 1.ª camada, Flow ratio, Fluxo
+máximo (mm³/s), Pressure advance e Fonte / como foi medido — tem um botão «?»
+ao lado do nome. A ajuda abre ao passar o rato, ao receber foco por teclado ou
+ao tocar/clicar; fecha com Esc ou com um clique fora. A Fonte é obrigatória e
+regista como obtiveste os valores. Usa dados da embalagem/ficha do filamento,
+do perfil oficial do slicer ou de testes de calibração (torre de temperatura,
+teste de fluxo, Pressure Advance/Linear Advance); não inventes valores nem
+guardes como medido aquilo de que não tens a certeza. A aplicação não mede
+valores nem altera o slicer: só guarda e aplica a calibração aceite que
+confirmaste. A ajuda é informativa e não altera os campos, a validação nem o
+que é enviado ao servidor.
+
+O botão «Usar perfil oficial como referência» lê os valores do perfil oficial do
+slicer para o material, bico e impressora escolhidos e preenche os campos. A
+calibração fica marcada como Referência oficial (não é uma medição desta
+bobina), com texto de confirmação próprio. Se o perfil oficial não existir ou
+não declarar todos os campos, o botão não inventa valores e explica o que
+falta. Uma referência aceite pode ser aplicada nas propostas, mas a lista e o
+plano mostram que a origem é uma referência, não uma medição da bobina.
 
 SUPORTES E DIVISÃO
 ------------------
@@ -221,7 +245,7 @@ Bambu Studio ou OrcaSlicer):
 
 TESTES E LIMITAÇÕES CONHECIDAS
 ------------------------------
-- A suite automática tem 234 testes: inclui os testes herdados, portabilidade,
+- A suite automática tem 245 testes: inclui os testes herdados, portabilidade,
   migração, IA, pedidos pendentes, MCP, ligações, OpenRouter, impressoras,
   idiomas, os testes multi-marca/Bambu/Orca e os testes das fases 1–6
   (comparação Orca lida depois de CONFIG_BLOCK_END, cortes oblíquos/múltiplos,
@@ -274,5 +298,4 @@ TESTES E LIMITAÇÕES CONHECIDAS
 - O browser usado como janela é um componente do sistema; no Windows é o Edge
   já incluído. No Linux é preciso haver Firefox/Chromium (ver LEIA-ME-Linux).
 
-Versão 0.7.0 (preparação local; ainda não publicada) — ver estado.md para o
-registo completo de testes e escritas.
+Versão 0.7.1 — ver estado.md para o registo completo de testes e escritas.

@@ -443,7 +443,7 @@ def vista_avisos(avisos, *, houve_calibracao: bool = False, sensiveis=()) -> lis
             continue
         if codigo == "plaper-025-calibrado":
             add("plaper-025-calibrado", "info",
-                "PLA+ 0.25 mm usa uma base oficial PLA e uma calibração aceite; os valores medidos não são partilhados.")
+                "PLA+ 0.25 mm usa uma base oficial PLA e uma calibração aceite; os valores da calibração não são partilhados.")
             continue
         if "calibra" in codigo.lower():
             # Qualquer outro aviso ligado a calibração perde o detalhe.

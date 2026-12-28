@@ -196,8 +196,9 @@ class MigracaoMultiMarca(unittest.TestCase):
                 self.assertEqual(assist["impressora_id"], "Anycubic Kobra S1 Max")
                 self.assertTrue(assist["concluido"])
                 cals = json.loads((d / "calibracoes.json").read_text(encoding="utf-8"))
-                self.assertEqual(cals["schema"], 2)
+                self.assertEqual(cals["schema"], 3)
                 c = cals["calibracoes"][0]
+                self.assertEqual(c["origem"], "medicao")
                 self.assertEqual(c["marca"], "anycubic")
                 self.assertEqual(c["impressora"], "Anycubic Kobra S1 Max")
                 self.assertTrue(c["aceite"])
