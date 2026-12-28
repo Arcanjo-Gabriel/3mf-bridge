@@ -10,8 +10,12 @@ permissions:
 
 jobs:
   static:
-    name: Static checks
-    runs-on: ubuntu-latest
+    name: Static checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,8 +37,12 @@ jobs:
           node --check portatil/fonte/recursos/web/app.js
 
   unit-noslicer:
-    name: Unit tests without slicer CLIs
-    runs-on: ubuntu-latest
+    name: Unit tests without slicer CLIs (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -47,7 +55,7 @@ jobs:
         run: |
           cd portatil/fonte
           set -e
-          for pattern in test_ia.py test_motor.py test_mcp.py test_portatil.py test_idiomas.py test_marcas.py test_orca.py test_divisao_suportes.py; do
+          for pattern in test_ia.py test_motor.py test_mcp.py test_portatil.py test_idiomas.py test_marcas.py test_orca.py test_divisao_suportes.py test_fase5.py; do
             echo "== $pattern (no Slicer CLI) =="
             PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p "$pattern"
           done
