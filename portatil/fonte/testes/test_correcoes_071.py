@@ -565,7 +565,7 @@ class A5ReferenciaOficial(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="p3mf-a5-")
         self.addCleanup(self.tmp.cleanup)
-        self.base = Path(self.tmp.name)
+        self.base = Path(self.tmp.name).resolve()
         self.arquivo = self.base / "calibracoes.json"
         self.env = patch.dict(os.environ, {
             "DSH_3MF_CALIBRACOES": str(self.arquivo),
@@ -707,7 +707,7 @@ class A7RestauroLigacoes(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="p3mf-a7-")
         self.addCleanup(self.tmp.cleanup)
-        self.d = Path(self.tmp.name)
+        self.d = Path(self.tmp.name).resolve()
         self.home = self.d / "home"; self.home.mkdir()
         self.dsh = self.d / "dsh"; self.dsh.mkdir()
         self.mcp = self.d / "Preparar3MF-MCP.exe"; self.mcp.write_bytes(b"stub")

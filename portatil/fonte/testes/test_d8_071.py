@@ -30,7 +30,8 @@ class _BaseD8(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="p3mf-d8-")
         self.addCleanup(self.tmp.cleanup)
-        self.d = Path(self.tmp.name)
+        # Caminho canónico: no Windows CI o TEMP pode chegar como alias 8.3.
+        self.d = Path(self.tmp.name).resolve()
         self.env = patch.dict(os.environ, {
             "PREPARAR3MF_DADOS": str(self.d),
             "PREPARAR3MF_HOME": str(self.d / "home"),

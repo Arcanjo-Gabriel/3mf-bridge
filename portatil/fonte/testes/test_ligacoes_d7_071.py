@@ -46,7 +46,8 @@ class _BaseLigacoes(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="p3mf-d7-")
         self.addCleanup(self.tmp.cleanup)
-        self.d = Path(self.tmp.name)
+        # Caminho canónico: no Windows CI o TEMP pode chegar como alias 8.3.
+        self.d = Path(self.tmp.name).resolve()
         self.home = self.d / "home"
         self.home.mkdir()
         self.dsh = self.d / "dsh"

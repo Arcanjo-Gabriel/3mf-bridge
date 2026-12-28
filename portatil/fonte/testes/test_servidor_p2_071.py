@@ -40,7 +40,8 @@ class _ComDadosTemporarios(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="p3mf-p2-")
         self.addCleanup(self._tmp.cleanup)
-        self.raiz_tmp = Path(self._tmp.name)
+        # Caminho canónico: no Windows CI o TEMP pode chegar como alias 8.3.
+        self.raiz_tmp = Path(self._tmp.name).resolve()
         self.dados = self.raiz_tmp / "dados"
         copiar_dados_base(self.dados)
         self.home = self.raiz_tmp / "home"
