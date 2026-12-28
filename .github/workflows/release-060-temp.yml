@@ -1,0 +1,72 @@
+name: Release 0.6.0 temporary
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.repository == 'Arcanjo-Gabriel/3mf-bridge'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Arcanjo-Gabriel/3mf-bridge
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify assets
+        shell: bash
+        env:
+          URL_WIN: "https://tmpfiles.org/dl/1798441031.9f166c23d5c6e0d1/wqAV8zWJtRIs/preparar3mf-0.6.0-windows-x64.zip"
+          URL_APPIMAGE: "https://tmpfiles.org/dl/1798441038.f31c6727f55671af/wDAZ8BWctjqx/preparar3mf-0.6.0-x86_64.appimage.zip"
+          URL_TAR: "https://tmpfiles.org/dl/1798441055.bbe2057f29e45361/wTAF84WKXhbF/preparar3mf-0.6.0-linux-x64.tar.gz"
+          URL_SUMS: "https://tmpfiles.org/dl/1798441055.5ceffb0692211596/wnAl8HWAXUa6/sha256sums.txt"
+          URL_NOTES: "https://tmpfiles.org/dl/1798441056.0921d2c6e5805759/wBAz84WbX63d/release_v0.6.0_notes.md"
+          SHA_WIN: "d8aea365bd87ae43769c00f6b8a5d957274b354b4dbc68d1a81e8e38393d3e9b"
+          SHA_APPIMAGE: "dc3ade37152cb3d2c3e34775adbf16ad8e86719023d76de21cd96e9c1f53bead"
+          SHA_TAR: "f31900e3bd340e446a5c636558b6dde66a4473b35f8731e7f4102798bd177649"
+          SHA_SUMS: "1a419f591afebd7c838a54fd6022330bdc3c2fcd508be4ffb6bf0ed6f6abec9f"
+          SHA_NOTES: "e949755555a2014e15d62f6788d42fc981e46c15ea3122f2f0edd89f3bb204ed"
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          curl -fsSL "$URL_WIN" -o "release-assets/Preparar3MF-0.6.0-Windows-x64.zip"
+          curl -fsSL "$URL_APPIMAGE" -o "release-assets/Preparar3MF-0.6.0-x86_64.AppImage"
+          curl -fsSL "$URL_TAR" -o "release-assets/Preparar3MF-0.6.0-Linux-x64.tar.gz"
+          curl -fsSL "$URL_SUMS" -o "release-assets/SHA256SUMS.txt"
+          curl -fsSL "$URL_NOTES" -o "release-notes.md"
+          echo "$SHA_WIN  release-assets/Preparar3MF-0.6.0-Windows-x64.zip" | sha256sum -c -
+          echo "$SHA_APPIMAGE  release-assets/Preparar3MF-0.6.0-x86_64.AppImage" | sha256sum -c -
+          echo "$SHA_TAR  release-assets/Preparar3MF-0.6.0-Linux-x64.tar.gz" | sha256sum -c -
+          echo "$SHA_SUMS  release-assets/SHA256SUMS.txt" | sha256sum -c -
+          echo "$SHA_NOTES  release-notes.md" | sha256sum -c -
+          (cd release-assets && sha256sum -c SHA256SUMS.txt)
+          ls -l release-assets release-notes.md
+      - name: Create v0.6.0 release at clean commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v0.6.0 >/dev/null 2>&1; then
+            echo "release v0.6.0 ja existe; nao altero"
+            exit 0
+          fi
+          gh release create v0.6.0 \
+            --target e4a1d02add5162e8de3353f9bc37e906db73f365 \
+            --title "Preparar 3MF 0.6.0 — revision 6" \
+            --notes-file release-notes.md \
+            release-assets/Preparar3MF-0.6.0-Windows-x64.zip \
+            release-assets/Preparar3MF-0.6.0-x86_64.AppImage \
+            release-assets/Preparar3MF-0.6.0-Linux-x64.tar.gz \
+            release-assets/SHA256SUMS.txt
+      - name: Verify published release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/release-verify
+          cd /tmp/release-verify
+          gh release download v0.6.0 --dir .
+          sha256sum -c SHA256SUMS.txt
+          gh release view v0.6.0 --json name,tagName,url,assets --jq '{name: .name, tagName: .tagName, url: .url, assets: [.assets[] | {name: .name, size: .size}]}'
