@@ -22,11 +22,11 @@ jobs:
       - name: Download and verify assets
         shell: bash
         env:
-          URL_WIN: "https://tmpfiles.org/dl/1798488077.88274f25f2cfa1c6/wuAEELc3Q1U9/preparar3mf-0.7.2-windows-x64.zip"
-          URL_APPIMAGE: "https://tmpfiles.org/dl/1798488084.f89a357b5215f1a9/wlAlEjceQItU/preparar3mf-0.7.2-x86_64.appimage.zip"
-          URL_TAR: "https://tmpfiles.org/dl/1798488103.e8d7f70eec8e57cf/wuAeEXcHQmNJ/preparar3mf-0.7.2-linux-x64.tar.gz"
-          URL_SUMS: "https://tmpfiles.org/dl/1798488104.2caea434953cc1c8/wRANEkcqQgpS/sha256sums_072.txt"
-          URL_NOTES: "https://tmpfiles.org/dl/1798488880.2fa9da9e858272f3/wPAeEtnyeOta/release_v0.7.2_notes.md"
+          URL_WIN: "https://tmpfiles.org/dl/1798489045.1f0b8e482ff9e0ff/wuAEELc3Q1U9/preparar3mf-0.7.2-windows-x64.zip"
+          URL_APPIMAGE: "https://tmpfiles.org/dl/1798489044.a5b757e0322e139c/wlAlEjceQItU/preparar3mf-0.7.2-x86_64.appimage.zip"
+          URL_TAR: "https://tmpfiles.org/dl/1798489044.5be9cf4a5b48683e/wuAeEXcHQmNJ/preparar3mf-0.7.2-linux-x64.tar.gz"
+          URL_SUMS: "https://tmpfiles.org/dl/1798489044.2bdd391a8f9ae10e/wRANEkcqQgpS/sha256sums_072.txt"
+          URL_NOTES: "https://tmpfiles.org/dl/1798489044.a1f131748e5711d3/wPAeEtnyeOta/release_v0.7.2_notes.md"
           SHA_WIN: "62d93914d7b2a0ea51dd74fb2d1912c9671e640a860ddd915e0a9b59f5639944"
           SHA_APPIMAGE: "f8a0fcd45047010ea246ca573c2b1044437eebea20dd52bdab8b2cd77de14533"
           SHA_TAR: "cfdfd277fec7d9a482c09cf7297e1e2387bdbaef14bd6fbdac8cf435b04ddedb"
@@ -73,6 +73,7 @@ jobs:
           sha256sum -c SHA256SUMS.txt
           git -C "$GITHUB_WORKSPACE" fetch --tags --force origin >/dev/null
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse v0.7.2^{commit})" = "c53dd0b1584e0b1c37cc76631c2be665607035d3"
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse v0.7.1^{commit})" = "16cc71208de9fe5e733aeaba85a85b61f033513f"
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse v0.7.1^{commit})" = "16cc71208de9fe5e733aeaba85a85b61f033513f"
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse v0.7.0^{commit})" = "6df47b05a50f01c980964709c7458e0be1942c94"
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse v0.6.0^{commit})" = "e4a1d02add5162e8de3353f9bc37e906db73f365"
