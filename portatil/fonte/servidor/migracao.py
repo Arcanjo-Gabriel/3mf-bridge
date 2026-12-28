@@ -243,17 +243,45 @@ def _migrar_ia(origem: Path, destino: Path) -> dict:
     return info
 
 
-def _reescrever_caminhos(obj, antigo: str, novo: str):
+def _reescrever_caminhos(obj, antigos, novo: str):
+    if isinstance(antigos, str):
+        antigos = (antigos,)
     if isinstance(obj, str):
-        return obj.replace(antigo, novo)
+        for antigo in antigos:
+            if antigo:
+                obj = obj.replace(antigo, novo)
+        return obj
     if isinstance(obj, list):
-        return [_reescrever_caminhos(v, antigo, novo) for v in obj]
+        return [_reescrever_caminhos(v, antigos, novo) for v in obj]
     if isinstance(obj, dict):
-        return {k: _reescrever_caminhos(v, antigo, novo) for k, v in obj.items()}
+        return {k: _reescrever_caminhos(v, antigos, novo) for k, v in obj.items()}
     return obj
 
 
-def _migrar_historico(origem: Path, destino: Path) -> dict:
+def _aliases_origem(origem: Path, origem_bruta: Path | str | None) -> list[str]:
+    """Formas do caminho antigo que podem aparecer gravadas no histórico.
+
+    No Windows, um caminho temporário pode chegar como alias curto (8.3,
+    ex.: ``RUNNER~1``) e resolver para o nome longo. O histórico pode ter sido
+    gravado com qualquer das formas; todas têm de ser reescritas.
+    """
+    formas: set[str] = set()
+    valores = [origem]
+    if origem_bruta is not None:
+        valores.append(origem_bruta)
+    for valor in valores:
+        p = Path(valor).expanduser()
+        for forma in (str(p), str(p.absolute()), str(p.resolve())):
+            if forma:
+                formas.add(forma)
+                if "\\" in forma:
+                    formas.add(forma.replace("\\", "/"))
+        if isinstance(valor, str) and valor:
+            formas.add(valor)
+    return sorted(formas, key=len, reverse=True)
+
+
+def _migrar_historico(origem: Path, destino: Path, origem_bruta: Path | str | None = None) -> dict:
     """Só para origem 0.4.0: copia histórico e reescreve caminhos absolutos."""
     info = {"copiado": False, "pastas": [], "planos": 0}
     for nome in HISTORICO_DIRS:
@@ -266,12 +294,12 @@ def _migrar_historico(origem: Path, destino: Path) -> dict:
         info["copiado"] = True
     pdir = destino / "planos"
     if pdir.is_dir():
-        antigo = str(origem.resolve())
+        antigos = _aliases_origem(origem, origem_bruta)
         novo = str(destino.resolve())
         for p in sorted(pdir.glob("*.json")):
             try:
                 obj = json.loads(p.read_text(encoding="utf-8-sig"))
-                obj = _reescrever_caminhos(obj, antigo, novo)
+                obj = _reescrever_caminhos(obj, antigos, novo)
                 p.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                 info["planos"] += 1
             except (OSError, ValueError):
@@ -279,7 +307,7 @@ def _migrar_historico(origem: Path, destino: Path) -> dict:
     return info
 
 
-def _migrar_de(origem: Path, destino: Path, tipo: str) -> dict:
+def _migrar_de(origem: Path, destino: Path, tipo: str, origem_bruta: Path | str | None = None) -> dict:
     slots = normalizar_slots(_ler_json(origem / "slots.json", []))
     cal_bruto = _ler_json(origem / "calibracoes.json", {"schema": 1, "calibracoes": []})
     cals = cal_bruto.get("calibracoes", []) if isinstance(cal_bruto, dict) else []
@@ -298,7 +326,7 @@ def _migrar_de(origem: Path, destino: Path, tipo: str) -> dict:
     ia = _migrar_ia(origem, destino)
     historico = {"copiado": False, "pastas": [], "planos": 0}
     if tipo == "0.4.0":
-        historico = _migrar_historico(origem, destino)
+        historico = _migrar_historico(origem, destino, origem_bruta)
     return {"origem": str(origem), "destino": str(destino), "origem_tipo": tipo, "slots": len(slots),
             "calibracoes": len(cals), "calibracoes_ligadas_a_bobina": migradas, "regras_copiadas": regras.is_file(),
             "ia": ia, "historico": historico}
@@ -504,7 +532,7 @@ def migrar_dados(origem: str | Path | None = None, forcar: bool = False) -> dict
         return _relatorio(destino, rel)
     backup = criar_backup_migracao(destino, "migracao")
     tipo = _tipo_origem(src)
-    dados = _migrar_de(src, destino, tipo)
+    dados = _migrar_de(src, destino, tipo, origem)
     _atualizar_assistente_no_local(destino)
     rel = {"schema": SCHEMA_MIGRACAO, "versao": SCHEMA_MIGRACAO, "atualizado_em": _agora(), "modo": "migracao", **dados}
     if backup.get("pasta"):

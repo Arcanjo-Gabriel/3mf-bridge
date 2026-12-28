@@ -68,8 +68,8 @@ class CaminhosPortateis(unittest.TestCase):
             with patch.dict(os.environ, {"PREPARAR3MF_DADOS": "", "DSH_3MF_DADOS": ""}):
                 os.environ.pop("APPIMAGE", None)
                 with patch.object(caminhos, "_EMPACOTADO", True), patch.object(caminhos.sys, "executable", str(exe)):
-                    self.assertEqual(caminhos.app_dir(), d)
-                    self.assertEqual(caminhos.dados_dir(), d / "dados")
+                    self.assertEqual(caminhos.app_dir(), d.resolve())
+                    self.assertEqual(caminhos.dados_dir(), d.resolve() / "dados")
 
 
 class MigracaoPortatil(unittest.TestCase):
@@ -103,7 +103,7 @@ class MigracaoPortatil(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="p3mf-mig-port-") as d:
             d = Path(d)
             old = self._fonte(d)
-            novo = d / "portatil" / "dados"
+            novo = (d / "portatil" / "dados").resolve()
             hash_antes = hashlib.sha256((old / "slots.json").read_bytes()).hexdigest()
             with patch.dict(os.environ, {"PREPARAR3MF_DADOS": str(novo), "PREPARAR3MF_DADOS_ANTIGOS": "", "PREPARAR3MF_HOME": str(d / "home")}):
                 from servidor.migracao import migrar_dados
@@ -404,7 +404,7 @@ class LigacoesComMocks(unittest.TestCase):
             self.assertEqual(obj["tema"], "escuro")
             self.assertEqual(obj["mcpServers"]["outro"]["command"], "x")
             ent = obj["mcpServers"]["preparar3mf"]
-            self.assertEqual(ent["command"], str(self.mcp))
+            self.assertEqual(ent["command"], str(self.mcp.resolve()))
             self.assertEqual(ent["type"], "stdio")
             self.assertTrue(Path(res["backup"]).is_dir())
             self.assertTrue(any(x["id"] == "claude" and x["ligado"] for x in est["ligacoes"]))
@@ -423,7 +423,7 @@ class LigacoesComMocks(unittest.TestCase):
         self.assertTrue(res["ok"], res.get("mensagem"))
         obj = json.loads(alvo.read_text(encoding="utf-8"))
         self.assertEqual(set(obj["mcpServers"]), {"blender", "solidcraft", "preparar3mf"})
-        self.assertEqual(obj["mcpServers"]["preparar3mf"]["command"], str(self.mcp))
+        self.assertEqual(obj["mcpServers"]["preparar3mf"]["command"], str(self.mcp.resolve()))
         # Move a pasta do programa (simula novo executável) e confirma que o estado pede religar.
         novo = self.d / "outra-pasta" / "Preparar3MF-MCP.exe"; novo.parent.mkdir(); novo.write_bytes(b"stub2")
         with patch.dict(os.environ, {"PREPARAR3MF_MCP_EXE": str(novo)}):
@@ -432,7 +432,7 @@ class LigacoesComMocks(unittest.TestCase):
             res, est3 = self.lig.executar("todos", "religar", True)
             self.assertTrue(res["ok"], res.get("mensagem"))
             obj2 = json.loads(alvo.read_text(encoding="utf-8"))
-            self.assertEqual(obj2["mcpServers"]["preparar3mf"]["command"], str(novo))
+            self.assertEqual(obj2["mcpServers"]["preparar3mf"]["command"], str(novo.resolve()))
             self.assertTrue(any(x["id"] == "antigravity" and x["ligado"] for x in est3["ligacoes"]))
 
     def test_dsh_substitui_0_3_0_com_backup_e_sem_apagar_pasta_antiga(self):
