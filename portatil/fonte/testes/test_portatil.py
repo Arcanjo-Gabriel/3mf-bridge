@@ -1,4 +1,4 @@
-"""Testes da base portátil 0.5.0: caminhos, migração, assistente, pendentes e ligações."""
+"""Testes da base portátil 0.6.0: caminhos, migração, assistente, pendentes e ligações."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ class CaminhosPortateis(unittest.TestCase):
     def test_appimage_usa_pasta_do_ficheiro_e_nao_a_montagem(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-appimage-") as d:
             d = Path(d)
-            app = d / "Preparar3MF-0.5.0-x86_64.AppImage"
+            app = d / "Preparar3MF-0.6.0-x86_64.AppImage"
             app.write_bytes(b"appimage")
             with patch.dict(os.environ, {"APPIMAGE": str(app), "PREPARAR3MF_DADOS": "", "DSH_3MF_DADOS": ""}):
                 with patch.object(caminhos, "_EMPACOTADO", True):
@@ -437,11 +437,10 @@ class LigacoesComMocks(unittest.TestCase):
 
     def test_dsh_substitui_0_3_0_com_backup_e_sem_apagar_pasta_antiga(self):
         dsh = self.lig._achar_dsh()
-        antigo = RAIZ.parent.parent / "programa" / "plugins" / "dsh-3mf-prep"
-        if dsh is None or not (antigo / "package.json").is_file():
-            self.skipTest("DeepSeek Harness ou o plugin histórico 0.3.0 não estão disponíveis nesta máquina")
+        if dsh is None:
+            self.skipTest("DeepSeek Harness não instalado nesta máquina")
         # Cria um perfil temporário com o plugin 0.3.0 ligado.
-        r = self.lig._dsh_exec(dsh, ["add", "link:" + antigo.as_posix()], timeout=240)
+        r = self.lig._dsh_exec(dsh, ["add", "link:" + (RAIZ.parent.parent / "programa" / "plugins" / "dsh-3mf-prep").as_posix()], timeout=240)
         self.assertEqual(r["rc"], 0, r["stderr"][-500:])
         self.assertTrue(self.lig._dsh_antigo_presente())
         # O ficheiro de configuração do plugin no lab tem de apontar para o stub.
@@ -457,7 +456,7 @@ class LigacoesComMocks(unittest.TestCase):
         txt = (self.plugin / "cordis.patch.yml").read_text(encoding="utf-8")
         self.assertIn(self.mcp.as_posix(), txt)
         # Plugin 0.3.0 original continua na pasta antiga.
-        self.assertTrue((antigo / "package.json").is_file())
+        self.assertTrue((RAIZ.parent.parent / "programa" / "plugins" / "dsh-3mf-prep" / "package.json").is_file())
         res2, est2 = self.lig.executar("dsh", "desligar", True)
         self.assertTrue(res2["ok"], res2.get("mensagem"))
         deps2, bundles2, _ = self.lig._dsh_deps_bundles()

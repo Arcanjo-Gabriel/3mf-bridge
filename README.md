@@ -2,10 +2,15 @@
 
 **English** | [Português](README.pt.md)
 
-Preparar 3MF **0.5.0 (revision 5)** is a local tool for getting `.3mf` and `.stl` files ready for 3D
+Preparar 3MF **0.6.0 (revision 6)** is a local tool for getting `.3mf` and `.stl` files ready for 3D
 printers. It supports **Anycubic** through official profiles from Anycubic Slicer Next (bundled copies
 are used as a fallback; the default is the Kobra S1 Max Combo with ACE 2 Pro) and **Bambu Lab**
-through official profiles from a local Bambu Studio installation. It examines the model, maps colours
+through official profiles from a local Bambu Studio installation. It also supports **Creality**,
+**Prusa**, **Elegoo** and **Voron** through official `*.opc` profiles read from an installed
+**OrcaSlicer 2.5.5**. The Orca catalogue is limited to Creality K2/K2 Plus/K2 Pro (0.4/0.6 mm),
+Elegoo Centauri/Centauri 2/Centauri Carbon/Centauri Carbon 2 (0.4/0.6 mm), eight single-extruder
+Voron models (0.4/0.6 mm, using Orca's global filament library) and Prusa MK4 (0.4 mm). PLA and PETG
+only; PLA+ is blocked for these brands. It examines the model, maps colours
 and materials to filament slots, and proposes a plan you can review. Plans
 come from local rules, an optional AI provider, or both, and take accepted calibrations into account.
 Applying a plan writes a new 3MF file and leaves the original untouched. Before the app opens that
@@ -19,10 +24,11 @@ project. Slicing the final job and printing are actions you take in the slicer.
 
 ## Download
 
-Prebuilt packages for v0.5.0 (revision 5) are available on the
-[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.5.0): a Windows
+The latest published prebuilt packages are v0.6.0 (revision 6), available on the
+[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.6.0): a Windows
 x64 ZIP, a Linux x64 AppImage and tar, and `SHA256SUMS.txt`. The release notes list the SHA-256
-hashes. The packages do not include user data.
+hashes. The packages do not include user data. The previous v0.5.0 (revision 5) release remains
+available on its own release page.
 
 ## Documentation languages
 
@@ -41,6 +47,11 @@ and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) rem
   complete profiles are present. The default remains the Anycubic Kobra S1 Max Combo with ACE 2 Pro.
   Bambu profiles are read from the local Bambu Studio installation (or its profile folder); they are
   not bundled in this repository.
+  With OrcaSlicer 2.5.5 the catalogue offers Creality K2, K2 Plus and K2 Pro; Elegoo Centauri,
+  Centauri 2, Centauri Carbon and Centauri Carbon 2; Voron 0.1, 2.4 250/300/350, Switchwire 250 and
+  Trident 250/300/350; and Prusa MK4 at 0.4 mm only. Voron filaments come from Orca's global
+  `OrcaFilamentLibrary.opc`. The official `*.opc` packages and the OrcaSlicer executable are never
+  bundled or modified.
 - **Files and plans.** For 3MF and STL input, the app analyses geometry, colour, materials, painting,
   supports and custom G-code, matches colours with CIEDE2000, maps materials to filament slots and
   selects official process and filament profiles. Each plan reports current value → proposed → reason.
@@ -66,7 +77,7 @@ and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) rem
   compact summary, not the model file or its path, and answers must pass strict schema and limit
   checks before use.
 - **Validation.** A 3MF is sliced in a temporary local copy with the CLI of its brand's slicer
-  (Anycubic Slicer Next or Bambu Studio), then checked for structure, geometry, painting, custom
+  (Anycubic Slicer Next, Bambu Studio or OrcaSlicer), then checked for structure, geometry, painting, custom
   G-code and SHA-256. The app opens a file in the matching slicer only after that exact file has
   passed.
 - **MCP server.** Eight tools are exposed over stdio: `estado`, `propor_slots`, `alterar_slots`,
@@ -84,6 +95,7 @@ and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) rem
 | Operating system | Windows 10/11 x64 with Microsoft Edge, or a modern x64 Linux distribution with Firefox or Chromium (the app opens the system browser) |
 | Anycubic Slicer Next | **2.0.0.7** is the version used for validation; optional for preparing a 3MF with the bundled Anycubic profiles, but required for Anycubic slicing validation and opening. Other versions may expose different profiles. |
 | Bambu Studio | **02.09.02.65** is the version used for validation; optional — without it the Bambu brand is not offered. Its official profiles are read from the local installation and are never modified. |
+| OrcaSlicer | **2.5.5** is the version used for validation; optional — without it Creality, Prusa, Elegoo and Voron are not offered. Its official `*.opc` profiles are read from the local installation and are never modified or bundled. |
 | Python and Node.js (source only) | Python 3.12+; Node.js 20+ only for `node --check` on the web UI; no npm runtime dependencies. Packaged builds need neither. |
 | Python packages | `mcp==2.3.0` for the MCP server; `pyinstaller==6.22.3` and `mcp==2.3.0` for builds; see [`portatil/fonte/requirements-build.txt`](portatil/fonte/requirements-build.txt) and [`requirements-test.txt`](portatil/fonte/requirements-test.txt) |
 | Linux build tools | `appimagetool` and an AppImage type-2 runtime (or paths supplied via environment variables) |
@@ -202,7 +214,8 @@ python ferramentas/empacotar.py
 
 The build writes the Windows folder and zip to `portatil/Windows/` and the Linux AppImage, MCP and
 tar to `portatil/Linux/`. Anycubic profiles come from the local Slicer Next installation or the
-bundled copies; Bambu profiles are read at runtime from the user's Bambu Studio installation. The
+bundled copies; Bambu profiles are read at runtime from the user's Bambu Studio installation, and
+Creality/Prusa/Elegoo/Voron profiles are read at runtime from the user's OrcaSlicer installation. The
 build machine needs PyInstaller and `mcp`; the packaged GUI and MCP are self-contained.
 
 ## Configuration
@@ -215,6 +228,8 @@ build machine needs PyInstaller and `mcp`; the packaged GUI and MCP are self-con
 | `PREPARAR3MF_SLICER_DATA` / `ANYCUBIC_SLICER_DATA` | Explicit Slicer Next profile-data directory |
 | `PREPARAR3MF_BAMBU_EXE` / `BAMBU_STUDIO_EXE` | Explicit Bambu Studio executable path |
 | `PREPARAR3MF_BAMBU_DATA` / `BAMBU_STUDIO_DATA` | Explicit Bambu Studio profile-data directory |
+| `PREPARAR3MF_ORCA_EXE` / `ORCA_SLICER_EXE` | Explicit OrcaSlicer executable path (per-brand `PREPARAR3MF_CREALITY_EXE`, `PREPARAR3MF_PRUSA_EXE`, `PREPARAR3MF_ELEGOO_EXE` and `PREPARAR3MF_VORON_EXE` also work) |
+| `PREPARAR3MF_ORCA_PROFILES` | Explicit OrcaSlicer profile directory containing the vendor `*.opc` packages (read-only) |
 | `PREPARAR3MF_IGNORAR_SLICER=1` | Do not detect/use either slicer CLI (structural-only mode; useful for unit tests) |
 | `APPIMAGETOOL`, `APPIMAGE_RUNTIME` | Build-time paths for AppImage packaging |
 | `PREPARAR3MF_PLUGIN_DIR` | Optional explicit DSH plugin directory |
@@ -230,10 +245,11 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-The full suite (196 tests) passed on Windows with Python 3.12.10, Anycubic Slicer Next 2.0.0.7 and
-Bambu Studio 02.09.02.65. Its headless integration tests require the matching slicer CLI and official
-profiles; `test_marcas.py` skips its real Bambu tests when Bambu Studio is absent and uses synthetic
-fixtures for the adapter logic in the Slicer-free run.
+The full suite (203 tests) passed on Windows with Python 3.12.10, Anycubic Slicer Next 2.0.0.7,
+Bambu Studio 02.09.02.65 and OrcaSlicer 2.5.5. Its headless integration tests require the matching
+slicer CLI and official profiles; `test_marcas.py` and `test_orca.py` skip their real slicer tests
+when the corresponding installation is absent and use synthetic fixtures for the adapter logic in
+the Slicer-free run.
 
 For a fast, Slicer-free run:
 
@@ -245,12 +261,13 @@ PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_mcp.p
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_portatil.py
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_idiomas.py
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_marcas.py
+PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_orca.py
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_divisao_suportes.py
 ```
 
 GitHub Actions runs the static checks and this Slicer-free subset on Ubuntu. The slicing integration
-tests are not part of CI because GitHub-hosted runners do not have Anycubic Slicer Next or Bambu
-Studio installed.
+tests are not part of CI because GitHub-hosted runners do not have Anycubic Slicer Next, Bambu
+Studio or OrcaSlicer installed.
 
 Static checks:
 
@@ -293,6 +310,16 @@ process values are not transposed to the Bambu official profile (geometry, paint
 and modifiers are preserved and the plan says so); a 3MF created in Bambu Studio keeps its process
 values. AMS slot/storage behaviour and multi-colour hardware compatibility have not been validated.
 
+The OrcaSlicer brands were validated locally by generating, applying, validating and slicing
+representative 0.4 mm and 0.6 mm projects (0.4 mm only for Prusa MK4) with OrcaSlicer 2.5.5 and the
+official profiles installed on the validation machine. Creality, Elegoo and Voron are offered with
+both 0.4 and 0.6 mm nozzles; Prusa is offered only with 0.4 mm for MK4 because its installed 0.6 mm
+process profiles do not cover the app's required 0.18 mm and 0.42 mm layers. Only PLA and PETG are
+offered; PLA+ is blocked. Voron filaments come from Orca's global filament library, and Voron has no
+vendor-specific filament package. CFS/MMU/multi-colour hardware behaviour, physical printing and
+visual acceptance remain human checks. When Orca profiles change with a new OrcaSlicer version, the
+catalogue fails closed for unrecognised format versions or incomplete inheritance.
+
 Support preparation and splitting have been validated with the real Anycubic Slicer Next CLI on the
 Anycubic Kobra S1 Max (0.4 mm) and with Bambu Studio 02.09.02.65 on the Bambu Lab A1 (0.4 mm):
 geometry cuts (box, cylinder and STL), pin/hole clearance and volume checks, manifold/watertight
@@ -309,8 +336,8 @@ Next installed is still something the community can help with.
 
 Preparar 3MF is written and maintained by [Arcanjo-Gabriel](https://github.com/Arcanjo-Gabriel). The
 Anycubic Slicer profiles and reference material are third-party content derived from Anycubic Slicer
-Next (profile family 1.3.x; this delivery was validated with version 2.0.0.7); Bambu Studio is used
-as an optional local source of official profiles and CLI slicing (see
+Next (profile family 1.3.x; this delivery was validated with version 2.0.0.7); Bambu Studio and
+OrcaSlicer are used as optional local sources of official profiles and CLI slicing (see
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)). The MCP server uses the Python `mcp` SDK; packages
 are built with PyInstaller, `appimagetool` and the AppImage runtime. DeepSeek Harness, Claude Code
 and Antigravity are optional clients, not affiliated with this project.

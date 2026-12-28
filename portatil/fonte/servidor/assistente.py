@@ -28,7 +28,14 @@ from ponte_slicer.marcas import marca_de_impressora, normalizar_marca, obter_mar
 
 BICOS = BICOS_SUPORTADOS
 IMPRESSORA = IMPRESSORA_PADRAO_ROTULO
-_ENV_BRAND = {"anycubic": "PREPARAR3MF_SLICER_EXE", "bambu": "PREPARAR3MF_BAMBU_EXE"}
+_ENV_BRAND = {
+    "anycubic": "PREPARAR3MF_SLICER_EXE",
+    "bambu": "PREPARAR3MF_BAMBU_EXE",
+    "creality": "PREPARAR3MF_CREALITY_EXE",
+    "prusa": "PREPARAR3MF_PRUSA_EXE",
+    "elegoo": "PREPARAR3MF_ELEGOO_EXE",
+    "voron": "PREPARAR3MF_VORON_EXE",
+}
 _EXE_APLICADO: dict[str, str] = {}
 
 
@@ -54,7 +61,7 @@ def _padrao() -> dict:
         "perfil_id": IMPRESSORA_PADRAO,
         "bico_mm": "0.4",
         "slicer_exe": "",
-        "slicers_exe": {"anycubic": "", "bambu": ""},
+        "slicers_exe": {mid: "" for mid in _ENV_BRAND},
         "criado_em": None,
         "atualizado_em": None,
     }
@@ -85,16 +92,17 @@ def _escrever_atomico(p: Path, texto: str) -> None:
 
 
 def _normalizar_exes(obj: dict, cfg: dict) -> dict[str, str]:
-    exes = {"anycubic": "", "bambu": ""}
+    exes = {mid: "" for mid in _ENV_BRAND}
     origem = obj.get("slicers_exe")
     if isinstance(origem, dict):
         for mid in exes:
             exes[mid] = str(origem.get(mid) or "").strip()
     if not exes["anycubic"] and str(obj.get("slicer_exe") or "").strip():
         exes["anycubic"] = str(obj.get("slicer_exe") or "").strip()
-    if not exes["bambu"] and str(cfg.get("marca_id") or "") == "bambu" and str(obj.get("slicer_exe") or "").strip():
+    mid = str(cfg.get("marca_id") or "")
+    if mid in exes and mid != "anycubic" and not exes[mid] and str(obj.get("slicer_exe") or "").strip():
         # Formato intermédio: um só caminho gravado para a marca selecionada.
-        exes["bambu"] = str(obj.get("slicer_exe") or "").strip()
+        exes[mid] = str(obj.get("slicer_exe") or "").strip()
     return exes
 
 

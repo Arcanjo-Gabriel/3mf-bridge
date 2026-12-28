@@ -1,6 +1,6 @@
 """Janela da aplicação no browser do sistema, com perfil isolado.
 
-A 0.5.0 mantém a interface web já testada, mas abre-a como uma janela própria
+A 0.6.0 mantém a interface web já testada, mas abre-a como uma janela própria
 (modo app do Edge/Chromium) em vez de um separador normal. O perfil do browser
 fica dentro de ``dados/navegador`` para que cache, cookies e histórico da
 aplicação não se misturem com o browser pessoal do utilizador.

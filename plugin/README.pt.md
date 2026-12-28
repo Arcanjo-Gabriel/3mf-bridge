@@ -18,7 +18,7 @@ Oito ferramentas, com o prefixo `mcp__preparar3mf__`:
 - `analisar` — analisa um 3MF/STL local, sem enviar o ficheiro para a IA.
 - `propor_definicoes` — usa o mesmo motor, regras, IA configurada e calibrações aceites; devolve atual → proposto → motivo.
 - `aplicar` — cria um ficheiro novo; só depois de confirmares na janela do Preparar 3MF.
-- `validar` — valida estruturalmente e fatia uma cópia de teste do ficheiro preparado com o slicer da marca (Anycubic Slicer Next ou Bambu Studio).
+- `validar` — valida estruturalmente e fatia uma cópia de teste do ficheiro preparado com o slicer da marca (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer).
 - `abrir` — só abre a janela do slicer correspondente depois de validar o mesmo ficheiro; nunca fatia nem imprime ao abrir.
 
 O agente não precisa de outra chave de IA: a aplicação usa a chave que estiver
@@ -44,11 +44,11 @@ perfil.
 
 O plugin 0.3.0 e as pastas de versões/plugins antigos não são apagados nem
 modificados por este bundle. A aplicação nunca escreve nessas pastas nem nos
-perfis do Anycubic Slicer Next ou do Bambu Studio.
+perfis do Anycubic Slicer Next, do Bambu Studio ou do OrcaSlicer.
 
 ## Requisitos
 
-- Preparar 3MF portátil 0.5.0 com o executável `Preparar3MF-MCP` ao lado.
+- Preparar 3MF portátil 0.6.0 com o executável `Preparar3MF-MCP` ao lado.
 - DeepSeek Harness 0.4.0-rc.1 (ou compatível com `^0.4.0-rc.1`), perfil `cad3d`.
 
 ## Testar

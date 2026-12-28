@@ -47,6 +47,24 @@ Bambu Studio profiles in a package requires checking the upstream licence and
 permission; until that is confirmed, the application deliberately relies on the
 user's local installation.
 
+## OrcaSlicer profiles and installation
+
+- Preparar 3MF does **not** bundle OrcaSlicer printer, process or filament
+  profiles, `*.opc` packages, vendor assets or the OrcaSlicer executable. The
+  Creality, Prusa, Elegoo and Voron adapters read the official profiles from the
+  OrcaSlicer installation already present on the user's computer (typically
+  `resources/profiles/<Vendor>.opc` and `OrcaFilamentLibrary.opc`); they only
+  read them. Temporary JSON files derived from those profiles are created only
+  in the application's working folder for local slicing.
+- OrcaSlicer is distributed under the GNU Affero General Public License v3.0
+  (see its `LICENSE.txt`). Its names, profiles and related material remain
+  subject to the upstream licence, attribution requirements and trademark
+  rights of their respective owners. This project is not affiliated with or
+  endorsed by OrcaSlicer or the printer brands.
+- Redistributing OrcaSlicer or bundled official profiles/packages requires
+  checking the upstream licences and permissions. Until that is confirmed, the
+  application deliberately relies on the user's local installation.
+
 ## Python packages
 
 The source uses the Python `mcp` SDK (`mcp==2.3.0`) for the stdio MCP server.

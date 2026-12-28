@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Preparar 3MF portable link",
-    "description": "Connects the agent to the portable Preparar 3MF app to inspect 3MF/STL files, propose slot and profile changes, apply them with your confirmation in the app window, validate and open in Slicer Next. It never prints or sends to a printer. The API key and calibration values never reach the agent."
+    "description": "Connects the agent to the portable Preparar 3MF app to inspect 3MF/STL files, propose slot and profile changes, apply them with your confirmation in the app window, validate and open in the brand's slicer (Anycubic Slicer Next, Bambu Studio or OrcaSlicer). It never prints or sends to a printer. The API key and calibration values never reach the agent."
   }
 }

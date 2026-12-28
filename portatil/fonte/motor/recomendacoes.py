@@ -283,7 +283,7 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
     elif base_imp != IMPRESSORA_PADRAO:
         avisos.append({
             "codigo": "impressora-nao-padrao", "nivel": "info",
-            "mensagem": f"Impressora selecionada: {base_imp}. Os perfis oficiais são desta impressora; os ajustes das regras (mesa +5 °C, brim, teto de fluxo) foram pensados para a Kobra S1 Max e as calibrações só são aplicadas se foram guardadas para esta impressora. Confirma no Slicer Next.",
+            "mensagem": f"Impressora selecionada: {base_imp}. Os perfis oficiais são desta impressora; os ajustes das regras (mesa +5 °C, brim, teto de fluxo) foram pensados para a Kobra S1 Max e as calibrações só são aplicadas se foram guardadas para esta impressora. Confirma no {slicer_curto}.",
         })
     if estado_cal.get("estado") == "bobina-alterada":
         avisos.append({
@@ -482,7 +482,8 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
         metodo = "Herança resolvida pela ponte anycubic-slicer-mcp 0.2.0; leitura apenas. Nenhum perfil foi guardado ou alterado."
     else:
         versao = lote.get("slicer_versao") or ""
-        fonte_slicer = f"Bambu Studio {versao}".strip() if lote.get("slicer_instalado") else "sem Bambu Studio instalado"
+        fonte_slicer = (f"{marca['slicer']} {versao}".strip() if lote.get("slicer_instalado")
+                        else f"sem {marca['slicer']} instalado")
         fonte_tipo = "perfis oficiais instalados" if lote.get("slicer_instalado") else "sem perfis oficiais instalados"
         metodo = "Herança e includes resolvidos a partir dos perfis oficiais instalados; leitura apenas. Nenhum perfil foi guardado ou alterado."
     fonte = {

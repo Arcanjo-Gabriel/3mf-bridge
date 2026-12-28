@@ -488,7 +488,7 @@ def _plano_3mf(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
     elif base_imp != _impressoras.IMPRESSORA_PADRAO:
         avisos.append(_aviso(
             "impressora-nao-padrao",
-            f"Impressora selecionada: {_impressoras.rotulo(base_imp)}. Os perfis oficiais são desta impressora; os ajustes das regras (mesa, brim, teto de fluxo) foram pensados para a Kobra S1 Max e as calibrações só são aplicadas se foram guardadas para esta impressora. Confirma tudo no Slicer Next.",
+            f"Impressora selecionada: {_impressoras.rotulo(base_imp)}. Os perfis oficiais são desta impressora; os ajustes das regras (mesa, brim, teto de fluxo) foram pensados para a Kobra S1 Max e as calibrações só são aplicadas se foram guardadas para esta impressora. Confirma tudo no {marca_info['slicer']}.",
             "info"))
     membros = _ler_membros(caminho)
     orig_cfg = _ler_config_de_membros(membros)
@@ -515,10 +515,15 @@ def _plano_3mf(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
                 "multicolor-ams-por-confirmar",
                 "O trabalho usa várias cores. Os perfis oficiais Bambu/AMS podem exigir sincronização de slots e calibração de fluxo no Bambu Studio; a compatibilidade física com o AMS não foi validada por esta aplicação. Confirma no Bambu Studio antes de imprimir.",
                 "aviso"))
-        elif base_imp != _impressoras.IMPRESSORA_PADRAO:
+        elif marca_id == "anycubic":
             avisos.append(_aviso(
                 "multicolor-sem-ace-confirmado",
                 "O trabalho usa várias cores. O sistema ACE 2 Pro só está confirmado na configuração Kobra S1 Max; confirma no Slicer se esta impressora tem sistema multicor compatível. Caso contrário, o ficheiro pode exigir trocas manuais.",
+                "aviso"))
+        else:
+            avisos.append(_aviso(
+                "multicolor-orca-por-confirmar",
+                f"O trabalho usa várias cores. O sistema multicor desta marca ({marca_info['slicer']}) não foi validado por esta aplicação; confirma a compatibilidade (por exemplo, CFS/MMU) e as trocas de filamento no {marca_info['slicer']}. Caso contrário, o ficheiro pode exigir trocas manuais.",
                 "aviso"))
     if bloqueios or not mapeamento:
         return {

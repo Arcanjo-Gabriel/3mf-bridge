@@ -1,9 +1,10 @@
 """Catálogo dinâmico de impressoras de várias marcas.
 
 A lista é calculada a partir dos perfis oficiais instalados de cada slicer
-(Anycubic Slicer Next e Bambu Studio; a Anycubic tem ainda a cópia incluída de
-reserva). Uma máquina só é oferecida para um bico se existirem os perfis
-oficiais completos dos objetivos/materiais que o motor consegue preparar.
+(Anycubic Slicer Next, Bambu Studio e OrcaSlicer para Creality/Prusa/Elegoo/
+Voron; a Anycubic tem ainda a cópia incluída de reserva). Uma máquina só é
+oferecida para um bico se existirem os perfis oficiais completos dos
+objetivos/materiais que o motor consegue preparar.
 
 A Anycubic Kobra S1 Max (Combo + ACE 2 Pro) continua a ser a omissão e os dados
 antigos sem marca continuam a ser interpretados como dessa impressora.
@@ -15,14 +16,13 @@ import re
 from collections import defaultdict
 
 from ponte_slicer import adaptadores as _adaptadores
-from ponte_slicer.marcas import lista_marcas, marca_de_impressora, obter_marca
+from ponte_slicer.marcas import lista_marcas, marca_de_impressora, marca_id_do_nome, obter_marca
 
 IMPRESSORA_PADRAO = "Anycubic Kobra S1 Max"
 IMPRESSORA_PADRAO_ROTULO = "Anycubic Kobra S1 Max Combo + ACE 2 Pro"
 BICOS_SUPORTADOS = ("0.25", "0.4", "0.6")
 ROTULOS = {IMPRESSORA_PADRAO: IMPRESSORA_PADRAO_ROTULO}
-_RE_MAQUINA = re.compile(r"^(Anycubic .+?)\s+(\d+(?:\.\d+)?)\s+nozzle$", re.IGNORECASE)
-_RE_BAMBU = re.compile(r"^(Bambu Lab .+?)\s+(\d+(?:\.\d+)?)\s+nozzle$", re.IGNORECASE)
+_RE_MAQUINA = re.compile(r"^(.+?)\s+(\d+(?:\.\d+)?)\s+nozzle$", re.IGNORECASE)
 
 
 def base_slicer(valor) -> str | None:
@@ -39,14 +39,11 @@ def base_slicer(valor) -> str | None:
         return IMPRESSORA_PADRAO
     m = _RE_MAQUINA.match(s)
     if m:
-        return m.group(1).strip()
-    m = _RE_BAMBU.match(s)
-    if m:
         base = m.group(1).strip()
         if " template " in base.casefold():
             return None
-        return base
-    if s.casefold().startswith("anycubic ") or s.casefold().startswith("bambu lab "):
+        return base if marca_id_do_nome(base) else None
+    if marca_id_do_nome(s):
         return s
     return None
 

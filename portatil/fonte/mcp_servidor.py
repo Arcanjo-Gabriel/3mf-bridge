@@ -1,4 +1,4 @@
-"""Servidor MCP por stdio do Preparar 3MF 0.5.0.
+"""Servidor MCP por stdio do Preparar 3MF 0.6.0.
 
 O MCP é uma consola separada sobre o MESMO motor e a MESMA pasta de dados da
 app. Não confirma nem aplica nada por conta própria: ``alterar_slots`` e
@@ -651,14 +651,14 @@ DESCRICOES = {
         "slicer nem imprime. Só depois de valido=true chama abrir."
     ),
     "abrir": (
-        "Passo 7 (só se o utilizador pedir) — Abre no slicer correspondente (Anycubic Slicer Next ou Bambu Studio) o 3MF preparado, apenas se a validação "
+        "Passo 7 (só se o utilizador pedir) — Abre no slicer correspondente (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer) o 3MF preparado, apenas se a validação "
         "válida for do mesmo ficheiro. Só abre a janela; não fatia nem imprime. Se ainda não estiver "
         "validado, devolve erro claro e não abre. Nunca chames abrir sem o utilizador pedir."
     ),
 }
 
 INSTRUCTIONS = (
-    "Servidor MCP do Preparar 3MF 0.5.0 para impressoras Anycubic e Bambu Lab compatíveis (por omissão: Anycubic Kobra S1 Max Combo + ACE 2 Pro; a Bambu lê os perfis oficiais do Bambu Studio instalado).\n\n"
+    "Servidor MCP do Preparar 3MF 0.6.0 para impressoras Anycubic, Bambu Lab, Creality, Prusa, Elegoo e Voron compatíveis (por omissão: Anycubic Kobra S1 Max Combo + ACE 2 Pro; a Bambu Lab lê os perfis do Bambu Studio e a Creality, Prusa, Elegoo e Voron leem os perfis do OrcaSlicer instalado).\n\n"
     "ORDEM DE USO: 1) estado(); 2) propor_slots() e/ou alterar_slots() se for preciso comparar ou acertar "
     "slots; 3) analisar(caminho) para copiar o ficheiro e obter o trabalho_id; 4) propor_definicoes(trabalho_id) "
     "para gerar o plano; 5) mostra ao utilizador o diff atual→proposto→motivo, os bloqueios e os avisos; "

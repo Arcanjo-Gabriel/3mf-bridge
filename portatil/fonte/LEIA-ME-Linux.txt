@@ -1,8 +1,9 @@
-Preparar 3MF 0.5.0 — Linux (AppImage)
+Preparar 3MF 0.6.0 — Linux (AppImage)
 =====================================
 
-Prepara ficheiros 3MF e STL para impressoras Anycubic e Bambu Lab compatíveis
-(por omissão, Anycubic Kobra S1 Max Combo com ACE 2 Pro).
+Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
+Prusa, Elegoo e Voron compatíveis (por omissão, Anycubic Kobra S1 Max Combo
+com ACE 2 Pro).
 Nunca imprime, nunca envia para a impressora e nunca altera o original. Cada
 Aplicar cria um ficheiro novo; só abre o slicer da marca depois de validar o
 mesmo ficheiro.
@@ -12,7 +13,7 @@ ou Français. A escolha fica guardada para as próximas aberturas.
 
 FICHEIROS
 ---------
-- Preparar3MF-0.5.0-x86_64.AppImage — a aplicação.
+- Preparar3MF-0.6.0-x86_64.AppImage — a aplicação.
 - Preparar3MF-MCP — executável de consola para o servidor MCP (faz parte da
   aplicação; não é preciso abri-lo à mão).
 - _internal_mcp/ — runtime do executável MCP; tem de ficar ao lado dele.
@@ -42,7 +43,9 @@ completos agrupadas por marca e o bico habitual e pede confirmação; escolhe a
 tua impressora (podes mudar depois em Avançado > Máquina). A Anycubic mantém a
 Kobra S1 Max Combo + ACE 2 Pro como omissão (bicos 0,25/0,4/0,6 mm); a Bambu Lab
 aparece quando o Bambu Studio está instalado (perfis oficiais lidos do
-computador, sem redistribuição; bicos 0,4/0,6 mm neste primeiro lote). Depois pede material, marca e cor de cada
+computador, sem redistribuição; bicos 0,4/0,6 mm). Creality, Elegoo e Voron usam
+o OrcaSlicer instalado (0,4/0,6 mm) e a Prusa usa o OrcaSlicer com o MK4 a
+0,4 mm; só PLA e PETG, com PLA+ bloqueado nestas marcas. Depois pede material, marca e cor de cada
 slot (seletor de cor). A IA é opcional: escolhe fornecedor, cola a chave e clica
 Testar; podes saltar e usar só as regras. Sem chave não há chamada de rede.
 Tudo pode ser mudado depois em Avançado.
@@ -140,14 +143,14 @@ AppImage (a variável APPIMAGE é usada para o descobrir; nunca se usa a pasta
 temporária de montagem). Fora de dados/ só são alterados os ficheiros de
 ligação que a aplicação mostra e autorizas (perfil DSH, ~/.claude.json,
 ~/.gemini/config/mcp_config.json), com backup em dados/backups/ligacoes.
-O Slicer Next, o Bambu Studio e o browser têm os seus próprios registos; o
+O Slicer Next, o Bambu Studio, o OrcaSlicer e o browser têm os seus próprios registos; o
 Preparar 3MF nunca escreve nos perfis dos slicers. O runtime do AppImage pode montar /tmp/.mount_*
 ou extrair para /tmp quando usado sem FUSE. A lista completa está em Avançado >
 Dados > "O que é escrito fora desta pasta" e em estado.md.
 
 O QUE NUNCA É ALTERADO
 ----------------------
-Original 3MF/STL, pastas de versões antigas, perfis do Slicer Next e do Bambu Studio,
+Original 3MF/STL, pastas de versões antigas, perfis do Slicer Next, do Bambu Studio e do OrcaSlicer,
 geometria, pintura e G-code personalizado. Sem trimesh. post_process é removido
 da configuração final. A calibração aceite prevalece sobre regras e IA.
 
@@ -164,7 +167,7 @@ LIMITAÇÕES DESTA ENTREGA
 ------------------------
 - AppImage compilado e testado em Fedora 45 WSL2, com FUSE normal e janela
   Chromium 159 em Xvfb; não testado em Nobara nem em Fedora físico. O Slicer
-  Next e o Bambu Studio em Linux não foram exercitados; sem slicer só há validação estrutural.
+  Next, o Bambu Studio e o OrcaSlicer em Linux não foram exercitados; sem slicer só há validação estrutural.
 - O Claude Code não estava instalado na máquina de entrega (ligação pronta,
   testada apenas com configuração isolada/simulada; não houve sessão real).
 - A IA real depende da chave do utilizador; os testes automáticos usam
@@ -175,11 +178,16 @@ LIMITAÇÕES DESTA ENTREGA
   foram pensados/medidos para a S1 Max; confirma temperatura, mesa e fluxo para
   a tua impressora. O ACE 2 Pro (multicolor) só está confirmado na S1 Max Combo;
   noutras impressoras, várias cores podem exigir trocas manuais.
-- A aceitação visual humana no Slicer Next/Bambu Studio continua por fazer. O
+- A aceitação visual humana no Slicer Next/Bambu Studio/OrcaSlicer continua por fazer. O
   suporte Bambu foi validado localmente no Windows com o Bambu Studio 02.09.02.65
   (A1, bico 0,4 mm, STL e amostra 3MF multicor) através do CLI; a janela do
   Bambu Studio, o AMS e o multicor físico continuam por confirmar. Bicos Bambu
   0,2/0,8 mm não são oferecidos nesta versão.
+- O suporte Orca foi validado localmente no Windows com o OrcaSlicer 2.5.5
+  (Creality K2 Plus, Elegoo Centauri Carbon e Voron 2.4 350 a 0,4/0,6 mm;
+  Prusa MK4 a 0,4 mm) através do CLI. O catálogo limita-se aos modelos
+  validados; a Prusa 0,6 mm e PLA+ não são oferecidos. A janela do OrcaSlicer,
+  a impressão física e o comportamento CFS/MMU/multicor continuam por validar.
 - O browser é um componente do sistema; o instalador não traz nenhum.
 
-Versão 0.5.0 — ver estado.md para evidências, testes e lista completa.
+Versão 0.6.0 — ver estado.md para evidências, testes e lista completa.

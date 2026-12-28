@@ -59,6 +59,58 @@ MARCAS: tuple[Marca, ...] = (
         materiais_por_bico={"0.4": ("PLA", "PLA+", "PETG"), "0.6": ("PLA", "PLA+", "PETG")},
         prefixo_perfis="Bambu",
     ),
+    Marca(
+        id="creality",
+        nome="Creality",
+        backend="orca-slicer",
+        slicer_nome="OrcaSlicer",
+        conf_nome="",
+        vendor="Creality",
+        bundled=False,
+        prioridade=2,
+        bicos=("0.4", "0.6"),
+        materiais_por_bico={"0.4": ("PLA", "PETG"), "0.6": ("PLA", "PETG")},
+        prefixo_perfis="Creality",
+    ),
+    Marca(
+        id="prusa",
+        nome="Prusa",
+        backend="orca-slicer",
+        slicer_nome="OrcaSlicer",
+        conf_nome="",
+        vendor="Prusa",
+        bundled=False,
+        prioridade=3,
+        bicos=("0.4",),
+        materiais_por_bico={"0.4": ("PLA", "PETG")},
+        prefixo_perfis="Prusa",
+    ),
+    Marca(
+        id="elegoo",
+        nome="Elegoo",
+        backend="orca-slicer",
+        slicer_nome="OrcaSlicer",
+        conf_nome="",
+        vendor="Elegoo",
+        bundled=False,
+        prioridade=4,
+        bicos=("0.4", "0.6"),
+        materiais_por_bico={"0.4": ("PLA", "PETG"), "0.6": ("PLA", "PETG")},
+        prefixo_perfis="Elegoo",
+    ),
+    Marca(
+        id="voron",
+        nome="Voron",
+        backend="orca-slicer",
+        slicer_nome="OrcaSlicer",
+        conf_nome="",
+        vendor="Voron",
+        bundled=False,
+        prioridade=5,
+        bicos=("0.4", "0.6"),
+        materiais_por_bico={"0.4": ("PLA", "PETG"), "0.6": ("PLA", "PETG")},
+        prefixo_perfis="Voron",
+    ),
 )
 _POR_ID = {m.id: m for m in MARCAS}
 _ALIAS = {
@@ -66,7 +118,29 @@ _ALIAS = {
     "slicer next": "anycubic", "slicernext": "anycubic",
     "bambu": "bambu", "bambu lab": "bambu", "bambu-studio": "bambu", "bambu studio": "bambu",
     "bambustudio": "bambu", "bbl": "bambu",
+    "creality": "creality", "creality print": "creality",
+    "prusa": "prusa", "prusaslicer": "prusa",
+    "elegoo": "elegoo",
+    "voron": "voron",
 }
+
+_PREFIXOS_MARCA = (
+    ("bambu", "bambu"),
+    ("anycubic", "anycubic"),
+    ("creality", "creality"),
+    ("prusa", "prusa"),
+    ("elegoo", "elegoo"),
+    ("voron", "voron"),
+)
+
+
+def marca_id_do_nome(impressora: str | None) -> str | None:
+    """Marca reconhecida pelo prefixo do nome, ou None se não for conhecida."""
+    nome = str(impressora or "").strip().casefold()
+    for prefixo, mid in _PREFIXOS_MARCA:
+        if nome.startswith(prefixo):
+            return mid
+    return None
 
 
 def normalizar_marca(valor) -> str | None:
@@ -90,9 +164,9 @@ def marca_de_impressora(impressora: str | None, marca=None) -> Marca:
     """Resolve a marca a partir do pedido explícito ou do nome da impressora."""
     if normalizar_marca(marca):
         return obter_marca(marca)
-    nome = str(impressora or "").strip().casefold()
-    if nome.startswith("bambu"):
-        return obter_marca("bambu")
+    mid = marca_id_do_nome(impressora)
+    if mid:
+        return obter_marca(mid)
     return obter_marca("anycubic")
 
 
@@ -198,11 +272,71 @@ def _bambu_data_candidates() -> list[Path]:
     return out
 
 
+# ---- OrcaSlicer -----------------------------------------------------------
+def _orca_exe_candidates(marca: Marca) -> list[Path]:
+    out: list[Path] = []
+    env = _env(f"PREPARAR3MF_{marca.id.upper()}_EXE", "PREPARAR3MF_ORCA_EXE", "ORCA_SLICER_EXE")
+    if env:
+        out.append(Path(env).expanduser())
+    if os.name == "nt":
+        for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+            if base:
+                out.append(Path(base) / "OrcaSlicer" / "orca-slicer.exe")
+        if os.environ.get("LOCALAPPDATA"):
+            out.append(Path(os.environ["LOCALAPPDATA"]) / "Programs" / "OrcaSlicer" / "orca-slicer.exe")
+        out.append(Path("C:/Program Files/OrcaSlicer/orca-slicer.exe"))
+    else:
+        for nome in ("orca-slicer", "OrcaSlicer", "orcaslicer"):
+            which = shutil.which(nome)
+            if which:
+                out.append(Path(which))
+        home = Path.home()
+        out += [
+            Path("/opt/orca-slicer/orca-slicer"),
+            Path("/opt/OrcaSlicer/orca-slicer"),
+            Path("/usr/bin/orca-slicer"),
+            Path("/usr/local/bin/orca-slicer"),
+            home / ".local" / "bin" / "orca-slicer",
+            home / "Applications" / "OrcaSlicer.AppImage",
+            home / "Applications" / "orca-slicer.AppImage",
+        ]
+    return out
+
+
+def perfis_dir_orca(marca=None) -> Path | None:
+    """Pasta ``resources/profiles`` do OrcaSlicer instalado, se tiver o pacote da marca."""
+    m = obter_marca(marca or MARCA_PADRAO)
+    if m.backend != "orca-slicer":
+        return None
+    candidatos: list[Path] = []
+    env_dir = _env("PREPARAR3MF_ORCA_PROFILES")
+    if env_dir:
+        candidatos.append(Path(env_dir).expanduser())
+    for exe in _orca_exe_candidates(m):
+        try:
+            if exe.is_file():
+                candidatos.append(exe.parent / "resources" / "profiles")
+        except OSError:
+            continue
+    for pasta in candidatos:
+        try:
+            if pasta.is_dir() and (pasta / f"{m.vendor}.opc").is_file():
+                return pasta.resolve()
+        except OSError:
+            continue
+    return None
+
+
 def _candidatos_exe(marca: Marca) -> list[Path]:
+    if marca.backend == "orca-slicer":
+        return _orca_exe_candidates(marca)
     return _bambu_exe_candidates() if marca.id == "bambu" else _anycubic_exe_candidates()
 
 
 def _candidatos_dados(marca: Marca) -> list[Path]:
+    if marca.backend == "orca-slicer":
+        pasta = perfis_dir_orca(marca.id)
+        return [pasta] if pasta is not None else []
     return _bambu_data_candidates() if marca.id == "bambu" else _anycubic_data_candidates()
 
 
@@ -223,6 +357,8 @@ def localizar_dados(marca=None) -> Path | None:
     m = obter_marca(marca)
     if _ignorar():
         return None
+    if m.backend == "orca-slicer":
+        return perfis_dir_orca(m.id)
     for p in _candidatos_dados(m):
         try:
             if p.is_dir() and ((p / "system").is_dir() or (p / m.conf_nome).is_file()):
@@ -237,6 +373,12 @@ def fonte_perfis(marca=None, *, exe=None, data=None) -> str:
     m = obter_marca(marca)
     tem_exe = exe if exe is not None else localizar_exe(m)
     tem_data = data if data is not None else localizar_dados(m)
+    if m.backend == "orca-slicer":
+        if tem_exe is not None and tem_data is not None:
+            return "OrcaSlicer instalado com perfis oficiais lidos do computador (só leitura)"
+        if tem_data is not None:
+            return "perfis oficiais lidos da pasta do OrcaSlicer (executável não encontrado)"
+        return "OrcaSlicer não instalado"
     if m.bundled:
         if tem_exe is not None or tem_data is not None:
             return "Slicer instalado com cópia incluída de reserva"

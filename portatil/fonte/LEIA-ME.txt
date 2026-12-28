@@ -1,8 +1,9 @@
-Preparar 3MF 0.5.0 — Windows portátil
+Preparar 3MF 0.6.0 — Windows portátil
 ======================================
 
-Prepara ficheiros 3MF e STL para impressoras Anycubic e Bambu Lab compatíveis
-(por omissão, Anycubic Kobra S1 Max Combo com ACE 2 Pro).
+Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
+Prusa, Elegoo e Voron compatíveis (por omissão, Anycubic Kobra S1 Max Combo
+com ACE 2 Pro).
 Nunca imprime, nunca envia para a impressora e nunca altera o teu ficheiro
 original. Cada Aplicar cria um ficheiro novo; a abertura no slicer da marca só
 acontece depois de validar o mesmo ficheiro.
@@ -15,9 +16,10 @@ NÃO PRECISA DE INSTALADOR NEM DE PYTHON
 Extrai a pasta Preparar3MF e abre Preparar3MF.exe. Os dados ficam na pasta
 dados ao lado do executável. Não há instalação, registry nem atalhos criados
 pelo programa. Para usar sozinho precisas do Anycubic Slicer Next (perfis
-Anycubic incluídos como reserva) e, se quiseres impressoras Bambu Lab, do Bambu
-Studio instalado (os perfis oficiais Bambu são lidos do teu computador e não
-são redistribuídos no pacote), além do browser que já vem com o Windows (Edge). O Preparar 3MF usa o browser do
+Anycubic incluídos como reserva); para Bambu Lab, do Bambu Studio instalado; e,
+para Creality, Prusa, Elegoo ou Voron, do OrcaSlicer 2.5.5 instalado. Os perfis
+oficiais são lidos do teu computador e não são redistribuídos no pacote.
+Precisas também do browser que já vem com o Windows (Edge). O Preparar 3MF usa o browser do
 sistema como janela da aplicação, com um perfil isolado dentro de dados\navegador.
 
 A pasta inclui também Preparar3MF-MCP.exe, o executável de consola usado pelo
@@ -28,8 +30,10 @@ PRIMEIRA ABERTURA
 1. O assistente procura os slicers suportados, as impressoras com perfis
    oficiais completos agrupadas por marca e o bico habitual. A Anycubic mantém
    a Kobra S1 Max Combo + ACE 2 Pro como omissão (bicos 0,25/0,4/0,6 mm); a
-   Bambu Lab aparece quando o Bambu Studio está instalado (primeiro lote:
-   bicos 0,4/0,6 mm). Escolhe a tua impressora e confirma com um clique; podes
+   Bambu Lab aparece quando o Bambu Studio está instalado (bicos 0,4/0,6 mm);
+   Creality, Elegoo e Voron usam o OrcaSlicer instalado (0,4/0,6 mm) e a Prusa
+   usa o OrcaSlicer com o MK4 a 0,4 mm. Só PLA e PETG; PLA+ fica bloqueado
+   nestas marcas. Escolhe a tua impressora e confirma com um clique; podes
    mudar depois em Avançado > Máquina.
 2. Preenche material, marca e cor de cada slot (na S1 Max Combo + ACE 2 Pro são
    4 slots). As cores têm seletor. Marca é opcional; "Sem bobina" deixa o slot livre.
@@ -159,7 +163,7 @@ em Avançado > Dados > "O que é escrito fora desta pasta".
 O QUE NUNCA É ALTERADO
 ----------------------
 - O ficheiro original (3MF/STL) e pastas de versões/plugins antigas.
-- Os perfis do Anycubic Slicer Next e do Bambu Studio.
+- Os perfis do Anycubic Slicer Next, do Bambu Studio e do OrcaSlicer.
 - Geometria, pintura e G-code personalizado do 3MF (os membros não alterados
   são copiados byte a byte; sem trimesh).
 - post_process é removido da configuração final, como na 0.4.0.
@@ -167,8 +171,8 @@ O QUE NUNCA É ALTERADO
 
 TESTAR NO SLICER (cliques)
 --------------------------
-Depois de abrir o 3MF preparado no slicer da marca (Anycubic Slicer Next ou
-Bambu Studio):
+Depois de abrir o 3MF preparado no slicer da marca (Anycubic Slicer Next,
+Bambu Studio ou OrcaSlicer):
 1. Confirma a impressora selecionada (por omissão, Anycubic Kobra S1 Max) e o
    bico escolhido.
 2. Confirma a placa, o processo e o perfil de filamento oficiais.
@@ -179,9 +183,9 @@ Bambu Studio):
 
 TESTES E LIMITAÇÕES CONHECIDAS
 ------------------------------
-- A suite automática tem 196 testes: inclui os testes herdados, portabilidade,
+- A suite automática tem 203 testes: inclui os testes herdados, portabilidade,
   migração, IA, pedidos pendentes, MCP, ligações, OpenRouter, impressoras,
-  idiomas, os testes multi-marca/Bambu e os novos testes de suportes/divisão
+  idiomas, os testes multi-marca/Bambu/Orca e os novos testes de suportes/divisão
   (corte, manifold, conectores, preservação do original, comparação real de
   variantes e parte cortada validada/fatiada em Bambu Studio A1 e Anycubic S1
   Max; os testes que precisam de slicer saltam se ele não estiver instalado).
@@ -190,13 +194,21 @@ TESTES E LIMITAÇÕES CONHECIDAS
   compilado/testado em Fedora 45 WSL2 (e não em Nobara nem num Fedora físico).
   O Slicer Next e o Bambu Studio em Linux não foram testados; sem slicer a validação estrutural
   passa mas não há fatiamento de teste nem abertura.
-- A aceitação visual humana no Slicer Next/Bambu Studio continua a ser necessária.
+- A aceitação visual humana no Slicer Next/Bambu Studio/OrcaSlicer continua a ser necessária.
 - O suporte Bambu foi validado localmente com o Bambu Studio 02.09.02.65 (A1,
   bico 0,4 mm): um STL e a amostra 3MF multicor foram gerados, aplicados,
   validados e fatiados pelo CLI; o original ficou intacto. A aceitação visual na
   janela do Bambu Studio e a impressão física continuam por fazer. O AMS e o
   multicor físico não foram validados; os bicos Bambu 0,2/0,8 mm não são
   oferecidos nesta versão.
+- O suporte Orca foi validado localmente com o OrcaSlicer 2.5.5 e os perfis
+  oficiais instalados: Creality K2 Plus, Elegoo Centauri Carbon e Voron 2.4 350
+  (0,4/0,6 mm) e Prusa MK4 (0,4 mm) foram gerados, aplicados e fatiados pelo CLI.
+  Foram oferecidos apenas Creality K2/K2 Plus/K2 Pro, Elegoo Centauri/Centauri 2/
+  Carbon/Carbon 2, os oito Voron single-extruder e Prusa MK4; a Prusa 0,6 mm não
+  é oferecida porque faltam as camadas 0,18/0,42 mm e PLA+ não é oferecido. A
+  aceitação visual, a impressão física e o comportamento CFS/MMU/multicor
+  continuam por validar.
 - O Claude Code foi instalado para teste; a configuração foi reconhecida pelo
   CLI e o MCP respondeu à sonda, mas não foi feita uma sessão real de modelo
   nem o health-check do Claude Code.
@@ -213,4 +225,4 @@ TESTES E LIMITAÇÕES CONHECIDAS
 - O browser usado como janela é um componente do sistema; no Windows é o Edge
   já incluído. No Linux é preciso haver Firefox/Chromium (ver LEIA-ME-Linux).
 
-Versão 0.5.0 — ver estado.md para o registo completo de testes e escritas.
+Versão 0.6.0 — ver estado.md para o registo completo de testes e escritas.

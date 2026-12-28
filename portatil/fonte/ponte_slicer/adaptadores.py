@@ -11,7 +11,9 @@ import re
 from datetime import date
 
 from .catalogo import KINDS, PresetStore
-from .marcas import Marca, fonte_perfis, lista_marcas, marca_de_impressora, obter_marca
+from .marcas import (
+    Marca, fonte_perfis, lista_marcas, marca_de_impressora, marca_id_do_nome, obter_marca,
+)
 
 MATERIAIS = ("PLA", "PLA+", "PETG")
 _RE_NOZZLE = re.compile(r"^(.+?)\s+(\d+(?:\.\d+)?)\s+nozzle$", re.IGNORECASE)
@@ -23,6 +25,40 @@ BAMBU_FILAMENTOS: dict[str, tuple[str, ...]] = {
     "PLA": ("Bambu PLA Basic", "Bambu PLA Matte", "Bambu PLA Lite", "Bambu PLA Pure", "Generic PLA"),
     "PLA+": ("Bambu PLA Tough+", "Bambu PLA Tough"),
     "PETG": ("Bambu PETG Basic", "Bambu PETG HF", "Generic PETG"),
+}
+_PREFERENCIA_PROCESSO_ORCA = (
+    "Standard", "Fine", "Detail", "Optimal", "High Quality", "HighDetail", "Extra Fine",
+    "SuperDetail", "Strength", "SPEED", "Speed", "STRUCTURAL", "Draft", "SuperDraft",
+    "Extra Draft",
+)
+_PREFERENCIA_FILAMENTO_ORCA: dict[str, dict[str, tuple[str, ...]]] = {
+    "creality": {
+        "PLA": ("CR-PLA", "Hyper PLA", "Creality Hyper PLA", "Ender Fast PLA", "CR-PLA Matte", "Generic PLA"),
+        "PETG": ("CR-PETG", "Hyper PETG", "Creality Hyper PETG", "Generic PETG"),
+    },
+    "prusa": {
+        "PLA": ("Prusament PLA", "Generic PLA @Prusa", "Generic PLA @System", "Generic PLA"),
+        "PETG": ("Prusament PETG", "Generic PETG @Prusa", "Generic PETG @System", "Generic PETG"),
+    },
+    "elegoo": {
+        "PLA": ("Elegoo PLA", "Generic PLA @System", "Generic PLA"),
+        "PETG": ("Elegoo PETG", "Generic PETG @System", "Generic PETG"),
+    },
+    "voron": {
+        "PLA": ("Generic PLA @System", "Generic PLA"),
+        "PETG": ("Generic PETG @System", "Generic PETG"),
+    },
+}
+ORCA_MODELOS_VALIDADOS: dict[str, frozenset[str]] = {
+    "creality": frozenset({"Creality K2", "Creality K2 Plus", "Creality K2 Pro"}),
+    "elegoo": frozenset({
+        "Elegoo Centauri", "Elegoo Centauri 2", "Elegoo Centauri Carbon", "Elegoo Centauri Carbon 2",
+    }),
+    "prusa": frozenset({"Prusa MK4"}),
+    "voron": frozenset({
+        "Voron 0.1", "Voron 2.4 250", "Voron 2.4 300", "Voron 2.4 350",
+        "Voron Switchwire 250", "Voron Trident 250", "Voron Trident 300", "Voron Trident 350",
+    }),
 }
 _PREFERENCIA_PROCESSO = (
     "Standard", "Optimal", "Fine", "High Quality", "Strength", "Draft", "Extra Draft", "Extra Fine",
@@ -134,6 +170,72 @@ def filamento_bambu(store: PresetStore, maquina: str, material: str) -> str | No
     return None
 
 
+def _compat_orca(preset, maquina: str) -> bool:
+    compativeis = preset.raw.get("compatible_printers") or []
+    if isinstance(compativeis, str):
+        compativeis = [compativeis]
+    return not compativeis or maquina in compativeis
+
+
+def _rank_processo_orca(nome: str) -> int:
+    resto = nome.split("mm ", 1)[1] if "mm " in nome else nome
+    tipo = resto.split(" @", 1)[0].strip()
+    try:
+        return _PREFERENCIA_PROCESSO_ORCA.index(tipo)
+    except ValueError:
+        return len(_PREFERENCIA_PROCESSO_ORCA)
+
+
+def processo_orca(store: PresetStore, maquina: str, camada: str) -> str | None:
+    """Processo oficial OrcaSlicer compatível, com a altura de camada pedida."""
+    try:
+        alvo = abs(float(str(camada).replace(",", ".")))
+    except (TypeError, ValueError):
+        return None
+    candidatos: list[tuple[int, str]] = []
+    for nome, preset in store.presets["process"].items():
+        if not preset.visible or not _compat_orca(preset, maquina):
+            continue
+        cfg = preset.raw
+        camada_cfg = cfg.get("layer_height")
+        if isinstance(camada_cfg, list):
+            camada_cfg = camada_cfg[0] if camada_cfg else None
+        try:
+            altura = abs(float(str(camada_cfg).replace(",", ".")))
+        except (TypeError, ValueError):
+            continue
+        if abs(altura - alvo) > 0.001:
+            continue
+        candidatos.append((_rank_processo_orca(nome), nome))
+    return min(candidatos)[1] if candidatos else None
+
+
+def _rank_filamento_orca(marca_id: str, nome: str, material: str) -> int:
+    base = nome.split(" @", 1)[0].strip().casefold()
+    preferencias = _PREFERENCIA_FILAMENTO_ORCA.get(marca_id, {}).get(material, ())
+    for i, pref in enumerate(preferencias):
+        alvo = pref.casefold()
+        if base == alvo or base.startswith(alvo + " "):
+            return i
+    return len(preferencias)
+
+
+def filamento_orca(store: PresetStore, maquina: str, material: str, marca_id: str) -> str | None:
+    """Filamento oficial compatível, determinístico e sem inventar PLA+."""
+    material = str(material or "").strip().upper()
+    candidatos: list[tuple[int, str]] = []
+    for nome, preset in store.presets["filament"].items():
+        if not preset.visible or not _compat_orca(preset, maquina):
+            continue
+        tipos = preset.raw.get("filament_type") or []
+        if isinstance(tipos, str):
+            tipos = [tipos]
+        if material not in {str(t).upper() for t in tipos}:
+            continue
+        candidatos.append((_rank_filamento_orca(marca_id, nome, material), nome))
+    return min(candidatos)[1] if candidatos else None
+
+
 def nomes_perfis(marca=None, impressora: str | None = None, bico: str = "0.4",
                  material: str = "PLA", camada: str = "0.20") -> dict:
     """Resolve os três nomes oficiais de perfil (máquina, processo, filamento).
@@ -156,13 +258,25 @@ def nomes_perfis(marca=None, impressora: str | None = None, bico: str = "0.4",
         }
     store = criar_store(m.id)
     if store.exe is None:
-        raise LookupError("Bambu Studio não está instalado nesta máquina.")
-    proc = processo_bambu(store, maquina, camada)
-    if not proc:
-        raise LookupError(f"Sem processo oficial Bambu para {maquina} com camada {camada} mm.")
-    fil = filamento_bambu(store, maquina, material)
-    if not fil:
-        raise LookupError(f"Sem perfil oficial Bambu para o material {material} em {maquina}.")
+        raise LookupError(f"{m.slicer_nome} não está instalado nesta máquina.")
+    if store.erro_carga:
+        raise LookupError(f"Não foi possível ler os perfis oficiais {m.nome}: {store.erro_carga}")
+    if material not in m.materiais_por_bico.get(str(bico), ()):
+        raise LookupError(f"Sem perfil oficial {material} para {m.nome} no bico {bico} mm.")
+    if m.backend == "bambu-studio":
+        proc = processo_bambu(store, maquina, camada)
+        if not proc:
+            raise LookupError(f"Sem processo oficial Bambu para {maquina} com camada {camada} mm.")
+        fil = filamento_bambu(store, maquina, material)
+        if not fil:
+            raise LookupError(f"Sem perfil oficial Bambu para o material {material} em {maquina}.")
+    else:
+        proc = processo_orca(store, maquina, camada)
+        if not proc:
+            raise LookupError(f"Sem processo oficial {m.nome} para {maquina} com camada {camada} mm.")
+        fil = filamento_orca(store, maquina, material, m.id)
+        if not fil:
+            raise LookupError(f"Sem perfil oficial {m.nome} para o material {material} em {maquina}.")
     return {
         "marca": m.id, "marca_nome": m.nome, "backend": m.backend, "slicer": m.slicer_nome,
         "maquina": maquina, "processo": proc, "filamento": fil,
@@ -181,7 +295,13 @@ def filamento_para(marca=None, impressora: str | None = None, bico: str = "0.4",
     store = criar_store(m.id)
     if store.exe is None:
         return None
-    return filamento_bambu(store, maquina, material)
+    if store.erro_carga:
+        return None
+    if m.backend == "bambu-studio":
+        return filamento_bambu(store, maquina, material)
+    if material not in m.materiais_por_bico.get(str(bico), ()):
+        return None
+    return filamento_orca(store, maquina, material, m.id)
 
 
 def perfil_base_calibracao(material: str, bico: str, impressora: str | None = None, marca=None) -> str | None:
@@ -196,7 +316,7 @@ def perfil_base_calibracao(material: str, bico: str, impressora: str | None = No
         return None
     if bico not in m.bicos or not base:
         return None
-    return filamento_para("bambu", base, bico, material)
+    return filamento_para(m.id, base, bico, material)
 
 
 def _base_impressora(valor) -> str | None:
@@ -209,7 +329,7 @@ def _base_impressora(valor) -> str | None:
     m = _RE_NOZZLE.match(s)
     if m:
         return m.group(1).strip()
-    if s.casefold().startswith("anycubic ") or s.casefold().startswith("bambu lab "):
+    if marca_id_do_nome(s):
         return s
     return None
 
@@ -294,6 +414,77 @@ def listar_impressoras(marca=None, store: PresetStore | None = None) -> list[dic
                 "sistema_cores": "ACE 2 Pro (confirmado só na S1 Max)",
             })
         return disponiveis
+    # OrcaSlicer: catálogo dinâmico limitado aos modelos validados nesta versão.
+    if m.backend == "orca-slicer":
+        if store.exe is None or store.data is None or store.erro_carga:
+            return []
+        modelos = ORCA_MODELOS_VALIDADOS.get(m.id, frozenset())
+        if not modelos:
+            return []
+        objetivos = None
+        try:
+            from motor.regras import obter_regras
+            objetivos = obter_regras()["stl"]["objetivos"]
+        except Exception:
+            objetivos = None
+        if not objetivos:
+            return []
+        maquinas: dict[str, dict[str, str]] = {}
+        for preset in store.presets["machine"].values():
+            if not preset.visible:
+                continue
+            cfg = preset.raw
+            base = str(cfg.get("printer_model") or "").strip()
+            if base not in modelos:
+                continue
+            diametros = cfg.get("nozzle_diameter") or []
+            if isinstance(diametros, str):
+                diametros = [diametros]
+            if len(diametros) != 1:
+                continue
+            try:
+                bico = f"{float(str(diametros[0]).replace(',', '.')):g}"
+            except (TypeError, ValueError):
+                continue
+            if bico not in m.bicos:
+                continue
+            maquinas.setdefault(base, {})
+            exato = f"{base} {bico} nozzle"
+            if preset.name == exato or bico not in maquinas[base]:
+                maquinas[base][bico] = preset.name
+        processos = [p for p in store.presets["process"].values() if p.visible]
+        disponiveis: list[dict] = []
+        for base, por_bico in sorted(maquinas.items()):
+            bons: list[str] = []
+            for bico in sorted(por_bico, key=float):
+                maquina = por_bico[bico]
+                alturas = set()
+                for preset in processos:
+                    if not _compat_orca(preset, maquina):
+                        continue
+                    lh = preset.raw.get("layer_height")
+                    if isinstance(lh, list):
+                        lh = lh[0] if lh else None
+                    try:
+                        alturas.add(round(float(str(lh).replace(",", ".")), 2))
+                    except (TypeError, ValueError):
+                        continue
+                requeridas = {round(float(h), 2) for h in _alturas_objetivo(bico)}
+                if not requeridas or not requeridas.issubset(alturas):
+                    continue
+                if not all(filamento_orca(store, maquina, mat, m.id)
+                           for mat in m.materiais_por_bico.get(bico, ())):
+                    continue
+                bons.append(bico)
+            if bons:
+                disponiveis.append({
+                    "id": base, "rotulo": base, "bicos": bons, "ace": False,
+                    "marca": m.nome, "marca_id": m.id, "marca_nome": m.nome, "backend": m.backend,
+                    "slicer": m.slicer_nome, "perfil_id": base,
+                    "sistema_cores": "Sem gestão multicor validada (OrcaSlicer)",
+                    "perfis_oficiais": "OrcaSlicer instalado neste computador (só leitura)",
+                })
+        return sorted(disponiveis, key=lambda x: (x["marca_id"] != "anycubic", x["id"].casefold()))
     # Bambu: sem executável instalado não se promete preparação/fatiamento.
     if store.exe is None:
         return []
@@ -379,7 +570,11 @@ def status_marcas() -> list[dict]:
         st["slicer_instalado"] = bool(store.exe)
         st["slicer_pode_fatiar"] = bool(store.exe)
         st["fonte_perfis"] = fonte_perfis(m.id, exe=store.exe, data=store.data)
-        st["disponivel"] = bool(store.exe) if not m.bundled else True
+        if m.backend == "orca-slicer":
+            st["disponivel"] = bool(store.exe) and not bool(store.erro_carga)
+            st["slicer_pode_fatiar"] = bool(store.exe) and not bool(store.erro_carga)
+        else:
+            st["disponivel"] = bool(store.exe) if not m.bundled else True
         st["impressoras"] = [x["id"] for x in listar_impressoras(m.id, store)]
         saida.append(st)
     return saida

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Preparar 3MF portátil",
-    "description": "Liga o agente ao Preparar 3MF portátil para analisar 3MF/STL, propor slots e definições, aplicar com a tua confirmação na janela, validar e abrir no Slicer Next. Nunca imprime nem envia para a impressora. A chave da API e as calibrações nunca passam pelo agente."
+    "description": "Liga o agente ao Preparar 3MF portátil para analisar 3MF/STL, propor slots e definições, aplicar com a tua confirmação na janela, validar e abrir no slicer da marca (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer). Nunca imprime nem envia para a impressora. A chave da API e as calibrações nunca passam pelo agente."
   }
 }

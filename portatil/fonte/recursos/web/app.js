@@ -1,6 +1,6 @@
 'use strict';
 
-/* Preparar 3MF 0.5.0 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
+/* Preparar 3MF 0.6.0 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => Array.from(raiz.querySelectorAll(sel));
@@ -1067,7 +1067,7 @@ async function carregarInicial() {
       estado.migracao = (mig && mig.migracao) || {};
     } catch (e) { /* a nota de migração é acessória */ }
     const versao = $('#rodape-versao');
-    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.5.0'}`;
+    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.6.0'}`;
     ajustarObjetivoSeNecessario();
     estado.wizard = { iniciado: false, passo: 1 };
     if (!assistenteConcluido()) iniciarWizard(1);
@@ -1466,7 +1466,7 @@ function renderWizardPasso1() {
       h('label', { class: 'deteccao-rotulo', for: 'wiz-impressora', style: { display: 'block' } }, 'Impressora'),
       h('div', { class: 'campo-bico' }, selectImpressora),
       h('p', { class: 'deteccao-extra', id: 'wiz-impressora-ajuda' },
-        'Impressoras com perfis oficiais completos, agrupadas por marca. A Kobra S1 Max Combo + ACE 2 Pro continua a ser a omissão; a Bambu Lab usa os perfis oficiais do Bambu Studio instalado.')));
+        'Impressoras com perfis oficiais completos, agrupadas por marca. A Kobra S1 Max Combo + ACE 2 Pro continua a ser a omissão; a Bambu Lab usa o Bambu Studio e a Creality, Prusa, Elegoo e Voron usam o OrcaSlicer instalado.')));
 
   const selectBico = h('select', { id: 'wiz-bico', 'aria-describedby': 'wiz-bico-ajuda' },
     bicos.map((b) => h('option', { value: b, selected: String(estado.wizard.bico) === b }, `${fmtNum(Number(b), 2)} mm`)));
@@ -4064,7 +4064,7 @@ function renderPainelMaquina(painel) {
       h('div', {},
         h('h3', {}, 'Máquina e slicers'),
         h('p', { class: 'aba-ajuda', style: { marginBottom: '0' } }, 'A deteção é automática. Só precisas de indicar um caminho se o slicer estiver instalado num sítio invulgar.'))));
-  painel.append(h('p', { class: 'aba-ajuda' }, 'São oferecidas as impressoras com perfis oficiais completos de cada slicer instalado, agrupadas por marca. Por omissão: Anycubic Kobra S1 Max Combo + ACE 2 Pro. A compatibilidade física com o AMS da Bambu não foi validada por esta aplicação; o slicer só é aberto depois de o ficheiro passar a validação.'));
+  painel.append(h('p', { class: 'aba-ajuda' }, 'São oferecidas as impressoras com perfis oficiais completos de cada slicer instalado, agrupadas por marca. Por omissão: Anycubic Kobra S1 Max Combo + ACE 2 Pro. A compatibilidade física com sistemas multicor (AMS/CFS/MMU) não foi validada por esta aplicação; o slicer só é aberto depois de o ficheiro passar a validação.'));
 
   const lista = h('div', { class: 'maquina-deteccao' },
     ...marcas.map((m) => {
@@ -4086,7 +4086,7 @@ function renderPainelMaquina(painel) {
             ? 'A validação e a abertura usam este executável. O slicer é lido e chamado diretamente; os perfis oficiais nunca são escritos por esta aplicação.'
             : (m.marca_id === 'anycubic'
               ? 'Sem slicer, o ficheiro pode ser criado com os perfis incluídos, mas não é validado por fatiamento nem aberto automaticamente.'
-              : 'A Bambu Lab usa os perfis oficiais lidos do Bambu Studio instalado; sem ele a marca não é oferecida.'))));
+              : 'Esta marca usa os perfis oficiais do respetivo slicer instalado. Sem ele a marca não é oferecida; podes indicar o caminho em Avançado > Máquina.'))));
     }));
   painel.append(lista);
 
@@ -4152,7 +4152,7 @@ function renderPainelMaquina(painel) {
 
   painel.append(h('div', { class: 'form-grelha dois' },
     h('div', { class: 'campo' }, h('label', { for: 'maq-marca' }, 'Marca'), selectMarca,
-      h('p', { class: 'ajuda' }, 'A Anycubic mantém a Kobra S1 Max Combo + ACE 2 Pro como omissão. A Bambu Lab usa os perfis oficiais do Bambu Studio instalado.')),
+      h('p', { class: 'ajuda' }, 'A Anycubic mantém a Kobra S1 Max Combo + ACE 2 Pro como omissão. A Bambu Lab usa o Bambu Studio; a Creality, Prusa, Elegoo e Voron usam o OrcaSlicer instalado.')),
     h('div', { class: 'campo' }, h('label', { for: 'maq-impressora' }, 'Impressora'), selectImpressora,
       h('p', { class: 'ajuda' }, 'Lista calculada com os perfis oficiais disponíveis. Ao mudar de impressora, os perfis do plano passam a ser os dela.')),
     h('div', { class: 'campo' }, h('label', { for: 'maq-bico' }, 'Bico habitual'), selectBico,

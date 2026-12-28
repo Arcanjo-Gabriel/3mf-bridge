@@ -125,7 +125,7 @@ def manifesto() -> dict:
         "dados_dir": str(dados_dir()),
         "dentro": dentro,
         "fora": fora,
-        "nota": "O programa nunca escreve em pastas de versões antigas nem nos perfis do Slicer Next ou do Bambu Studio. O browser, o Slicer Next e o Bambu Studio são programas externos: os registos próprios deles podem ficar fora desta lista. As cópias de segurança dos ficheiros de ligação (por exemplo ~/.claude.json) podem conter credenciais desses harnesses; ficam só em dados/backups, com permissões do utilizador, e não entram nos pacotes.",
+        "nota": "O programa nunca escreve em pastas de versões antigas nem nos perfis do Slicer Next, do Bambu Studio ou do OrcaSlicer. O browser, o Slicer Next, o Bambu Studio e o OrcaSlicer são programas externos: os registos próprios deles podem ficar fora desta lista. As cópias de segurança dos ficheiros de ligação (por exemplo ~/.claude.json) podem conter credenciais desses harnesses; ficam só em dados/backups, com permissões do utilizador, e não entram nos pacotes.",
     }
 
 

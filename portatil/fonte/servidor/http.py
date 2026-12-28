@@ -66,7 +66,7 @@ class AplicacaoHTTP(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Preparar3MF/0.5.0"
+    server_version = "Preparar3MF/0.6.0"
     sys_version = ""
 
     # Não registar a linha de pedido: o URL de arranque contém o token.

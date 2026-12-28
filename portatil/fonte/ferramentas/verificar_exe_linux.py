@@ -20,6 +20,10 @@ import urllib.parse
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
+if str(RAIZ) not in sys.path:
+    sys.path.insert(0, str(RAIZ))
+from motor import VERSAO  # noqa: E402
+
 DIST = RAIZ.parent / "Linux"
 EVID = RAIZ.parent / "evidencias"
 
@@ -35,8 +39,8 @@ def req(conn, metodo, rota, headers=None, corpo=None, timeout=300):
 
 
 def main() -> int:
-    appimage_orig = next((p for p in sorted(DIST.glob("Preparar3MF-*.AppImage")) if p.is_file()), None)
-    if appimage_orig is None or not (DIST / "Preparar3MF-MCP").is_file():
+    appimage_orig = DIST / f"Preparar3MF-{VERSAO}-x86_64.AppImage"
+    if not appimage_orig.is_file() or not (DIST / "Preparar3MF-MCP").is_file():
         print(f"AppImage/MCP não encontrados em {DIST}; constrói primeiro.", file=sys.stderr)
         return 2
     tmp = Path(tempfile.mkdtemp(prefix="p3mf-appimage-teste-"))
@@ -79,7 +83,7 @@ def main() -> int:
         base = {"Cookie": cookie}; post = {"Cookie": cookie, "X-Preparar3mf": "1"}
         conn = http.client.HTTPConnection("127.0.0.1", porta, timeout=300)
         st, _, d = req(conn, "GET", "/api/saude", base); s = json.loads(d)
-        assert st == 200 and s["ok"] and s["versao"] == "0.5.0", s
+        assert st == 200 and s["ok"] and s["versao"] == VERSAO, s
         assert s["nunca_imprime"] and s["nunca_altera_original"] and s["nunca_escreve_no_slicer"]
         assert Path(s["dados_dir"]).resolve() == (tmp / "dados").resolve(), s["dados_dir"]
         assert Path(s["tmp_dir"]).resolve() == (tmp / "dados" / "tmp").resolve(), s["tmp_dir"]

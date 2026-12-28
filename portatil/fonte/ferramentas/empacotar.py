@@ -1,4 +1,4 @@
-"""Empacota o Preparar 3MF 0.5.0 para Windows portátil e Linux AppImage.
+"""Empacota o Preparar 3MF 0.6.0 para Windows portátil e Linux AppImage.
 
 Uso (no sistema de destino, com PyInstaller + dependências de construção):
     python ferramentas/empacotar.py
@@ -12,14 +12,14 @@ Windows:
     plugin-dsh/              cópia do plugin DSH (sem motor/dados; modelo
                              portátil sem caminhos absolutos de build)
     LEIA-ME.txt
-  portatil/Windows/Preparar3MF-0.5.0-Windows-x64.zip
+  portatil/Windows/Preparar3MF-0.6.0-Windows-x64.zip
 
 Linux:
-  portatil/Linux/Preparar3MF-0.5.0-x86_64.AppImage
+  portatil/Linux/Preparar3MF-0.6.0-x86_64.AppImage
   portatil/Linux/Preparar3MF-MCP + _internal_mcp/
   portatil/Linux/plugin-dsh/
   portatil/Linux/LEIA-ME-Linux.txt
-  portatil/Linux/Preparar3MF-0.5.0-Linux-x64.tar.gz
+  portatil/Linux/Preparar3MF-0.6.0-Linux-x64.tar.gz
 
 Os pacotes NÃO incluem dados, slots, calibrações, chaves, logs, planos nem
 saídas. A pasta ``dados`` só nasce no primeiro arranque ao lado do programa.
@@ -272,7 +272,7 @@ def empacotar_linux() -> None:
         shutil.copy2(icon, appdir / "preparar3mf.png")
         shutil.copy2(icon, appdir / ".DirIcon")
     (appdir / "preparar3mf.desktop").write_text(
-        "[Desktop Entry]\nType=Application\nName=Preparar 3MF\nComment=Preparar 3MF/STL para impressoras Anycubic e Bambu Lab compatíveis\n"
+        "[Desktop Entry]\nType=Application\nName=Preparar 3MF\nComment=Preparar 3MF/STL para impressoras Anycubic, Bambu Lab, Creality, Prusa, Elegoo e Voron compatíveis\n"
         "Exec=Preparar3MF\nIcon=preparar3mf\nTerminal=false\nCategories=Graphics;\n", encoding="utf-8")
     apprun = appdir / "AppRun"
     apprun.write_text("#!/bin/sh\nHERE=\"$(dirname \"$(readlink -f \"$0\")\")\"\nexec \"$HERE/usr/bin/Preparar3MF\" \"$@\"\n", encoding="utf-8")

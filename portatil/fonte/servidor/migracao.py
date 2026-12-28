@@ -1,4 +1,4 @@
-"""Migração segura de dados para a pasta portátil 0.5.0.
+"""Migração segura de dados para a pasta portátil 0.6.0.
 
 O que é migrado, por esta ordem de preferência:
 
@@ -339,7 +339,11 @@ def _atualizar_assistente_no_local(destino: Path) -> dict | None:
     novo["slicer"] = m.slicer_nome
     novo.setdefault("perfil_id", base)
     exes = novo.get("slicers_exe") if isinstance(novo.get("slicers_exe"), dict) else {}
-    exes = {"anycubic": str(exes.get("anycubic") or novo.get("slicer_exe") or ""), "bambu": str(exes.get("bambu") or "")}
+    from ponte_slicer.marcas import lista_marcas
+    exes = {
+        marca.id: str(exes.get(marca.id) or (novo.get("slicer_exe") if marca.id == "anycubic" else "") or "")
+        for marca in lista_marcas()
+    }
     novo["slicers_exe"] = exes
     mudou = novo != bruto
     if mudou:

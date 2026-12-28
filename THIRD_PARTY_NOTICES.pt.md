@@ -46,6 +46,25 @@ Bambu Studio num pacote exige verificar a licença e a permissão upstream; até
 que isso seja confirmado, a aplicação depende deliberadamente da instalação local
 do utilizador.
 
+## Perfis e instalação do OrcaSlicer
+
+- O Preparar 3MF **não** inclui perfis de impressora, processo ou filamento do
+  OrcaSlicer, pacotes `*.opc`, ativos de fabricantes nem o executável do
+  OrcaSlicer. Os adaptadores Creality, Prusa, Elegoo e Voron leem os perfis
+  oficiais da instalação do OrcaSlicer já presente no computador do utilizador
+  (tipicamente `resources/profiles/<Vendor>.opc` e
+  `OrcaFilamentLibrary.opc`); apenas os leem. Os JSON temporários derivados
+  desses perfis são criados apenas na pasta de trabalho da aplicação para
+  fatiamento local.
+- O OrcaSlicer é distribuído sob a GNU Affero General Public License v3.0
+  (ver o respetivo `LICENSE.txt`). Os nomes, perfis e material relacionado
+  continuam sujeitos à licença upstream, aos requisitos de atribuição e aos
+  direitos de marca dos respetivos donos. Este projeto não está afiliado nem é
+  apoiado pelo OrcaSlicer nem pelas marcas de impressoras.
+- Redistribuir o OrcaSlicer ou perfis/pacotes oficiais incluídos exige verificar
+  as licenças e permissões upstream. Até isso ser confirmado, a aplicação
+  depende deliberadamente da instalação local do utilizador.
+
 ## Pacotes Python
 
 O código-fonte usa o SDK `mcp` do Python (`mcp==2.3.0`) para o servidor MCP por

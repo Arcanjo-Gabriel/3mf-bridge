@@ -95,6 +95,7 @@ class PresetStore:
 
     def reload(self) -> None:
         self._resolve_cache = {}
+        self.erro_carga = ""
         self.exe = _localizar_exe(self.marca)
         self.data = _localizar_dados(self.marca)
         self.bundled_root = (recursos_dir() / "perfis-slicer") if self.marca_obj.bundled else None
@@ -103,6 +104,30 @@ class PresetStore:
         presets: dict[str, dict[str, Preset]] = {k: {} for k in KINDS}
         shadowed: dict[str, dict[str, Preset]] = {k: {} for k in KINDS}
         origens: list[str] = []
+
+        if self.marca_obj.backend == "orca-slicer":
+            self.user_folder = user_folder
+            self.shadowed = shadowed
+            self.presets = presets
+            self.origens = origens
+            if self.exe is not None and self.data is not None:
+                try:
+                    from .orca_opc import perfis_orca_em_cache
+
+                    perfis = perfis_orca_em_cache(self.data, self.marca_obj.vendor)
+                except Exception as exc:
+                    self.erro_carga = str(exc)
+                    return
+                pacote = self.data / f"{self.marca_obj.vendor}.opc"
+                origens.append(str(pacote))
+                biblioteca = self.data / "OrcaFilamentLibrary.opc"
+                if biblioteca.is_file():
+                    origens.append(str(biblioteca))
+                for kind in KINDS:
+                    for nome, cfg in perfis.get(kind, {}).items():
+                        presets[kind][nome] = Preset(
+                            nome, kind, "slicer-instalado", pacote, dict(cfg), self.marca)
+            return
 
         def carregar(kind: str, path: Path, source: str) -> None:
             try:
@@ -318,6 +343,7 @@ class PresetStore:
             "prioridade": "Slicer instalado > cópia incluída" if self.marca_obj.bundled else "Perfis oficiais instalados localmente (só leitura)",
             "origens": self.origens[:12],
             "fonte_perfis": fonte_perfis(self.marca, exe=self.exe, data=self.data),
+            "erro_carga": self.erro_carga,
         }
 
     def defaults_for(self, machine: str) -> dict:

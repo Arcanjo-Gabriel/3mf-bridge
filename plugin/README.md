@@ -18,7 +18,7 @@ Eight tools with the `mcp__preparar3mf__` prefix:
 - `analisar` — analyses a local 3MF/STL without sending the file to AI.
 - `propor_definicoes` — uses the same engine, rules, configured AI and accepted calibrations; returns current → proposed → reason.
 - `aplicar` — creates a new file; only after you confirm in the Preparar 3MF window.
-- `validar` — validates structurally and test-slices the prepared file with the brand's slicer (Anycubic Slicer Next or Bambu Studio).
+- `validar` — validates structurally and test-slices the prepared file with the brand's slicer (Anycubic Slicer Next, Bambu Studio or OrcaSlicer).
 - `abrir` — opens the matching slicer window only after the same file has passed validation; it never slices or prints when opening.
 
 The agent does not need a separate AI key: the application uses the key
@@ -44,11 +44,11 @@ profile.
 
 The 0.3.0 plugin and folders from older versions/plugins are not deleted or
 modified by this bundle. The application never writes to those folders or to
-Anycubic Slicer Next or Bambu Studio profiles.
+Anycubic Slicer Next, Bambu Studio or OrcaSlicer profiles.
 
 ## Requirements
 
-- Preparar 3MF portable 0.5.0 with the `Preparar3MF-MCP` executable next to it.
+- Preparar 3MF portable 0.6.0 with the `Preparar3MF-MCP` executable next to it.
 - DeepSeek Harness 0.4.0-rc.1 (or compatible with `^0.4.0-rc.1`), `cad3d` profile.
 
 ## Testing

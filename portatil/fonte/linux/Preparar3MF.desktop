@@ -2,7 +2,7 @@
 Type=Application
 Version=1.0
 Name=Preparar 3MF
-Comment=Preparar 3MF/STL para Anycubic Kobra S1 Max + ACE 2 Pro
+Comment=Preparar 3MF/STL para impressoras 3D compatíveis (omissão: Anycubic Kobra S1 Max + ACE 2 Pro)
 Exec=sh -c 'f=$(readlink -f "$0"); cd "$(dirname "$f")" && exec ./Preparar3MF' %k
 Icon=applications-graphics
 Terminal=false

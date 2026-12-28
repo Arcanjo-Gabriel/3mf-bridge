@@ -196,7 +196,10 @@ class HTTPServidor(unittest.TestCase):
         st, obj = self.json_req("GET", "/api/escritas", {"Cookie": self.cookie})
         self.assertEqual(st, 200, obj)
         self.assertGreaterEqual(len(obj["manifesto"]["fora"]), 5)
-        self.assertTrue(any("nunca escreve" in a for a in [obj["manifesto"]["nota"]]))
+        nota = obj["manifesto"]["nota"]
+        self.assertIn("nunca escreve", nota)
+        self.assertIn("versões antigas", nota)
+        self.assertIn("OrcaSlicer", nota)
         st, obj = self.json_req("POST", "/api/ia/testar", self.post, {"provider": "openai", "model": "x"})
         self.assertEqual(st, 200, obj)
         self.assertFalse(obj["resultado"]["ok"])
