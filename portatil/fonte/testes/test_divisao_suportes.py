@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import os
@@ -18,23 +17,23 @@ RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ambiente import preparar_ambiente  # noqa: E402
+from ambiente import copiar_dados_base, preparar_ambiente, slots_pla_anycubic  # noqa: E402
 
 preparar_ambiente("p3mf-divisao-")
 
 from motor.divisao import (  # noqa: E402
     MAX_CORTES, MAX_PARTES, analisar_corte, cortar_malha, normalizar_conectores,
-    normalizar_cortes, planear_corte, presets_conectores,
+    normalizar_cortes, presets_conectores,
 )
 from motor.earcut import triangulate_loops  # noqa: E402
 from motor.erros import ErroPreparacao  # noqa: E402
 from motor.malha import (  # noqa: E402
-    caixa, escrever_3mf, escrever_stl, ler_3mf_simples, ler_malha, ler_stl, normalizar,
-    validar_malha, volume_assinado,
+    caixa, escrever_3mf, escrever_stl, ler_3mf_simples, ler_stl, normalizar,
+    validar_malha,
 )
 from motor.preparar import _sha_file  # noqa: E402
 from motor.suportes import (  # noqa: E402
-    ANGULO_PADRAO, comparar_suportes, diagnosticar_suportes, rotacoes_orientacao, volume_impressao,
+    comparar_suportes, diagnosticar_suportes, rotacoes_orientacao, volume_impressao,
 )
 from ponte_slicer.marcas import localizar_dados, localizar_exe  # noqa: E402
 
@@ -87,14 +86,6 @@ def prisma_L_malha(largura: float = 15.0, braco: float = 30.0, base: float = 10.
     if not validar_malha(m)["valida"]:
         m = normalizar(verts, [(c, b, a) for a, b, c in faces])
     return m
-
-
-SLOTS_PLA = [
-    {"indice": 1, "nome": "preto", "marca": "Anycubic", "cor": "#000000", "material": "PLA"},
-    {"indice": 2, "nome": "", "marca": "", "cor": "", "material": ""},
-    {"indice": 3, "nome": "", "marca": "", "cor": "", "material": ""},
-    {"indice": 4, "nome": "", "marca": "", "cor": "", "material": ""},
-]
 
 
 def _slicer_exe(mid: str) -> bool:
@@ -559,10 +550,9 @@ class DiagnosticoSemSlicer(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="p3mf-svc-") as d:
             dados = Path(d)
-            for n in ("slots.json", "regras.yaml", "calibracoes.json"):
-                shutil.copy2(RAIZ / "dados-base" / n, dados / n)
+            copiar_dados_base(dados)
             with patch.dict(os.environ, {"PREPARAR3MF_DADOS": str(dados)}):
-                servico.guardar_slots(SLOTS_PLA)
+                servico.guardar_slots(slots_pla_anycubic(indexados=True))
                 tid, pasta = servico.novo_trabalho_dir()
                 stl = pasta / "caixa.stl"
                 escrever_stl(caixa_malha(20, 12, 10), stl)
@@ -597,10 +587,9 @@ class DiagnosticoSemSlicer(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="p3mf-svc-multi-") as d:
             dados = Path(d)
-            for n in ("slots.json", "regras.yaml", "calibracoes.json"):
-                shutil.copy2(RAIZ / "dados-base" / n, dados / n)
+            copiar_dados_base(dados)
             with patch.dict(os.environ, {"PREPARAR3MF_DADOS": str(dados)}):
-                servico.guardar_slots(SLOTS_PLA)
+                servico.guardar_slots(slots_pla_anycubic(indexados=True))
                 tid, pasta = servico.novo_trabalho_dir()
                 stl = pasta / "caixa.stl"
                 escrever_stl(caixa_malha(30, 20, 12), stl)
@@ -653,11 +642,10 @@ class PreviewRelatorio(unittest.TestCase):
         from servidor import servico
 
         dados = Path(tempfile.mkdtemp(prefix="p3mf-prev-"))
-        for n in ("slots.json", "regras.yaml", "calibracoes.json"):
-            shutil.copy2(RAIZ / "dados-base" / n, dados / n)
+        copiar_dados_base(dados)
         env = patch.dict(os.environ, {"PREPARAR3MF_DADOS": str(dados)})
         env.start()
-        servico.guardar_slots(slots or SLOTS_PLA)
+        servico.guardar_slots(slots or slots_pla_anycubic(indexados=True))
         tid, pasta = servico.novo_trabalho_dir()
         stl = pasta / (Path(ficheiro_stl).name if ficheiro_stl is not None else "caixa.stl")
         if ficheiro_stl is not None:
@@ -791,13 +779,11 @@ class BambuStudioReal(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory(prefix="p3mf-div-bambu-")
         cls.dir = Path(cls.tmp.name)
         cls.dados = cls.dir / "dados"
-        cls.dados.mkdir()
-        for n in ("slots.json", "regras.yaml", "calibracoes.json"):
-            shutil.copy2(RAIZ / "dados-base" / n, cls.dados / n)
+        copiar_dados_base(cls.dados)
         cls.env = patch.dict(os.environ, {"PREPARAR3MF_DADOS": str(cls.dados)})
         cls.env.start()
         from servidor import servico
-        servico.guardar_slots(SLOTS_PLA)
+        servico.guardar_slots(slots_pla_anycubic(indexados=True))
         cls.caixa = cls.dir / "caixa.stl"
         escrever_stl(caixa_malha(20, 12, 10), cls.caixa)
         cls.L = cls.dir / "L.stl"
@@ -814,7 +800,7 @@ class BambuStudioReal(unittest.TestCase):
         self.assertEqual(diag["volume_impressao"]["perfil"], "Bambu Lab A1 0.4 nozzle")
         self.assertTrue(diag["suporte_excessivo"])
         sha = _sha_file(self.L)
-        res = comparar_suportes(str(self.L), SLOTS_PLA, "0.4", "funcional", impressora="Bambu Lab A1",
+        res = comparar_suportes(str(self.L), slots_pla_anycubic(indexados=True), "0.4", "funcional", impressora="Bambu Lab A1",
                                 orientacoes=["o0"], variantes=["sem_suportes", "tree_30", "normal_30"], timeout_s=240)
         self.assertTrue(res["disponivel"], res.get("motivo"))
         self.assertTrue(res["executado"])
@@ -882,8 +868,7 @@ class BambuStudioReal(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory(prefix="p3mf-div-pintado-") as d:
             dados = Path(d)
-            for n in ("slots.json", "regras.yaml", "calibracoes.json"):
-                shutil.copy2(RAIZ / "dados-base" / n, dados / n)
+            copiar_dados_base(dados)
             with patch.dict(os.environ, {"PREPARAR3MF_DADOS": str(dados)}):
                 servico.guardar_slots(slots2)
                 tid, pasta = servico.novo_trabalho_dir()
@@ -931,13 +916,11 @@ class AnycubicSlicerReal(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory(prefix="p3mf-div-ac-")
         cls.dir = Path(cls.tmp.name)
         cls.dados = cls.dir / "dados"
-        cls.dados.mkdir()
-        for n in ("slots.json", "regras.yaml", "calibracoes.json"):
-            shutil.copy2(RAIZ / "dados-base" / n, cls.dados / n)
+        copiar_dados_base(cls.dados)
         cls.env = patch.dict(os.environ, {"PREPARAR3MF_DADOS": str(cls.dados)})
         cls.env.start()
         from servidor import servico
-        servico.guardar_slots(SLOTS_PLA)
+        servico.guardar_slots(slots_pla_anycubic(indexados=True))
         cls.caixa = cls.dir / "caixa.stl"
         escrever_stl(caixa_malha(20, 12, 10), cls.caixa)
 

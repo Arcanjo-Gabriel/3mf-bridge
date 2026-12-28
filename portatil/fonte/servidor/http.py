@@ -10,20 +10,21 @@
 from __future__ import annotations
 
 import hmac
-import html
 import json
+import math
 import os
 import secrets
 import threading
 import traceback
 import urllib.parse
-from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from motor import VERSAO
 from motor.caminhos import dados_dir, recursos_dir
 from motor.erros import ErroPreparacao
 from motor.limites import MAX_FICHEIRO
+from motor.tempo import agora_iso
 from . import divisao as divisao_servico, ligacoes, pendentes, servico
 from .migracao import migrar_dados
 
@@ -36,12 +37,37 @@ _ERROS_409 = {
     "validacao-fatiamento-falhou", "saida-alterada-desde-validar", "nao-aplicado", "abertura-fora-das-saidas",
     "pedido-ja-respondido", "pedido-expirado",
     "corte-fora-limites", "corte-inseguro", "conectores-sem-espaco", "conectores-parede-fina",
-    "divisao-bloqueada",
+    "divisao-bloqueada", "preset-conflito",
 }
+_ERROS_411 = {"tamanho-em-falta"}
+_ERROS_413 = {"pedido-grande"}
+
+
+def _numero_rota(dados: dict, chave: str, padrao, *, inteiro: bool = False):
+    """Converte um campo numérico da rota; valores inválidos dão ErroPreparacao/400."""
+    if not isinstance(dados, dict):
+        raise ErroPreparacao("pedido-invalido", "Pedido inválido.")
+    valor = dados.get(chave)
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return padrao
+    if isinstance(valor, bool):
+        raise ErroPreparacao("pedido-invalido", f"O campo {chave} tem de ser numérico.")
+    try:
+        if inteiro:
+            if isinstance(valor, float) and not valor.is_integer():
+                raise ValueError("número fracionário")
+            n = int(valor)
+        else:
+            n = float(str(valor).replace(",", ".").strip()) if isinstance(valor, str) else float(valor)
+    except (TypeError, ValueError, OverflowError) as e:
+        raise ErroPreparacao("pedido-invalido", f"O campo {chave} tem de ser numérico.") from e
+    if not math.isfinite(n):
+        raise ErroPreparacao("pedido-invalido", f"O campo {chave} tem de ser um número finito.")
+    return n
 
 
 def _agora() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return agora_iso()
 
 
 def _registar_erro(metodo: str, caminho: str, detalhe: str) -> None:
@@ -66,7 +92,7 @@ class AplicacaoHTTP(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Preparar3MF/0.7.1"
+    server_version = f"Preparar3MF/{VERSAO}"
     sys_version = ""
 
     # Não registar a linha de pedido: o URL de arranque contém o token.
@@ -78,15 +104,35 @@ class Handler(BaseHTTPRequestHandler):
         return self.server  # type: ignore[return-value]
 
     # ---- utilidades -----------------------------------------------------
-    def _cabecalhos(self) -> dict[str, str]:
-        return {k.lower(): v for k, v in self.headers.items()}
-
     def _host_ok(self) -> bool:
         host = str(self.headers.get("Host") or "").strip().lower()
         if not host:
             return False
-        nome = host.rsplit(":", 1)[0] if not host.startswith("[") else host
-        return nome in ("127.0.0.1", "localhost", "[::1]")
+        porta = None
+        if host.startswith("["):
+            fim = host.find("]")
+            if fim < 0:
+                return False
+            nome, resto = host[:fim + 1], host[fim + 1:]
+            if resto:
+                if not resto.startswith(":"):
+                    return False
+                porta = resto[1:]
+        else:
+            if host.count(":") > 1:
+                return False
+            nome, sep, valor = host.partition(":")
+            if sep:
+                porta = valor
+        if nome not in ("127.0.0.1", "localhost", "[::1]"):
+            return False
+        if porta is not None:
+            if not porta.isdigit():
+                return False
+            n = int(porta)
+            if not (1 <= n <= 65535) or n != self.app.porta:
+                return False
+        return True
 
     def _origem_ok(self) -> bool:
         origem = str(self.headers.get("Origin") or "").strip().lower()
@@ -151,19 +197,41 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def _erro_preparacao(self, e: ErroPreparacao) -> None:
-        status = 409 if e.codigo in _ERROS_409 else 400
+        if e.codigo in _ERROS_409:
+            status = 409
+        elif e.codigo in _ERROS_411:
+            status = 411
+        elif e.codigo in _ERROS_413:
+            status = 413
+        else:
+            status = 400
         self._enviar_erro(status, e.codigo, e.mensagem, e.detalhes)
 
     def _ler_json(self) -> dict:
-        try:
-            n = int(self.headers.get("Content-Length") or "0")
-        except ValueError:
-            n = 0
-        if n <= 0:
-            return {}
+        if self.headers.get("Transfer-Encoding") is not None:
+            self.close_connection = True
+            raise ErroPreparacao(
+                "transfer-encoding-nao-suportado",
+                "Transfer-Encoding não é suportado; envia o corpo JSON com um Content-Length válido.",
+            )
+        bruto_cl = self.headers.get("Content-Length")
+        if bruto_cl is None or not str(bruto_cl).strip():
+            self.close_connection = True
+            raise ErroPreparacao("tamanho-em-falta", "O pedido precisa de um Content-Length válido.")
+        texto_cl = str(bruto_cl).strip()
+        if not texto_cl.isdigit():
+            self.close_connection = True
+            raise ErroPreparacao("content-length-invalido", "O cabeçalho Content-Length do pedido não é válido.")
+        n = int(texto_cl)
         if n > _MAX_JSON:
+            self.close_connection = True
             raise ErroPreparacao("pedido-grande", "O corpo JSON do pedido é demasiado grande.")
+        if n == 0:
+            return {}
         bruto = self.rfile.read(n)
+        if len(bruto) != n:
+            self.close_connection = True
+            raise ErroPreparacao("pedido-incompleto", "O corpo do pedido ficou incompleto.")
         try:
             obj = json.loads(bruto.decode("utf-8"))
         except (UnicodeDecodeError, ValueError) as e:
@@ -282,6 +350,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._estatico("app.js", "text/javascript; charset=utf-8"); return
             if rota == "/idiomas.js":
                 self._estatico("idiomas.js", "text/javascript; charset=utf-8"); return
+            if rota == "/divisao_numeros.js":
+                self._estatico("divisao_numeros.js", "text/javascript; charset=utf-8"); return
             if rota == "/estilo.css":
                 self._estatico("estilo.css", "text/css; charset=utf-8"); return
             if rota in ("/favicon.svg", "/favicon.ico"):
@@ -289,6 +359,15 @@ class Handler(BaseHTTPRequestHandler):
             if not self._fechar_seguro():
                 return
             if rota == "/api/saude":
+                qs = urllib.parse.parse_qs(u.query, keep_blank_values=True)
+                if str((qs.get("leve") or [""])[0]).strip().lower() in ("1", "true", "sim"):
+                    # Endpoint leve para a verificação de sessão viva: não
+                    # depende de deteção de slicers nem de listagens pesadas.
+                    self._enviar_json(200, {
+                        "ok": True, "leve": True, "versao": servico.VERSAO,
+                        "pid": os.getpid(), "porta": self.app.porta,
+                    })
+                    return
                 self._enviar_json(200, {"ok": True, **servico.estado()}); return
             if rota == "/api/assistente":
                 self._enviar_json(200, {"ok": True, **servico.assistente_publico()}); return
@@ -343,7 +422,7 @@ class Handler(BaseHTTPRequestHandler):
                 q = (urllib.parse.parse_qs(u.query).get("q") or [""])[0]
                 self._enviar_json(200, {"ok": True, "divisoes": divisao_servico.listar(q=q)}); return
             if rota == "/api/presets":
-                self._enviar_json(200, {"ok": True, "presets": servico.listar_presets_trabalho()}); return
+                self._enviar_json(200, {"ok": True, **servico.estado_presets_trabalho()}); return
             if rota == "/api/trabalhos":
                 self._enviar_json(200, {"ok": True, "trabalhos": servico.listar_trabalhos()}); return
             if rota.startswith("/api/divisao/"):
@@ -406,7 +485,8 @@ class Handler(BaseHTTPRequestHandler):
             if rota == "/api/propor":
                 self._enviar_json(200, {"ok": True, "plano": servico.propor_trabalho(
                     str(dados.get("trabalho_id") or ""), str(dados.get("bico_mm") or "0.4"),
-                    str(dados.get("objetivo") or "equilibrado"), bool(dados.get("usar_ia", True)))}); return
+                    str(dados.get("objetivo") or "equilibrado"), bool(dados.get("usar_ia", True)),
+                    impressora=dados.get("impressora"))}); return
             if rota == "/api/aplicar":
                 self._enviar_json(200, {"ok": True, **servico.aplicar_plano(
                     str(dados.get("plano_id") or ""), dados.get("confirmado") is True, str(dados.get("sha256_plano") or ""))}); return
@@ -418,7 +498,7 @@ class Handler(BaseHTTPRequestHandler):
                 res = divisao_servico.diagnosticar_trabalho(
                     str(dados.get("trabalho_id") or ""), str(dados.get("bico_mm") or "0.4"),
                     str(dados.get("objetivo") or "funcional"),
-                    float(dados.get("angulo_suporte_graus") or 45), dados.get("impressora"))
+                    _numero_rota(dados, "angulo_suporte_graus", 45), dados.get("impressora"))
                 self._enviar_json(200, {"ok": True, "diagnostico": res}); return
             if rota == "/api/suportes/comparar":
                 res = divisao_servico.comparar_trabalho(
@@ -426,8 +506,8 @@ class Handler(BaseHTTPRequestHandler):
                     str(dados.get("objetivo") or "funcional"),
                     orientacoes=dados.get("orientacoes") if isinstance(dados.get("orientacoes"), list) else None,
                     variantes=dados.get("variantes") if isinstance(dados.get("variantes"), list) else None,
-                    max_orientacoes=int(dados.get("max_orientacoes") or 2),
-                    angulo_suporte_graus=float(dados.get("angulo_suporte_graus") or 45),
+                    max_orientacoes=_numero_rota(dados, "max_orientacoes", 2, inteiro=True),
+                    angulo_suporte_graus=_numero_rota(dados, "angulo_suporte_graus", 45),
                     impressora=dados.get("impressora"))
                 self._enviar_json(200, {"ok": True, "comparacao": res}); return
             if rota == "/api/divisao/planear":
@@ -441,7 +521,8 @@ class Handler(BaseHTTPRequestHandler):
             if rota == "/api/presets":
                 self._enviar_json(200, {"ok": True, **servico.guardar_preset_trabalho(dados)}); return
             if rota == "/api/presets/remover":
-                self._enviar_json(200, {"ok": True, **servico.remover_preset_trabalho(str(dados.get("id") or ""))}); return
+                self._enviar_json(200, {"ok": True, **servico.remover_preset_trabalho(
+                    str(dados.get("id") or ""), dados.get("revisao"), dados.get("sha256"))}); return
             if rota == "/api/lote/propor":
                 self._enviar_json(200, {"ok": True, "lote": servico.propor_lote(
                     dados.get("trabalho_ids"), str(dados.get("bico_mm") or "0.4"),

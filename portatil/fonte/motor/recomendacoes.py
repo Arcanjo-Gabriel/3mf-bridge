@@ -16,8 +16,8 @@ from __future__ import annotations
 
 from datetime import date
 
-from .calibracoes import aplicar_em_linhas, estado_calibracao_slot, listar_calibracoes, obter_calibracao, perfil_base_para
-from .cores import normalizar_cor
+from .calibracoes import aplicar_em_linhas, estado_calibracao_slot
+from .dominio import BED_KEYS as _BED_KEYS, BICOS, MATERIAIS
 from .erros import ErroPreparacao
 from .impressoras import (
     IMPRESSORA_PADRAO, base_slicer as _base_impressora, maquina_para, suporta as _suporta,
@@ -26,8 +26,6 @@ from .impressoras import (
 )
 from .regras import obter_regras
 
-BICOS = ("0.25", "0.4", "0.6")
-MATERIAIS = ("PLA", "PLA+", "PETG")
 
 _KEYS_PROCESSO = [
     "layer_height", "initial_layer_print_height", "wall_loops", "top_shell_layers", "bottom_shell_layers",
@@ -44,11 +42,6 @@ _KEYS_FILAMENTO = [
     "filament_type", "fan_min_speed", "fan_max_speed",
 ]
 _KEYS_MAQUINA = ["min_layer_height", "max_layer_height", "nozzle_diameter", "printable_height", "curr_bed_type"]
-_BED_KEYS = {
-    "Cool Plate": "cool_plate_temp", "Engineering Plate": "eng_plate_temp", "High Temp Plate": "hot_plate_temp",
-    "Textured PEI Plate": "textured_plate_temp", "Textured Cool Plate": "textured_cool_plate_temp",
-    "Supertack Plate": "supertack_plate_temp",
-}
 
 PASSOS_PLA_PLUS_025 = [
     "No Slicer Next, escolhe a impressora {maquina}.",
@@ -420,9 +413,13 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
     # Coerência do perfil oficial: não esconder uma contradição do Slicer.
     if temp is not None and tmin is not None and tmax is not None and not (tmin <= temp <= tmax):
         revisar.update({"nozzle_temperature", "nozzle_temperature_initial_layer"})
+        if temp0 is not None:
+            temperaturas = f"bico {temp:g}/{temp0:g} °C (normal/1.ª camada)"
+        else:
+            temperaturas = f"bico {temp:g} °C (normal; 1.ª camada não declarada)"
         avisos.append({
             "codigo": "perfil-oficial-inconsistente", "nivel": "aviso",
-            "mensagem": f"O perfil oficial {filamento} instalado indica bico {temp:g}/{temp0:g} °C (normal/1.ª camada), mas a própria faixa oficial do filamento é {tmin:g}–{tmax:g} °C. Não escolhas a temperatura às cegas: atualiza/confirma o perfil no {slicer_curto} ou faz a torre de temperatura.",
+            "mensagem": f"O perfil oficial {filamento} instalado indica {temperaturas}, mas a própria faixa oficial do filamento é {tmin:g}–{tmax:g} °C. Não escolhas a temperatura às cegas: atualiza/confirma o perfil no {slicer_curto} ou faz a torre de temperatura.",
         })
     if revisar:
         for ln in linhas:
@@ -496,7 +493,7 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
         fonte_slicer = (f"Anycubic Slicer Next {lote.get('slicer_versao') or '2.0.0.7'}" if lote.get("slicer_instalado")
                         else "sem Slicer Next instalado; perfis da cópia incluída")
         fonte_tipo = "perfis oficiais instalados" if lote.get("slicer_instalado") else "cópia incluída dos perfis (sem Slicer Next instalado)"
-        metodo = "Herança resolvida pela ponte anycubic-slicer-mcp 0.2.0; leitura apenas. Nenhum perfil foi guardado ou alterado."
+        metodo = "Herança resolvida pela ponte direta ao Slicer Next; leitura apenas. Nenhum perfil foi guardado ou alterado."
     else:
         versao = lote.get("slicer_versao") or ""
         fonte_slicer = (f"{marca['slicer']} {versao}".strip() if lote.get("slicer_instalado")

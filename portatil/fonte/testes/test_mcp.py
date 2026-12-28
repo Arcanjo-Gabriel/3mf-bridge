@@ -31,7 +31,7 @@ FIXTURES = RAIZ / "amostras"
 sys.path.insert(0, str(RAIZ))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ambiente import preparar_ambiente  # noqa: E402
+from ambiente import preparar_ambiente, slots_pla_plus_025_anycubic, slots_vermelho_azul_anycubic  # noqa: E402
 
 # Importar o MCP sem tocar na pasta de dados do utilizador. O ambiente é
 # restaurado logo depois; cada teste cria a sua própria pasta temporária.
@@ -48,6 +48,7 @@ from mcp import Client, StdioServerParameters  # noqa: E402
 import mcp_janela  # noqa: E402
 import mcp_servidor  # noqa: E402
 from ia.seguranca_chave import guardar_chave  # noqa: E402
+from motor import VERSAO  # noqa: E402
 from motor.calibracoes import guardar_calibracao  # noqa: E402
 from motor.caminhos import configurar_temporarios  # noqa: E402
 from motor.erros import ErroPreparacao  # noqa: E402
@@ -64,18 +65,6 @@ for _k, _v in _ENV_ANTES_IMPORT.items():
 _ENV_CHAVES = tuple(_ENV_ANTES_IMPORT.keys())
 
 # ---- dados de teste --------------------------------------------------------
-SLOTS_CERTOS = [
-    {"nome": "vermelho", "marca": "Anycubic", "cor": "#c83232", "material": "PLA"},
-    {"nome": "azul", "marca": "Anycubic", "cor": "#2855d8", "material": "PETG"},
-    {"nome": "", "cor": "", "material": ""},
-    {"nome": "", "cor": "", "material": ""},
-]
-SLOTS_PLA_PLUS_025 = [
-    {"nome": "PLA+ calibrado", "marca": "Anycubic", "cor": "#000000", "material": "PLA+"},
-    {"nome": "", "cor": "", "material": ""},
-    {"nome": "", "cor": "", "material": ""},
-    {"nome": "", "cor": "", "material": ""},
-]
 VALORES_CALIBRACAO = [213, 223, 0.913, 9.3, 0.037]
 NOME_CAL = "Bobina Secreta Alfa"
 FONTE_CAL = "Fonte Secreta Beta 213C"
@@ -232,10 +221,10 @@ class _BaseMCP(unittest.TestCase):
 
     # -- atalhos ------------------------------------------------------------
     def _slots_3mf(self) -> None:
-        servico.guardar_slots(SLOTS_CERTOS)
+        servico.guardar_slots(slots_vermelho_azul_anycubic(vazios_com_chaves=True))
 
     def _slots_stl(self) -> None:
-        servico.guardar_slots(SLOTS_PLA_PLUS_025)
+        servico.guardar_slots(slots_pla_plus_025_anycubic())
 
     def _calibrar_3mf(self) -> dict:
         return guardar_calibracao(_calibracao_3mf())
@@ -446,7 +435,7 @@ class EstadoEProporSlots(_BaseMCP):
         self._slots_3mf()
         r = mcp_servidor.estado()
         self.assertTrue(r["ok"])
-        self.assertEqual(r["versao"], "0.7.1")
+        self.assertEqual(r["versao"], VERSAO)
         self.assertEqual(Path(r["dados_dir"]).resolve(), self.dados)
         self.assertFalse(r["ia"]["configurada"])
         self.assertFalse(r["ia"]["disponivel"])
@@ -467,6 +456,23 @@ class EstadoEProporSlots(_BaseMCP):
         self.assertNotIn("chave_guardada", _json(r))
         self.assertNotIn("SUPER-SECRETA", _json(r))
         _sem_leaks(self, r, literais=(segredo,))
+
+    def test_estado_local_sem_chave_fica_configurada_quando_ha_modelo(self):
+        from ia.cliente import guardar_config
+
+        self._slots_3mf()
+        guardar_config({"provider": "local", "model": "qwen2.5:7b",
+                        "base_url": "http://127.0.0.1:11434/v1", "enabled": True})
+        r = mcp_servidor.estado()
+        self.assertTrue(r["ia"]["configurada"])
+        self.assertTrue(r["ia"]["disponivel"])
+        self.assertEqual(r["ia"]["fornecedor"], "local")
+        self.assertEqual(r["ia"]["modelo"], "qwen2.5:7b")
+        self.assertNotIn("base_url", _json(r))
+        guardar_config({"provider": "local", "enabled": False})
+        r = mcp_servidor.estado()
+        self.assertFalse(r["ia"]["configurada"])
+        self.assertFalse(r["ia"]["disponivel"])
 
     def test_estado_com_calibracao_ativa_nao_expoe_valores(self):
         self._slots_3mf()
@@ -671,7 +677,7 @@ class AlterarSlotsFerramenta(_BaseMCP):
         self.assertEqual(salvos[2]["material"], "PETG")
         self.assertEqual(salvos[2]["nome"], "verde")
         self.assertEqual(salvos[3]["cor"], "#aabbcc")
-        self.assertEqual(salvos[0], {**SLOTS_CERTOS[0], "indice": 1})
+        self.assertEqual(salvos[0], {**slots_vermelho_azul_anycubic(vazios_com_chaves=True)[0], "indice": 1})
         self.assertEqual([s["calibracao_ativa"] for s in r["slots"]], [True, False, False, False])
         self.assertEqual(self._pendentes(), [])
         _sem_leaks(self, r, literais=())
@@ -1036,7 +1042,7 @@ class Entrypoint(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0)
         self.assertEqual(proc.stdout, "")
-        self.assertIn("0.7.1", proc.stderr)
+        self.assertIn(VERSAO, proc.stderr)
 
     def test_dados_por_argumento(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-mcp-dados-") as d:
@@ -1096,7 +1102,7 @@ class ProtocoloStdio(unittest.TestCase):
             dados = asyncio.run(correr())
         self.assertIsNotNone(dados["info"])
         self.assertEqual(dados["info"].name, "preparar3mf")
-        self.assertEqual(dados["info"].version, "0.7.1")
+        self.assertEqual(dados["info"].version, VERSAO)
         self.assertIsInstance(dados["instructions"], str)
         self.assertIn("ORDEM DE USO", dados["instructions"])
         self.assertIn("nunca imprimas", dados["instructions"])
@@ -1117,7 +1123,7 @@ class ProtocoloStdio(unittest.TestCase):
         self.assertFalse(dados["is_error"])
         estado = json.loads(dados["texto"])
         self.assertTrue(estado["ok"])
-        self.assertEqual(estado["versao"], "0.7.1")
+        self.assertEqual(estado["versao"], VERSAO)
         self.assertEqual(Path(estado["dados_dir"]).resolve(), Path(d).resolve())
         self.assertFalse(estado["ia"]["configurada"])
         self.assertFalse(estado["slicer"]["instalado"])

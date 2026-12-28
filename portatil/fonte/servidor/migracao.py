@@ -1,4 +1,4 @@
-"""Migração segura de dados para a pasta portátil 0.7.1.
+"""Migração segura de dados para a pasta portátil 0.7.2.
 
 O que é migrado, por esta ordem de preferência:
 
@@ -23,6 +23,13 @@ origem.
 
 A origem nunca é alterada. Se a pasta nova já tiver dados, nada é substituído
 sem ``forcar=True``; a migração é idempotente.
+
+MCP autónomo: o ``Preparar3MF-MCP`` não chama ``migrar_dados`` nem migra dados
+por conta própria. A migração é feita no arranque da aplicação (``principal.py``)
+e ao criar o ``ServidorLocal``; por isso um MCP lançado antes de qualquer
+abertura da app num destino novo depende do arranque da aplicação para importar
+dados antigos e, até lá, opera com valores por omissão. Esta decisão é
+intencional: o MCP não escreve configurações nem cria dados sem a app aberta.
 """
 
 from __future__ import annotations
@@ -35,47 +42,45 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ia.cliente import ler_json_ficheiro
+from motor.bloqueio import bloquear
 from motor.caminhos import app_dir, dados_base_dir, dados_dir, garantir_dados
+from motor.calibracoes import listar_calibracoes
 from motor.cores import normalizar_cor
 from motor.erros import ErroPreparacao
-from ponte_slicer.marcas import marca_de_impressora, obter_marca
+from motor.ficheiro import escrever_bytes_atomico, escrever_texto_atomico
+from motor.tempo import agora_iso
+from ponte_slicer.marcas import marca_de_impressora
 
 FICHEIROS = ("slots.json", "regras.yaml", "calibracoes.json")
-FICHEIROS_IA = ("ia_config.json",)
 FICHEIROS_BACKUP = ("slots.json", "regras.yaml", "calibracoes.json", "ia_config.json",
                     "assistente.json", "ligacoes.json", "presets_trabalho.json")
 SCHEMA_MIGRACAO = 3
 SEGREDOS = ("ia_chave.dpapi", "ia_chave.posix")
 HISTORICO_DIRS = ("planos", "saidas", "validacoes", "relatorios")
-PROVEDORES_VALIDOS = ("openai", "anthropic", "gemini", "deepseek")
+PROVEDORES_VALIDOS = ("openai", "anthropic", "gemini", "deepseek", "openrouter")
+_CAMPOS_CAMINHO = {
+    "caminho", "caminho_entrada", "caminho_original", "caminho_ficheiro",
+    "saida_3mf", "pasta_saida", "arquivo_saida", "relatorio", "perfis_dir",
+    "arquivo_original", "arquivo_saida_original", "relatorio_preparacao",
+}
 
 
 def _agora() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return agora_iso()
 
 
 def _ler_json(p: Path, padrao):
-    try:
-        return json.loads(p.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return padrao
+    return ler_json_ficheiro(p, padrao, codigo="migracao-ficheiro-invalido",
+                             descricao=f"ficheiro de dados/migração ({Path(p).name})")
 
 
 def _escrever_atomico(p: Path, texto: str) -> None:
-    p.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=p.name + ".", suffix=".tmp", dir=str(p.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(texto)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, p)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    escrever_texto_atomico(p, texto)
+
+
+def _escrever_bytes_atomico(p: Path, dados: bytes, modo: int | None = None) -> None:
+    escrever_bytes_atomico(p, dados, modo=modo)
 
 
 def normalizar_slots(slots) -> list[dict]:
@@ -123,11 +128,17 @@ def normalizar_calibracoes(calibracoes, slots: list[dict], origem: str) -> tuple
         except (TypeError, ValueError):
             slot_i = 0
         slot = next((s for s in slots if int(s.get("indice", 0)) == slot_i), None)
-        if "bobina_marca" not in item or "bobina_cor" not in item:
+        preencheu = False
+        for campo, valor in (
+            ("bobina_marca", str((slot or {}).get("marca", ""))[:80]),
+            ("bobina_cor", str((slot or {}).get("cor", ""))[:32]),
+            ("bobina_nome", str((slot or {}).get("nome", ""))[:80]),
+        ):
+            if campo not in item:
+                item[campo] = valor
+                preencheu = True
+        if preencheu:
             migradas += 1
-            item["bobina_marca"] = str((slot or {}).get("marca", ""))[:80]
-            item["bobina_cor"] = str((slot or {}).get("cor", ""))[:32]
-            item["bobina_nome"] = str((slot or {}).get("nome", ""))[:80]
             item["migrada_de"] = origem
             item["migrada_em"] = _agora()
         saida.append(item)
@@ -247,18 +258,20 @@ def _migrar_ia(origem: Path, destino: Path) -> dict:
     return info
 
 
-def _reescrever_caminhos(obj, antigos, novo: str):
+def _reescrever_caminhos(obj, antigos, novo: str, campo: str | None = None):
     if isinstance(antigos, str):
         antigos = (antigos,)
     if isinstance(obj, str):
+        if campo not in _CAMPOS_CAMINHO:
+            return obj
         for antigo in antigos:
             if antigo:
                 obj = obj.replace(antigo, novo)
         return obj
     if isinstance(obj, list):
-        return [_reescrever_caminhos(v, antigos, novo) for v in obj]
+        return [_reescrever_caminhos(v, antigos, novo, campo) for v in obj]
     if isinstance(obj, dict):
-        return {k: _reescrever_caminhos(v, antigos, novo) for k, v in obj.items()}
+        return {k: _reescrever_caminhos(v, antigos, novo, str(k)) for k, v in obj.items()}
     return obj
 
 
@@ -275,17 +288,20 @@ def _aliases_origem(origem: Path, origem_bruta: Path | str | None) -> list[str]:
         valores.append(origem_bruta)
     for valor in valores:
         p = Path(valor).expanduser()
+        # Uma origem relativa não pode ser tratada como prefixo absoluto em
+        # textos do plano ("antigo" dentro de "modelo antigo", por exemplo).
+        if not p.is_absolute():
+            continue
         for forma in (str(p), str(p.absolute()), str(p.resolve())):
             if forma:
                 formas.add(forma)
                 if "\\" in forma:
                     formas.add(forma.replace("\\", "/"))
-        if isinstance(valor, str) and valor:
-            formas.add(valor)
     return sorted(formas, key=len, reverse=True)
 
 
-def _migrar_historico(origem: Path, destino: Path, origem_bruta: Path | str | None = None) -> dict:
+def _migrar_historico(origem: Path, destino: Path, origem_bruta: Path | str | None = None,
+                      destino_final: Path | None = None) -> dict:
     """Só para origem 0.4.0: copia histórico e reescreve caminhos absolutos."""
     info = {"copiado": False, "pastas": [], "planos": 0}
     for nome in HISTORICO_DIRS:
@@ -299,19 +315,23 @@ def _migrar_historico(origem: Path, destino: Path, origem_bruta: Path | str | No
     pdir = destino / "planos"
     if pdir.is_dir():
         antigos = _aliases_origem(origem, origem_bruta)
-        novo = str(destino.resolve())
+        novo = str((destino_final or destino).resolve())
         for p in sorted(pdir.glob("*.json")):
             try:
                 obj = json.loads(p.read_text(encoding="utf-8-sig"))
                 obj = _reescrever_caminhos(obj, antigos, novo)
-                p.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                _escrever_atomico(p, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
                 info["planos"] += 1
-            except (OSError, ValueError):
-                continue
+            except (OSError, ValueError) as e:
+                raise ErroPreparacao(
+                    "migracao-historico-invalido",
+                    f"Não foi possível migrar o plano de histórico {p.name}: {e}. A origem não foi alterada.",
+                ) from e
     return info
 
 
-def _migrar_de(origem: Path, destino: Path, tipo: str, origem_bruta: Path | str | None = None) -> dict:
+def _migrar_de(origem: Path, destino: Path, tipo: str, origem_bruta: Path | str | None = None,
+               destino_final: Path | None = None) -> dict:
     slots = normalizar_slots(_ler_json(origem / "slots.json", []))
     cal_bruto = _ler_json(origem / "calibracoes.json", {"schema": 1, "calibracoes": []})
     cals = cal_bruto.get("calibracoes", []) if isinstance(cal_bruto, dict) else []
@@ -330,7 +350,7 @@ def _migrar_de(origem: Path, destino: Path, tipo: str, origem_bruta: Path | str 
     ia = _migrar_ia(origem, destino)
     historico = {"copiado": False, "pastas": [], "planos": 0}
     if tipo == "0.4.0":
-        historico = _migrar_historico(origem, destino, origem_bruta)
+        historico = _migrar_historico(origem, destino, origem_bruta, destino_final)
     return {"origem": str(origem), "destino": str(destino), "origem_tipo": tipo, "slots": len(slots),
             "calibracoes": len(cals), "calibracoes_ligadas_a_bobina": migradas, "regras_copiadas": regras.is_file(),
             "ia": ia, "historico": historico}
@@ -407,20 +427,27 @@ def criar_backup_migracao(destino: str | Path | None = None, motivo: str = "migr
         try:
             if p.is_file():
                 conteudos[nome] = p.read_bytes()
-        except OSError:
-            continue
+        except OSError as e:
+            raise ErroPreparacao(
+                "backup-migracao-falhou",
+                f"Não foi possível ler {nome} para o backup de migração: {e}. Nada foi substituído.",
+            ) from e
     if not conteudos:
         return {"pasta": None, "ficheiros": {}, "manifesto": None}
     ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
     pasta = destino / "backups" / "migracao" / ts
     pasta.mkdir(parents=True, exist_ok=False)
     ficheiros: dict[str, str] = {}
-    for nome, dados in conteudos.items():
-        (pasta / nome).write_bytes(dados)
-        ficheiros[nome] = hashlib.sha256(dados).hexdigest()
-    manifest = {"schema": SCHEMA_MIGRACAO, "criado_em": _agora(), "motivo": str(motivo)[:120],
-                "ficheiros": ficheiros}
-    _escrever_atomico(pasta / "manifesto.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+    try:
+        for nome, dados in conteudos.items():
+            _escrever_bytes_atomico(pasta / nome, dados)
+            ficheiros[nome] = hashlib.sha256(dados).hexdigest()
+        manifest = {"schema": SCHEMA_MIGRACAO, "criado_em": _agora(), "motivo": str(motivo)[:120],
+                    "ficheiros": ficheiros}
+        _escrever_atomico(pasta / "manifesto.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+    except Exception:
+        shutil.rmtree(pasta, ignore_errors=True)
+        raise
     return {"pasta": str(pasta), "ficheiros": ficheiros, "manifesto": str(pasta / "manifesto.json"),
             "criado_em": manifest["criado_em"]}
 
@@ -475,75 +502,274 @@ def rollback_migracao(backup: str | Path | None = None, confirmar: bool = False,
                                  f"O ficheiro {nome} do backup não corresponde ao manifesto; rollback cancelado.")
         dados[nome] = raw
     antes = criar_backup_migracao(destino, "antes_rollback")
-    for nome, raw in dados.items():
-        p = destino / nome
-        tmp = p.with_name(p.name + ".rollback.tmp")
-        tmp.write_bytes(raw)
-        os.replace(tmp, p)
-    rel_path = destino / "migracao.json"
-    rel = _ler_json(rel_path, {}) if rel_path.is_file() else {}
-    if not isinstance(rel, dict):
-        rel = {}
-    rel.setdefault("schema", SCHEMA_MIGRACAO)
-    rel["rollback_em"] = _agora()
-    rel["rollback_backup"] = str(pasta)
-    rel["rollback_ficheiros"] = sorted(dados)
-    if antes.get("pasta"):
-        rel["backup_antes_rollback"] = antes["pasta"]
-    _relatorio(destino, rel)
+    restaurados: list[str] = []
+    try:
+        for nome, raw in dados.items():
+            _escrever_bytes_atomico(destino / nome, raw)
+            restaurados.append(nome)
+        rel_path = destino / "migracao.json"
+        rel = _ler_json(rel_path, {}) if rel_path.is_file() else {}
+        if not isinstance(rel, dict):
+            rel = {}
+        rel.setdefault("schema", SCHEMA_MIGRACAO)
+        rel["rollback_em"] = _agora()
+        rel["rollback_backup"] = str(pasta)
+        rel["rollback_ficheiros"] = sorted(dados)
+        if antes.get("pasta"):
+            rel["backup_antes_rollback"] = antes["pasta"]
+        _relatorio(destino, rel)
+    except Exception as e:
+        falhas: list[str] = []
+        pasta_antes = Path(antes["pasta"]) if antes.get("pasta") else None
+        for nome in reversed(restaurados):
+            try:
+                copia = (pasta_antes / nome) if pasta_antes else None
+                if copia is not None and copia.is_file():
+                    _escrever_bytes_atomico(destino / nome, copia.read_bytes())
+                else:
+                    (destino / nome).unlink(missing_ok=True)
+            except OSError as e2:
+                falhas.append(f"{nome}: {e2}")
+        detalhe = (
+            "O backup original permanece em " + str(pasta)
+            + (f"; o backup do estado anterior está em {antes.get('pasta')}." if antes.get("pasta") else ".")
+            + (" Falhas ao desfazer: " + "; ".join(falhas) if falhas else " Os ficheiros já restaurados foram repostos.")
+        )
+        raise ErroPreparacao(
+            "rollback-migracao-falhou",
+            f"O rollback da migração falhou ({type(e).__name__}: {e}). {detalhe}",
+            {"backup": str(pasta), "backup_antes_rollback": antes.get("pasta"), "falhas_restauro": falhas},
+        ) from e
     return {"restaurados": sorted(dados), "pasta_backup": str(pasta),
             "backup_antes_rollback": antes.get("pasta"), "migracao": rel}
+
+
+def _validar_ficheiro_config(nome: str, p: Path) -> None:
+    if nome == "slots.json":
+        obj = json.loads(p.read_text(encoding="utf-8-sig"))
+        if not isinstance(obj, list):
+            raise ValueError("slots.json não contém uma lista")
+    elif nome == "regras.yaml":
+        # O utilizador pode substituir o conteúdo por texto/comentários; para
+        # decidir se o conjunto está completo basta o ficheiro existir e ser
+        # legível em UTF-8. A validação de domínio continua a ser feita quando
+        # as regras são efetivamente carregadas pelo motor.
+        p.read_text(encoding="utf-8-sig")
+    elif nome == "calibracoes.json":
+        listar_calibracoes(p)
+
+
+def _estado_config(destino: Path) -> dict:
+    em_falta: list[str] = []
+    invalidos: list[str] = []
+    presentes: list[str] = []
+    for nome in FICHEIROS:
+        p = destino / nome
+        if not p.is_file():
+            em_falta.append(nome)
+            continue
+        presentes.append(nome)
+        try:
+            _validar_ficheiro_config(nome, p)
+        except (OSError, ValueError, UnicodeError, ErroPreparacao):
+            invalidos.append(nome)
+    return {
+        "completo": not em_falta and not invalidos,
+        "presentes": presentes, "em_falta": em_falta, "invalidos": invalidos,
+    }
+
+
+def _marcador_em_curso(destino: Path) -> Path:
+    return destino / ".migracao-em-curso.json"
+
+
+def _remover_marcador(destino: Path) -> None:
+    try:
+        _marcador_em_curso(destino).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _publicar_staging(staging: Path, destino: Path, forcar: bool, substituir: set[str]) -> list[str]:
+    """Publica o staging; preserva ficheiros existentes válidos sem ``forcar`` e desfaz em erro."""
+    arquivos = sorted(p for p in staging.rglob("*") if p.is_file())
+    rollback_dir = Path(tempfile.mkdtemp(prefix=destino.name + ".rollback-", dir=str(destino.parent)))
+    publicados: list[tuple[Path, bool, Path | None]] = []
+    preservados: list[str] = []
+    try:
+        for src in arquivos:
+            rel = src.relative_to(staging)
+            rel_norm = rel.as_posix()
+            alvo = destino / rel
+            if not forcar and alvo.exists() and rel_norm not in substituir:
+                preservados.append(rel_norm)
+                continue
+            existia = alvo.is_file()
+            copia = None
+            if existia:
+                copia = rollback_dir / rel
+                copia.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(alvo, copia)
+            alvo.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(src, alvo)
+            publicados.append((rel, existia, copia))
+        return preservados
+    except Exception as e:
+        falhas: list[str] = []
+        for rel, existia, copia in reversed(publicados):
+            alvo = destino / rel
+            try:
+                if existia and copia is not None and copia.is_file():
+                    _escrever_bytes_atomico(alvo, copia.read_bytes())
+                else:
+                    alvo.unlink(missing_ok=True)
+            except OSError as e2:
+                falhas.append(f"{rel.as_posix()}: {e2}")
+        raise ErroPreparacao(
+            "migracao-publicacao-falhou",
+            f"A publicação da migração falhou ({type(e).__name__}: {e}). "
+            + ("Os ficheiros publicados foram repostos." if not falhas else
+               "Alguns ficheiros não puderam ser repostos; o marcador de migração em curso foi mantido.")
+            + (f" Falhas: {'; '.join(falhas)}" if falhas else ""),
+            {"rollback_falhou": bool(falhas), "falhas": falhas, "origem": str(staging)},
+        ) from e
+    finally:
+        shutil.rmtree(rollback_dir, ignore_errors=True)
+
+
+def _relatorio_dados_existentes(destino: Path, estado: dict) -> dict:
+    rel_path = destino / "migracao.json"
+    anterior = _ler_json(rel_path, {}) if rel_path.is_file() else {}
+    schema_antigo = (not isinstance(anterior, dict)) or anterior.get("schema") != SCHEMA_MIGRACAO
+    backup = criar_backup_migracao(destino, "atualizacao-esquema") if schema_antigo else None
+    atual = _atualizar_calibracoes_no_local(destino)
+    assist = _atualizar_assistente_no_local(destino)
+    rel = {
+        "schema": SCHEMA_MIGRACAO, "versao": SCHEMA_MIGRACAO, "atualizado_em": _agora(),
+        "modo": "dados-existentes", "concluida": True,
+        "ficheiros": list(estado["presentes"]), "ficheiros_obrigatorios": list(FICHEIROS),
+        "atualizacao_calibracoes": atual, "atualizacao_assistente": assist,
+    }
+    if isinstance(anterior, dict) and anterior:
+        rel["migracao_original"] = anterior
+        rel["historico"] = (list(anterior.get("historico") or []) + [anterior])[-20:]
+        for k in ("backup", "backup_ficheiros", "rollback_em", "rollback_backup",
+                  "rollback_ficheiros", "backup_antes_rollback"):
+            if k in anterior and k not in rel:
+                rel[k] = anterior[k]
+    if backup and backup.get("pasta"):
+        rel["backup"] = backup["pasta"]
+        rel["backup_ficheiros"] = backup["ficheiros"]
+    marker_ok = (isinstance(anterior, dict) and anterior.get("schema") == SCHEMA_MIGRACAO
+                 and anterior.get("concluida") is True)
+    if schema_antigo or not marker_ok or atual or assist:
+        _relatorio(destino, rel)
+    return rel
+
+
+def _migrar_e_publicar(destino: Path, src: Path, origem_bruta: Path | str | None,
+                       forcar: bool) -> dict:
+    estado = _estado_config(destino)
+    existentes_ok = [n for n in estado["presentes"] if n not in estado["invalidos"]]
+    substituir = set(estado["invalidos"])
+    recuperacao = bool(estado["presentes"] or _marcador_em_curso(destino).is_file())
+    backup = criar_backup_migracao(destino, "migracao" if not recuperacao else "recuperacao")
+    tipo = _tipo_origem(src)
+    staging = Path(tempfile.mkdtemp(prefix=destino.name + ".migracao-", dir=str(destino.parent)))
+    try:
+        dados = _migrar_de(src, staging, tipo, origem_bruta, destino_final=destino)
+        estado_staging = _estado_config(staging)
+        if not estado_staging["completo"]:
+            raise ErroPreparacao(
+                "migracao-incompleta",
+                "A migração não produziu o conjunto completo e válido de configurações; nada foi publicado.",
+                {"em_falta": estado_staging["em_falta"], "invalidos": estado_staging["invalidos"]},
+            )
+        marcador = _marcador_em_curso(destino)
+        _escrever_atomico(marcador, json.dumps({
+            "schema": 1, "iniciada_em": _agora(), "origem": str(src),
+            "forcar": bool(forcar), "recuperacao": recuperacao,
+        }, ensure_ascii=False, indent=2) + "\n")
+        try:
+            preservados_staging = _publicar_staging(staging, destino, forcar, substituir)
+        except ErroPreparacao as e:
+            if not e.detalhes.get("rollback_falhou"):
+                _remover_marcador(destino)
+            raise
+        _atualizar_calibracoes_no_local(destino)
+        _atualizar_assistente_no_local(destino)
+        estado_final = _estado_config(destino)
+        if not estado_final["completo"]:
+            raise ErroPreparacao(
+                "migracao-incompleta",
+                "Após publicar, o conjunto de configurações não ficou completo e válido; o marcador de retoma foi mantido.",
+                {"em_falta": estado_final["em_falta"], "invalidos": estado_final["invalidos"]},
+            )
+        slots_finais = _ler_json(destino / "slots.json", [])
+        cals_finais = _ler_json(destino / "calibracoes.json", {})
+        cals_lista = cals_finais.get("calibracoes", []) if isinstance(cals_finais, dict) else []
+        rel = {
+            "schema": SCHEMA_MIGRACAO, "versao": SCHEMA_MIGRACAO, "atualizado_em": _agora(),
+            "modo": "migracao", "concluida": True,
+            "ficheiros_obrigatorios": list(FICHEIROS), "ficheiros": list(estado_final["presentes"]),
+            **dados,
+        }
+        rel["destino"] = str(destino)
+        rel["slots"] = len(normalizar_slots(slots_finais))
+        rel["calibracoes"] = len(cals_lista)
+        if recuperacao:
+            rel["recuperacao"] = True
+            rel["preservados"] = sorted(set(existentes_ok) | set(preservados_staging))
+            rel["em_falta"] = estado["em_falta"]
+            rel["invalidos"] = estado["invalidos"]
+        if backup.get("pasta"):
+            rel["backup"] = backup["pasta"]
+            rel["backup_ficheiros"] = backup["ficheiros"]
+        anterior = _ler_json(destino / "migracao.json", {}) if (destino / "migracao.json").is_file() else {}
+        if recuperacao and isinstance(anterior, dict) and anterior and anterior.get("modo") != "migracao":
+            rel["migracao_original"] = anterior
+        _relatorio(destino, rel)
+        _remover_marcador(destino)
+        return rel
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 def migrar_dados(origem: str | Path | None = None, forcar: bool = False) -> dict:
     """Garante a pasta de dados e migra os dados antigos uma única vez.
 
-    - Se já existirem dados novos e não for pedida substituição, não toca em
-      nada (só atualiza o esquema de calibrações antigo) e preserva o
-      relatório de migração existente.
-    - Se a pasta estiver vazia, importa da origem indicada, ou deteta uma
-      instalação 0.4.0/0.3.0 próxima, ou usa a cópia de configuração incluída.
+    Usa staging e um marcador de conclusão: um destino parcial ou uma publicação
+    interrompida é retomado no arranque seguinte sem substituir ficheiros válidos
+    existentes, salvo ``forcar=True``.
     """
     destino = garantir_dados()
-    existentes = [n for n in FICHEIROS if (destino / n).is_file()]
-    if existentes and not forcar:
-        rel_path = destino / "migracao.json"
-        anterior = _ler_json(rel_path, {}) if rel_path.is_file() else {}
-        schema_antigo = (not isinstance(anterior, dict)) or anterior.get("schema") != SCHEMA_MIGRACAO
-        backup = criar_backup_migracao(destino, "atualizacao-esquema") if schema_antigo else None
-        atual = _atualizar_calibracoes_no_local(destino)
-        assist = _atualizar_assistente_no_local(destino)
-        rel = {"schema": SCHEMA_MIGRACAO, "versao": SCHEMA_MIGRACAO, "atualizado_em": _agora(), "modo": "dados-existentes",
-               "ficheiros": existentes, "atualizacao_calibracoes": atual, "atualizacao_assistente": assist}
-        if isinstance(anterior, dict) and anterior:
-            rel["migracao_original"] = anterior
-            rel["historico"] = (list(anterior.get("historico") or []) + [anterior])[-20:]
-            for k in ("backup", "backup_ficheiros", "rollback_em", "rollback_backup",
-                      "rollback_ficheiros", "backup_antes_rollback"):
-                if k in anterior and k not in rel:
-                    rel[k] = anterior[k]
-        if backup and backup.get("pasta"):
-            rel["backup"] = backup["pasta"]
-            rel["backup_ficheiros"] = backup["ficheiros"]
-        # Preserva o relatório original (mostra de onde vieram os dados) e
-        # devolve o estado atual para quem arranca a aplicação.
-        if schema_antigo or not rel_path.is_file():
-            _relatorio(destino, rel)
-        return rel
-    src = _resolve(origem) if origem else _origem_auto()
-    if src is None or not src.is_dir():
-        rel = {"schema": SCHEMA_MIGRACAO, "versao": SCHEMA_MIGRACAO, "atualizado_em": _agora(), "modo": "vazio",
-               "ficheiros": existentes, "erro": "Não foi encontrada uma pasta de dados antiga nem a cópia incluída."}
-        return _relatorio(destino, rel)
-    backup = criar_backup_migracao(destino, "migracao")
-    tipo = _tipo_origem(src)
-    dados = _migrar_de(src, destino, tipo, origem)
-    _atualizar_assistente_no_local(destino)
-    rel = {"schema": SCHEMA_MIGRACAO, "versao": SCHEMA_MIGRACAO, "atualizado_em": _agora(), "modo": "migracao", **dados}
-    if backup.get("pasta"):
-        rel["backup"] = backup["pasta"]
-        rel["backup_ficheiros"] = backup["ficheiros"]
-    return _relatorio(destino, rel)
+    with bloquear(destino.resolve(), timeout=60.0, descricao="migração de dados"):
+        estado = _estado_config(destino)
+        marcador_pendente = _marcador_em_curso(destino).is_file()
+        if estado["completo"] and not forcar and not marcador_pendente:
+            return _relatorio_dados_existentes(destino, estado)
+        origem_marcador = None
+        if marcador_pendente:
+            mk = _ler_json(_marcador_em_curso(destino), {})
+            if isinstance(mk, dict) and mk.get("origem"):
+                origem_marcador = str(mk["origem"])
+        origem_efetiva = origem if origem is not None else origem_marcador
+        src = _resolve(origem_efetiva) if origem_efetiva else _origem_auto()
+        if src is None or not src.is_dir():
+            rel = {
+                "schema": SCHEMA_MIGRACAO, "versao": SCHEMA_MIGRACAO, "atualizado_em": _agora(),
+                "modo": "vazio", "ficheiros": estado["presentes"],
+                "erro": "Não foi encontrada uma pasta de dados antiga nem a cópia incluída.",
+            }
+            if estado["presentes"]:
+                rel["incompleto"] = True
+                rel["em_falta"] = estado["em_falta"]
+                rel["invalidos"] = estado["invalidos"]
+            # Não escrever um relatório de sucesso que faça parecer completo um destino parcial.
+            if not estado["presentes"]:
+                return _relatorio(destino, rel)
+            return rel
+        return _migrar_e_publicar(destino, src, origem, forcar)
 
 
 def copiar_amostras_para_trabalho() -> None:

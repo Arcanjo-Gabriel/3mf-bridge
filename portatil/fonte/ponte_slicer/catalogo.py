@@ -2,8 +2,8 @@
 
 A Anycubic Slicer Next mantém a prioridade histórica: perfis do Slicer
 instalado, pasta do utilizador e cópia incluída como fallback. A Bambu Studio
-lê os perfis oficiais BBL da instalação local e da pasta do utilizador; não há
-cópia incluída de perfis Bambu no pacote.
+e o OrcaSlicer leem os perfis oficiais da instalação local e da pasta do
+utilizador; não há cópia incluída desses perfis no pacote.
 
 Nunca se escreve na pasta de dados dos slicers nem se usam dados de projetos
 antigos. A escolha de marca é explícita; sem marca, a omissão é Anycubic.
@@ -20,30 +20,13 @@ from pathlib import Path
 from motor.caminhos import recursos_dir
 from .marcas import (
     Marca, fonte_perfis, localizar_dados as _localizar_dados, localizar_exe as _localizar_exe,
-    marca_de_impressora, obter_marca, versao_slicer,
+    obter_marca, versao_slicer,
 )
 
 KINDS = ("machine", "process", "filament")
-NOMES_EXE = {"nt": "AnycubicSlicerNext.exe", "posix": "AnycubicSlicerNext"}
 _IDENTIDADE_INCLUDE = {
     "name", "type", "from", "inherits", "instantiation", "include", "setting_id",
 }
-
-
-def _windows_data_candidates() -> list[Path]:
-    # Compatibilidade com código/testes antigos: dados da omissão Anycubic.
-    from .marcas import _anycubic_data_candidates
-    return _anycubic_data_candidates()
-
-
-def _linux_data_candidates() -> list[Path]:
-    from .marcas import _anycubic_data_candidates
-    return _anycubic_data_candidates()
-
-
-def _exe_candidates() -> list[Path]:
-    from .marcas import _anycubic_exe_candidates
-    return _anycubic_exe_candidates()
 
 
 def localizar_exe(marca=None) -> Path | None:

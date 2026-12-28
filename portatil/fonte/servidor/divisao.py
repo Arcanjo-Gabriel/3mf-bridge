@@ -10,26 +10,26 @@ cujo ficheiro não tenha mudado. Nunca imprime nem envia para a impressora.
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import os
-import re
 import shutil
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 from motor import impressoras
 from motor import VERSAO
+from motor.bloqueio import bloquear
 from motor.caminhos import dados_dir
 from motor.divisao import (
     analisar_corte, normalizar_conectores, normalizar_corte, normalizar_cortes, presets_conectores,
 )
 from motor.erros import ErroPreparacao
-from motor.malha import Malha, caixa, escrever_3mf, escrever_stl, ler_malha, validar_malha
+from motor.ficheiro import escrever_texto_atomico
+from motor.malha import Malha, caixa, escrever_3mf, escrever_stl, validar_malha
 from motor.pintura3mf import escrever_fragmento_3mf, ler_3mf_divisivel
 from motor.relatorio_prep import (
-    agora_iso, html_relatorio, pdf_relatorio, preview_dados, svg_de_preview,
+    agora_iso, preview_dados, renderizar_relatorio, svg_de_preview,
 )
 from motor.preparar import _sha_file, _escrever_json, aplicar, propor, validar
 from motor.suportes import (
@@ -37,6 +37,7 @@ from motor.suportes import (
 )
 from ponte_slicer import cli as slicer_cli
 from . import servico
+from .listagem import listar_recentes
 
 _AGORA = servico._agora
 _ID = servico._id
@@ -55,13 +56,19 @@ def _caminho_divisao(did: str) -> Path:
 
 
 def _ler_divisao(did: str) -> dict:
-    p = _caminho_divisao(did)
+    did_pedido = str(did or "").strip()
+    p = _caminho_divisao(did_pedido)
     try:
         obj = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise ErroPreparacao("divisao-inexistente", "O plano de divisão não existe ou já não é legível.") from e
     if not isinstance(obj, dict) or obj.get("tipo") != "divisao" or not obj.get("divisao_id"):
         raise ErroPreparacao("divisao-invalida", "O ficheiro do plano de divisão não é válido.")
+    if obj.get("divisao_id") != did_pedido:
+        raise ErroPreparacao(
+            "divisao-invalida",
+            "O ficheiro do plano de divisão não corresponde ao identificador pedido; nada foi lido nem alterado.",
+        )
     return obj
 
 
@@ -73,10 +80,7 @@ def _guardar_divisao(plano: dict) -> tuple[Path, str]:
     plano["atualizado_em"] = _AGORA()
     p = _caminho_divisao(plano["divisao_id"])
     texto = json.dumps(plano, ensure_ascii=False, indent=2) + "\n"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + "." + uuid.uuid4().hex[:8] + ".tmp")
-    tmp.write_text(texto, encoding="utf-8")
-    os.replace(tmp, p)
+    escrever_texto_atomico(p, texto)
     return p, _sha_file(p)
 
 
@@ -282,6 +286,14 @@ def _relatorio_publico(plano: dict) -> dict:
 
 def aplicar_divisao(dados: dict) -> dict:
     if not isinstance(dados, dict):
+        return _aplicar_divisao_sem_lock(dados)
+    did = str(dados.get("divisao_id") or "")
+    with bloquear(f"divisao:{_caminho_divisao(did).resolve()}", timeout=300.0, descricao="aplicação da divisão"):
+        return _aplicar_divisao_sem_lock(dados)
+
+
+def _aplicar_divisao_sem_lock(dados: dict) -> dict:
+    if not isinstance(dados, dict):
         raise ErroPreparacao("pedido-invalido", "Pedido inválido.")
     did = str(dados.get("divisao_id") or "")
     plano = _ler_divisao(did)
@@ -322,6 +334,8 @@ def aplicar_divisao(dados: dict) -> dict:
     stage.mkdir(parents=True, exist_ok=False)
     planos_dir = stage / "_planos"
     planos_dir.mkdir(exist_ok=True)
+    publicado = False
+    estado_guardado = False
     try:
         # Peças geométricas: STL + 3MF simples (geometria), sempre preservando escala/orientação do corte.
         for i, malha in enumerate(res["malhas"], 1):
@@ -466,7 +480,11 @@ def aplicar_divisao(dados: dict) -> dict:
         relatorio["resumo"] = _relatorio_publico({**tmp_plano, "partes": partes_info})
         _escrever_json(stage / "relatorio_divisao.json", relatorio)
         _escrever_json(stage / "plano_divisao_confirmado.json", {**_publico(plano), "sha256_confirmado": sha_atual})
+        if _sha_file(p_plano) != sha_atual:
+            raise ErroPreparacao("confirmacao-desatualizada",
+                                 "O plano de divisão mudou durante a aplicação. A saída nova foi removida; nada foi confirmado.")
         os.replace(stage, final_dir)
+        publicado = True
         # Os planos das partes guardam o caminho do STL; atualizar do "stage"
         # para a pasta final, para que uma revalidação continue a funcionar.
         for p in partes_info:
@@ -497,9 +515,14 @@ def aplicar_divisao(dados: dict) -> dict:
         plano["resumo"] = relatorio["resumo"]
         plano["validado_em"] = _AGORA()
         p, sha = _guardar_divisao(plano)
+        estado_guardado = True
         return {"divisao": _anexar_sha(plano), "relatorio": relatorio}
     except Exception:
-        shutil.rmtree(stage, ignore_errors=True)
+        if not estado_guardado:
+            if publicado:
+                shutil.rmtree(final_dir, ignore_errors=True)
+            else:
+                shutil.rmtree(stage, ignore_errors=True)
         raise
 
 
@@ -507,9 +530,20 @@ def aplicar_divisao(dados: dict) -> dict:
 
 def validar_divisao(dados: dict) -> dict:
     if not isinstance(dados, dict):
+        return _validar_divisao_sem_lock(dados)
+    did = str(dados.get("divisao_id") or "")
+    with bloquear(f"divisao:{_caminho_divisao(did).resolve()}", timeout=600.0, descricao="validação da divisão"):
+        return _validar_divisao_sem_lock(dados)
+
+
+def _validar_divisao_sem_lock(dados: dict) -> dict:
+    if not isinstance(dados, dict):
         raise ErroPreparacao("pedido-invalido", "Pedido inválido.")
     did = str(dados.get("divisao_id") or "")
     plano = _ler_divisao(did)
+    p_plano = _caminho_divisao(did)
+    sha_inicial = _sha_file(p_plano)
+    vdirs: list[Path] = []
     if plano.get("estado") != "aplicado" or not plano.get("partes"):
         raise ErroPreparacao("nao-aplicado", "Aplica primeiro a divisão; ainda não há peças preparadas para validar.")
     for p in plano["partes"]:
@@ -521,6 +555,7 @@ def validar_divisao(dados: dict) -> dict:
             continue
         vdir = saida.parent.parent / "validacoes" / f"parte_{p['indice']}-{uuid.uuid4().hex[:8]}"
         vdir.mkdir(parents=True, exist_ok=True)
+        vdirs.append(vdir)
         try:
             val = validar(str(pp), str(saida), str(vdir))
         except ErroPreparacao as e:
@@ -556,11 +591,29 @@ def validar_divisao(dados: dict) -> dict:
             _escrever_json(rel_path, rel)
         except (OSError, ValueError):
             pass
-    p, sha = _guardar_divisao(plano)
+    try:
+        if _sha_file(p_plano) != sha_inicial:
+            raise ErroPreparacao(
+                "confirmacao-desatualizada",
+                "O plano de divisão mudou durante a validação. Os resultados novos foram removidos; volta a validar o plano atual.",
+            )
+        p, sha = _guardar_divisao(plano)
+    except Exception:
+        for vdir in vdirs:
+            shutil.rmtree(vdir, ignore_errors=True)
+        raise
     return {"divisao": _anexar_sha(plano)}
 
 
 def abrir_parte(dados: dict) -> dict:
+    if not isinstance(dados, dict):
+        return _abrir_parte_sem_lock(dados)
+    did = str(dados.get("divisao_id") or "")
+    with bloquear(f"divisao:{_caminho_divisao(did).resolve()}", timeout=180.0, descricao="abertura de parte"):
+        return _abrir_parte_sem_lock(dados)
+
+
+def _abrir_parte_sem_lock(dados: dict) -> dict:
     if not isinstance(dados, dict):
         raise ErroPreparacao("pedido-invalido", "Pedido inválido.")
     did = str(dados.get("divisao_id") or "")
@@ -569,6 +622,8 @@ def abrir_parte(dados: dict) -> dict:
     except (TypeError, ValueError) as e:
         raise ErroPreparacao("parte-invalida", "Indica a parte a abrir (1, 2, …).") from e
     plano = _ler_divisao(did)
+    p_plano = _caminho_divisao(did)
+    sha_inicial = _sha_file(p_plano)
     if plano.get("estado") != "aplicado":
         raise ErroPreparacao("nao-aplicado", "Aplica primeiro a divisão; ainda não há peças para abrir.")
     parte = next((p for p in plano.get("partes", []) if int(p.get("indice", 0)) == indice), None)
@@ -586,43 +641,44 @@ def abrir_parte(dados: dict) -> dict:
         raise ErroPreparacao("saida-alterada-desde-validar", "O ficheiro validado não corresponde ao ficheiro atual. Volta a Validar.")
     op = plano.get("opcoes") or {}
     res = slicer_cli.abrir_no_slicer(saida, marca=op.get("marca_id"))
+    if _sha_file(p_plano) != sha_inicial:
+        raise ErroPreparacao(
+            "confirmacao-desatualizada",
+            "O plano de divisão mudou durante a abertura. O ficheiro foi aberto no slicer, mas o estado do plano não foi sobrescrito; revê o plano atual.",
+        )
     parte["aberto_em"] = _AGORA()
     plano["atualizado_em"] = _AGORA()
     p, sha = _guardar_divisao(plano)
     return {"abertura": res, "divisao": _anexar_sha(plano)}
 
 
+_CAMPOS_PESQUISA_DIVISOES = (
+    "nome_ficheiro", "divisao_id", "eixo", "marca", "estado",
+    "suporte_variante", "criado_em", "posicao_mm",
+)
+
+
+def _item_listagem_divisao(p: Path) -> dict | None:
+    try:
+        pl = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(pl, dict) or pl.get("tipo") != "divisao":
+        return None
+    return {
+        "divisao_id": pl.get("divisao_id"), "criado_em": pl.get("criado_em"),
+        "atualizado_em": pl.get("atualizado_em"), "estado": pl.get("estado"),
+        "nome_ficheiro": (pl.get("trabalho") or {}).get("nome", ""),
+        "eixo": (pl.get("opcoes") or {}).get("eixo"), "posicao_mm": (pl.get("opcoes") or {}).get("posicao_mm"),
+        "marca": (pl.get("opcoes") or {}).get("marca"),
+        "suporte_variante": (pl.get("opcoes") or {}).get("suporte_variante"),
+        "validado": bool((pl.get("resumo") or {}).get("todas_validadas")),
+        "partes": len(pl.get("partes") or []), "multiplo": bool((pl.get("opcoes") or {}).get("multiplo")),
+    }
+
+
 def listar(limite: int = 30, q: str | None = None) -> list[dict]:
-    d = _dir_divisoes()
-    itens = []
-    limite = max(1, min(100, int(limite or 30)))
-    consulta = str(q or "").strip().casefold()
-    for p in sorted(d.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
-        try:
-            pl = json.loads(p.read_text(encoding="utf-8"))
-            if not isinstance(pl, dict) or pl.get("tipo") != "divisao":
-                continue
-            item = {
-                "divisao_id": pl.get("divisao_id"), "criado_em": pl.get("criado_em"),
-                "atualizado_em": pl.get("atualizado_em"), "estado": pl.get("estado"),
-                "nome_ficheiro": (pl.get("trabalho") or {}).get("nome", ""),
-                "eixo": (pl.get("opcoes") or {}).get("eixo"), "posicao_mm": (pl.get("opcoes") or {}).get("posicao_mm"),
-                "marca": (pl.get("opcoes") or {}).get("marca"), "suporte_variante": (pl.get("opcoes") or {}).get("suporte_variante"),
-                "validado": bool((pl.get("resumo") or {}).get("todas_validadas")),
-                "partes": len(pl.get("partes") or []), "multiplo": bool((pl.get("opcoes") or {}).get("multiplo")),
-            }
-            if consulta:
-                alvo = " ".join(str(item.get(k) or "") for k in (
-                    "nome_ficheiro", "divisao_id", "eixo", "marca", "estado",
-                    "suporte_variante", "criado_em", "posicao_mm")).casefold()
-                if consulta not in alvo:
-                    continue
-            itens.append(item)
-            if len(itens) >= limite:
-                break
-        except (OSError, ValueError):
-            continue
-    return itens
+    return listar_recentes(_dir_divisoes(), limite, q, _CAMPOS_PESQUISA_DIVISOES, _item_listagem_divisao)
 
 
 # ---- preview 3D local e relatório de preparação ----------------------------
@@ -772,8 +828,4 @@ def relatorio_preparacao(did: str, formato: str = "html"):
     resultado, malhas = _reexecutar_corte_plano(plano)
     preview_d = preview_dados(resultado, malhas, largura=720, altura=480) if malhas else None
     ctx = _contexto_relatorio(plano, sha_plano, resultado, preview_d)
-    if str(formato).lower() == "pdf":
-        nome = f"relatorio_divisao_{did[:8]}.pdf"
-        return pdf_relatorio(ctx, preview_d), "application/pdf", nome
-    nome = f"relatorio_divisao_{did[:8]}.html"
-    return html_relatorio(ctx, preview_d), "text/html; charset=utf-8", nome
+    return renderizar_relatorio(ctx, preview_d, formato, f"relatorio_divisao_{did[:8]}")

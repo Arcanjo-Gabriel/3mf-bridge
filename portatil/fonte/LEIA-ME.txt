@@ -1,4 +1,4 @@
-Preparar 3MF 0.7.1 — Windows portátil
+Preparar 3MF 0.7.2 — Windows portátil
 ======================================
 
 Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
@@ -37,8 +37,10 @@ PRIMEIRA ABERTURA
    mudar depois em Avançado > Máquina.
 2. Preenche material, marca e cor de cada slot (na S1 Max Combo + ACE 2 Pro são
    4 slots). As cores têm seletor. Marca é opcional; "Sem bobina" deixa o slot livre.
-3. A IA é opcional: escolhe o fornecedor, cola a chave e clica Testar. Podes
-   saltar e usar só as regras. Sem chave não há chamada de rede.
+3. A IA é opcional: escolhe um fornecedor na nuvem (com chave) ou um LLM local
+   (Ollama/LM Studio/llama.cpp, sem chave), indica o modelo (e a URL, no local)
+   e clica Testar. Podes saltar e usar só as regras. Sem chave não há chamada
+   de rede para a nuvem.
 4. Pronto. Podes mudar tudo depois em Avançado.
 
 Se houver dados da versão 0.4.0 ao lado (por exemplo ..\preparar3mf-0.4.0\dados),
@@ -163,11 +165,21 @@ configuração inválida fecha o catálogo Orca (falha fechada).
 
 IA E PRIVACIDADE
 ----------------
-- Fornecedores: OpenAI, Anthropic (Claude), Google Gemini, DeepSeek e OpenRouter;
+- Na nuvem: OpenAI, Anthropic (Claude), Google Gemini, DeepSeek e OpenRouter;
   todos exigem chave. No OpenRouter indica o id do modelo no formato
   fornecedor/modelo (por exemplo, openai/gpt-4o-mini). O antigo fornecedor
-  público compatível sem chave (Pollinations) foi removido.
-- Sem chave, a aplicação usa apenas as regras e não chama a rede.
+  público compatível sem chave (Pollinations) não é usado.
+- LLM local (opcional, sem chave): Ollama, LM Studio, llama.cpp ou outro
+  servidor compatível com OpenAI. Indica a URL e o modelo em Avançado > IA ou
+  no assistente. Só são aceites endereços localhost/loopback ou IPs da rede
+  privada (sem nomes de domínio). Exemplos: Ollama
+  http://127.0.0.1:11434/v1; LM Studio http://127.0.0.1:1234/v1; llama.cpp
+  http://127.0.0.1:8080/v1. O resumo vai para esse servidor e não para a
+  internet; a chave guardada da nuvem nunca é usada nem enviada ao local.
+  Usa um modelo com contexto suficiente (idealmente 8k ou mais) e que siga
+  instruções em JSON; a resposta é sempre validada pelo código.
+- Sem chave (na nuvem) ou com a IA desligada, a aplicação usa apenas as regras
+  e não chama a rede.
 - A chave fica cifrada no cofre local (DPAPI no Windows). Nunca é mostrada de
   volta, escrita em logs/planos/relatórios nem enviada ao harness.
 - A IA recebe só um resumo da análise, nunca o ficheiro nem o caminho local.
@@ -285,8 +297,9 @@ TESTES E LIMITAÇÕES CONHECIDAS
 - O Claude Code foi instalado para teste; a configuração foi reconhecida pelo
   CLI e o MCP respondeu à sonda, mas não foi feita uma sessão real de modelo
   nem o health-check do Claude Code.
-- A IA real depende de uma chave tua; os fornecedores foram testados com
-  transportes simulados e o teste real faz-se no ecrã de IA com a tua chave.
+- A IA real (nuvem ou LLM local) depende de configuração tua; os fornecedores
+  e o servidor local foram testados com transportes simulados. Falta validar
+  com uma chave válida e com um modelo local real (Ollama/LM Studio/llama.cpp).
 - As chamadas reais ao OpenRouter (e aos outros fornecedores) ainda dependem de
   uma chave válida tua; o modelo de OpenRouter é editável no ecrã de IA.
 - Além da Kobra S1 Max, o catálogo oferece as Anycubic com perfis oficiais
@@ -298,4 +311,4 @@ TESTES E LIMITAÇÕES CONHECIDAS
 - O browser usado como janela é um componente do sistema; no Windows é o Edge
   já incluído. No Linux é preciso haver Firefox/Chromium (ver LEIA-ME-Linux).
 
-Versão 0.7.1 — ver estado.md para o registo completo de testes e escritas.
+Versão 0.7.2 — ver HANDOFF.md e estado.md para o registo de testes e escritas.

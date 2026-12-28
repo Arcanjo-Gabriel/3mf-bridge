@@ -12,21 +12,21 @@ from __future__ import annotations
 import copy
 import json
 import os
-import tempfile
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date
 from pathlib import Path
 
 from .caminhos import dados_dir
+from .dominio import BICOS, MATERIAIS
 from .erros import ErroPreparacao
+from .ficheiro import escrever_texto_atomico
 from .impressoras import (
     IMPRESSORA_PADRAO, base_slicer as _base_impressora, marca_id as _marca_id,
     perfil_base_calibracao as _perfil_base_calibracao,
 )
 from ponte_slicer.marcas import marca_de_impressora, normalizar_marca
+from .tempo import agora_iso
 
-MATERIAIS = ("PLA", "PLA+", "PETG")
-BICOS = ("0.25", "0.4", "0.6")
 ORIGEM_MEDICAO = "medicao"
 ORIGEM_REFERENCIA = "referencia_oficial"
 ORIGENS = (ORIGEM_MEDICAO, ORIGEM_REFERENCIA)
@@ -42,7 +42,7 @@ CAMPOS = {
 
 
 def _agora() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return agora_iso()
 
 
 def _erro(mensagem: str, codigo: str = "calibracao-invalida", detalhes: dict | None = None) -> ErroPreparacao:
@@ -79,7 +79,8 @@ def _origem(dados: dict) -> str:
     return origem
 
 
-def _perfil_oficial_referencia(dados: dict, material: str, bico: str, impressora: str, marca: str) -> dict:
+def _perfil_oficial_referencia(dados: dict, material: str, bico: str, impressora: str, marca: str,
+                               permitir_legado: bool = False) -> dict:
     """Valida os metadados da referência oficial e devolve uma cópia normalizada."""
     bruto = dados.get("perfil_oficial") if isinstance(dados, dict) else None
     if not isinstance(bruto, dict):
@@ -88,29 +89,60 @@ def _perfil_oficial_referencia(dados: dict, material: str, bico: str, impressora
             "referencia-oficial-invalida",
         )
     nome = str(bruto.get("nome") or "").strip()[:200]
-    if not nome:
-        raise _erro("A referência oficial precisa do nome do perfil oficial usado.", "referencia-oficial-invalida")
     mat_ref = str(bruto.get("material") or "").strip().upper()
     bico_ref = str(bruto.get("bico_mm") or "").replace(",", ".").strip().removesuffix("mm").strip()
     imp_ref = _base_impressora(bruto.get("impressora")) or ""
-    if mat_ref and mat_ref != material:
-        raise _erro("A referência oficial não corresponde ao material selecionado; usa o botão novamente.", "referencia-oficial-invalida")
-    if bico_ref and bico_ref != bico:
-        raise _erro("A referência oficial não corresponde ao bico selecionado; usa o botão novamente.", "referencia-oficial-invalida")
-    if imp_ref and imp_ref != impressora:
-        raise _erro("A referência oficial não corresponde à impressora selecionada; usa o botão novamente.", "referencia-oficial-invalida")
     slicer = str(bruto.get("slicer") or "").strip()[:80]
     fonte_perfis = str(bruto.get("fonte_perfis") or "").strip()[:200]
     marca_ref = str(bruto.get("marca") or "").strip().lower()[:40]
-    if marca_ref and marca_ref != marca:
+    legado = False
+    if permitir_legado and not all((nome, mat_ref, bico_ref, imp_ref, marca_ref, slicer, fonte_perfis)):
+        # Referências gravadas antes desta validação estrita continuam
+        # legíveis e não são apagadas; ficam marcadas explicitamente como
+        # legado e são completadas apenas em memória a partir do próprio item.
+        legado = True
+        nome = nome or str(dados.get("nome") or "").strip()[:200] or "Perfil oficial legado"
+        mat_ref = mat_ref or material
+        bico_ref = bico_ref or bico
+        imp_ref = imp_ref or _base_impressora(dados.get("impressora")) or impressora
+        marca_ref = marca_ref or marca
+        slicer = slicer or _marca_id(imp_ref)
+        fonte_perfis = fonte_perfis or str(dados.get("fonte") or "Referência oficial legada")[:200]
+    em_falta = [
+        nome_campo for nome_campo, valor in (
+            ("nome", nome), ("material", mat_ref), ("bico_mm", bico_ref),
+            ("impressora", imp_ref), ("marca", marca_ref), ("slicer", slicer),
+            ("fonte_perfis", fonte_perfis),
+        ) if not valor
+    ]
+    if em_falta:
+        raise _erro(
+            "A referência oficial precisa de todos os metadados de proveniência: "
+            + ", ".join(em_falta)
+            + ". Usa novamente o botão do perfil oficial.",
+            "referencia-oficial-invalida",
+            {"campos_em_falta": em_falta},
+        )
+    if mat_ref != material:
+        raise _erro("A referência oficial não corresponde ao material selecionado; usa o botão novamente.", "referencia-oficial-invalida")
+    if bico_ref != bico:
+        raise _erro("A referência oficial não corresponde ao bico selecionado; usa o botão novamente.", "referencia-oficial-invalida")
+    if imp_ref != impressora:
+        raise _erro("A referência oficial não corresponde à impressora selecionada; usa o botão novamente.", "referencia-oficial-invalida")
+    if marca_ref != marca:
         raise _erro("A referência oficial não corresponde à marca da impressora selecionada; usa o botão novamente.", "referencia-oficial-invalida")
-    return {
+    perfil = {
         "nome": nome, "slicer": slicer, "marca": marca, "fonte_perfis": fonte_perfis,
         "material": material, "bico_mm": bico, "impressora": impressora,
     }
+    if legado:
+        perfil["legado"] = True
+        perfil["legado_motivo"] = "metadados de proveniência incompletos na versão anterior"
+    return perfil
 
 
-def _validar_item(dados: dict, *, id_existente: str | None = None, criado_em: str | None = None) -> dict:
+def _validar_item(dados: dict, *, id_existente: str | None = None, criado_em: str | None = None,
+                  permitir_legado: bool = False) -> dict:
     if not isinstance(dados, dict):
         raise _erro("A calibração tem de ser um objeto.")
     slot = dados.get("slot")
@@ -186,7 +218,9 @@ def _validar_item(dados: dict, *, id_existente: str | None = None, criado_em: st
     if dados.get("bobina_mudanca_confirmada_em"):
         item["bobina_mudanca_confirmada_em"] = str(dados["bobina_mudanca_confirmada_em"])[:40]
     if origem == ORIGEM_REFERENCIA:
-        item["perfil_oficial"] = _perfil_oficial_referencia(dados, material, bico, impressora, marca_obj.id)
+        item["perfil_oficial"] = _perfil_oficial_referencia(
+            dados, material, bico, impressora, marca_obj.id, permitir_legado=permitir_legado,
+        )
     for campo in CAMPOS:
         item[campo] = _numero(dados, campo)
     return item
@@ -209,23 +243,10 @@ def _ler_bruto(caminho: Path) -> dict:
 
 
 def _gravar(caminho: Path, calibracoes: list[dict]) -> None:
-    caminho.parent.mkdir(parents=True, exist_ok=True)
     payload = _estrutura(calibracoes)
     payload["atualizado_em"] = _agora()
     texto = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
-    fd, tmp = tempfile.mkstemp(prefix=caminho.name + ".", suffix=".tmp", dir=str(caminho.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(texto)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, caminho)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    escrever_texto_atomico(caminho, texto)
 
 
 def listar_calibracoes(caminho: str | Path | None = None) -> list[dict]:
@@ -237,7 +258,8 @@ def listar_calibracoes(caminho: str | Path | None = None) -> list[dict]:
         if not isinstance(item, dict):
             raise _erro("O ficheiro de calibrações contém um item que não é objeto.", "calibracoes-invalidas")
         id_existente = item.get("id") if isinstance(item.get("id"), str) and item.get("id") else None
-        valido = _validar_item(item, id_existente=id_existente, criado_em=item.get("criado_em"))
+        valido = _validar_item(item, id_existente=id_existente, criado_em=item.get("criado_em"),
+                               permitir_legado=True)
         if "atualizado_em" in item and isinstance(item["atualizado_em"], str):
             valido["atualizado_em"] = item["atualizado_em"]
         chave = (valido["slot"], valido["material"], valido["bico_mm"], valido["impressora"], valido["marca"])

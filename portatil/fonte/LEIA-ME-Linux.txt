@@ -1,4 +1,4 @@
-Preparar 3MF 0.7.1 — Linux (AppImage)
+Preparar 3MF 0.7.2 — Linux (AppImage)
 =====================================
 
 Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
@@ -13,7 +13,7 @@ ou Français. A escolha fica guardada para as próximas aberturas.
 
 FICHEIROS
 ---------
-- Preparar3MF-0.7.1-x86_64.AppImage — a aplicação.
+- Preparar3MF-0.7.2-x86_64.AppImage — a aplicação.
 - Preparar3MF-MCP — executável de consola para o servidor MCP (faz parte da
   aplicação; não é preciso abri-lo à mão).
 - _internal_mcp/ — runtime do executável MCP; tem de ficar ao lado dele.
@@ -46,7 +46,8 @@ aparece quando o Bambu Studio está instalado (perfis oficiais lidos do
 computador, sem redistribuição; bicos 0,4/0,6 mm). Creality, Elegoo e Voron usam
 o OrcaSlicer instalado (0,4/0,6 mm) e a Prusa usa o OrcaSlicer com o MK4 a
 0,4 mm; só PLA e PETG, com PLA+ bloqueado nestas marcas. Depois pede material, marca e cor de cada
-slot (seletor de cor). A IA é opcional: escolhe fornecedor, cola a chave e clica
+slot (seletor de cor). A IA é opcional: escolhe um fornecedor na nuvem (com
+chave) ou um LLM local (sem chave), indica o modelo (e a URL, no local) e clica
 Testar; podes saltar e usar só as regras. Sem chave não há chamada de rede.
 Tudo pode ser mudado depois em Avançado.
 
@@ -163,10 +164,17 @@ impressora.
 
 IA E PRIVACIDADE
 ----------------
-Fornecedores: OpenAI, Anthropic, Google Gemini, DeepSeek e OpenRouter; todos
-exigem chave. No OpenRouter indica o id do modelo no formato fornecedor/modelo
-(por exemplo, openai/gpt-4o-mini). O fornecedor público sem chave (Pollinations)
-foi removido. Sem chave, só regras e nenhuma chamada de rede. A chave fica cifrada no cofre local
+Na nuvem: OpenAI, Anthropic, Google Gemini, DeepSeek e OpenRouter; todos exigem
+chave. No OpenRouter indica o id do modelo no formato fornecedor/modelo (por
+exemplo, openai/gpt-4o-mini). O fornecedor público sem chave (Pollinations) não
+é usado. LLM local (opcional, sem chave): Ollama, LM Studio, llama.cpp ou outro
+servidor compatível com OpenAI, com URL e modelo indicados em Avançado > IA ou
+no assistente. Só são aceites endereços localhost/loopback ou IPs da rede
+privada, sem nomes de domínio (ex.: Ollama http://127.0.0.1:11434/v1; LM Studio
+http://127.0.0.1:1234/v1; llama.cpp http://127.0.0.1:8080/v1). O resumo vai
+para esse servidor e não para a internet; a chave guardada da nuvem nunca é
+usada nem enviada ao local. Sem chave (na nuvem), só regras e nenhuma chamada
+de rede. A chave fica cifrada no cofre local
 (machine-id + UID; não é keyring gráfico). A IA recebe só o resumo, nunca o
 ficheiro, e não recebe chave nem calibrações. Limites e calibrações aceites
 mandam sempre no código.
@@ -234,9 +242,9 @@ LIMITAÇÕES DESTA ENTREGA
   Next, o Bambu Studio e o OrcaSlicer em Linux não foram exercitados; sem slicer só há validação estrutural.
 - O Claude Code não estava instalado na máquina de entrega (ligação pronta,
   testada apenas com configuração isolada/simulada; não houve sessão real).
-- A IA real depende da chave do utilizador; os testes automáticos usam
-  transportes simulados. A chamada real ao OpenRouter (modelo no formato
-  fornecedor/modelo) também depende de uma chave válida tua.
+- A IA real (nuvem ou LLM local) depende de configuração tua; os testes
+  automáticos usam transportes simulados. Falta validar com uma chave válida e
+  com um modelo local real (Ollama/LM Studio/llama.cpp).
 - Além da Kobra S1 Max, o catálogo oferece as Anycubic com perfis oficiais
   completos no Slicer Next. Os ajustes das regras e as calibrações antigas
   foram pensados/medidos para a S1 Max; confirma temperatura, mesa e fluxo para
@@ -254,4 +262,4 @@ LIMITAÇÕES DESTA ENTREGA
   a impressão física e o comportamento CFS/MMU/multicor continuam por validar.
 - O browser é um componente do sistema; o instalador não traz nenhum.
 
-Versão 0.7.1 — ver estado.md para evidências, testes e lista completa.
+Versão 0.7.2 — ver HANDOFF.md e estado.md para evidências e testes.

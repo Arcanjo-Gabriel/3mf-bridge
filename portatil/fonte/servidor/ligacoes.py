@@ -16,22 +16,26 @@ chama ``estado``. O teste não abre o Slicer nem imprime.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
 import re
 import shutil
 import subprocess
-import sys
-import tempfile
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
+from ia.cliente import AUSENTE, ler_json_ficheiro
+from motor import VERSAO
 from motor.caminhos import app_dir, backups_dir, dados_dir, logs_dir
 from motor.erros import ErroPreparacao
+from motor.ficheiro import escrever_bytes_atomico, escrever_texto_atomico
+from motor.tempo import agora_iso
 
 IS_WIN = os.name == "nt"
 DSH_PACOTE = "dsh-3mf-portable"
@@ -45,7 +49,7 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def _agora() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return agora_iso()
 
 
 def _home() -> Path:
@@ -188,10 +192,8 @@ def _ler_plugin_config(caminho: Path) -> dict:
 
 
 def _ler_json(p: Path, padrao=None):
-    try:
-        return json.loads(p.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return padrao
+    return ler_json_ficheiro(p, padrao, codigo="ligacoes-config-invalida",
+                             descricao=f"ficheiro de configuração ({Path(p).name})")
 
 
 def _campos_seguros_json(p: Path):
@@ -208,25 +210,11 @@ def _campos_seguros_json(p: Path):
 
 
 def _escrever_atomico(p: Path, texto: str) -> None:
-    p.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=p.name + ".", suffix=".tmp", dir=str(p.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(texto)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, p)
-        if os.name != "nt":
-            try:
-                os.chmod(p, 0o600)
-            except OSError:
-                pass
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    escrever_texto_atomico(p, texto, modo=0o600)
+
+
+def _escrever_bytes_atomico(p: Path, dados: bytes) -> None:
+    escrever_bytes_atomico(p, dados, modo=0o600)
 
 
 def _estado_interno_path() -> Path:
@@ -234,9 +222,15 @@ def _estado_interno_path() -> Path:
 
 
 def _estado_interno() -> dict:
-    obj = _ler_json(_estado_interno_path(), {})
-    if not isinstance(obj, dict):
+    obj = _ler_json(_estado_interno_path(), AUSENTE)
+    if obj is AUSENTE:
         obj = {}
+    elif not isinstance(obj, dict):
+        raise ErroPreparacao(
+            "ligacoes-config-invalida",
+            "O ficheiro ligacoes.json existe mas não contém um objeto JSON; "
+            "não foi substituído por valores por omissão.",
+        )
     obj.setdefault("schema", 1)
     obj.setdefault("ultimo_programa", "")
     obj.setdefault("plugin_dir", "")
@@ -309,10 +303,6 @@ def _antigravity_instalado() -> bool:
     return False
 
 
-def _dsh_cli() -> Path | None:
-    return _achar_dsh()
-
-
 def _dsh_instalado() -> bool:
     return _achar_dsh() is not None and _perfil_dsh().is_dir()
 
@@ -378,6 +368,7 @@ def _novo_backup(harness: str, ficheiros: list[tuple[str, Path]], notas: str = "
         if p.is_file():
             destino = base / rotulo
             shutil.copy2(p, destino)
+            item["sha256"] = hashlib.sha256(p.read_bytes()).hexdigest()
             try:
                 os.chmod(destino, 0o600)
             except OSError:
@@ -392,26 +383,123 @@ def _novo_backup(harness: str, ficheiros: list[tuple[str, Path]], notas: str = "
 def _restaurar_backup(backup: dict) -> None:
     base = Path(backup["pasta"])
     meta = backup.get("meta") or {}
-    for item in meta.get("ficheiros") or []:
+    ficheiros = meta.get("ficheiros")
+    if not isinstance(ficheiros, list):
+        raise ErroPreparacao("restauro-falhou", f"O backup de ligações não tem metadados de ficheiros: {base}.")
+    for item in ficheiros:
+        if not isinstance(item, dict) or not item.get("caminho"):
+            raise ErroPreparacao("restauro-falhou", f"O backup de ligações contém uma entrada inválida: {base}.")
         alvo = Path(item["caminho"])
-        if item.get("existia") and item.get("copia"):
-            copia = base / item["copia"]
-            if copia.is_file():
-                alvo.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(copia, alvo)
-        elif not item.get("existia"):
+        if item.get("existia"):
+            copia = base / str(item.get("copia") or "")
+            if not item.get("copia") or not copia.is_file():
+                raise ErroPreparacao(
+                    "restauro-falhou",
+                    f"Falta a cópia de segurança de {alvo} em {base}; não é possível confirmar o restauro.",
+                )
+            try:
+                raw = copia.read_bytes()
+                esperado = str(item.get("sha256") or "")
+                if esperado and hashlib.sha256(raw).hexdigest() != esperado:
+                    raise ErroPreparacao(
+                        "restauro-falhou",
+                        f"A cópia de segurança de {alvo} em {copia} está corrompida; o restauro foi cancelado.",
+                    )
+                _escrever_bytes_atomico(alvo, raw)
+                if alvo.read_bytes() != raw:
+                    raise OSError("o conteúdo restaurado não coincide com a cópia")
+            except ErroPreparacao:
+                raise
+            except OSError as e:
+                raise ErroPreparacao(
+                    "restauro-falhou",
+                    f"Não foi possível restaurar {alvo} a partir de {copia}: {e}.",
+                ) from e
+        else:
             try:
                 alvo.unlink()
-            except OSError:
+            except FileNotFoundError:
                 pass
+            except OSError as e:
+                raise ErroPreparacao(
+                    "restauro-falhou",
+                    f"Não foi possível remover {alvo} durante o restauro: {e}.",
+                ) from e
+            if alvo.exists():
+                raise ErroPreparacao(
+                    "restauro-falhou",
+                    f"O ficheiro {alvo}, que não existia antes, continua presente após o restauro.",
+                )
     # O bundle DSH precisa de voltar ao estado do ficheiro de lockfile restaurado.
     if meta.get("harness") == "dsh":
         dsh = _achar_dsh()
-        if dsh is not None:
-            try:
-                _dsh_exec(dsh, ["install", "--offline"], timeout=180)
-            except Exception:
-                pass
+        if dsh is None:
+            raise ErroPreparacao(
+                "restauro-falhou",
+                f"Os ficheiros de configuração foram repostos a partir de {base}, mas o CLI do DeepSeek Harness não foi encontrado para validar o bundle.",
+            )
+        try:
+            r = _dsh_exec(dsh, ["install", "--offline"], timeout=180)
+        except Exception as e:
+            raise ErroPreparacao(
+                "restauro-falhou",
+                f"Os ficheiros de configuração foram repostos a partir de {base}, mas `dsh plugin install --offline` falhou ({type(e).__name__}: {e}).",
+            ) from e
+        if r.get("rc") != 0:
+            saida = ((r.get("stderr") or "") + "\n" + (r.get("stdout") or "")).strip()[-600:]
+            raise ErroPreparacao(
+                "restauro-falhou",
+                f"Os ficheiros de configuração foram repostos a partir de {base}, mas `dsh plugin install --offline` terminou com código {r.get('rc')}: {saida}",
+            )
+
+
+def _falha_com_restauro(backup: dict, erro: Exception, codigo: str, mensagem_original: str,
+                         harness: str, acao: str) -> None:
+    """Repõe o backup e levanta um erro verdadeiro (composto se o restauro falhar)."""
+    _registar_log(harness, acao, False, backup, str(erro))
+    try:
+        _restaurar_backup(backup)
+    except Exception as e_restauro:
+        detalhes = {
+            "backup": backup.get("pasta"),
+            "erro_original": str(erro),
+            "erro_restauro": str(e_restauro),
+        }
+        if isinstance(erro, ErroPreparacao):
+            detalhes["codigo_original"] = erro.codigo
+            raise ErroPreparacao(
+                erro.codigo,
+                f"{erro.mensagem} O restauro do backup também falhou ({type(e_restauro).__name__}: {e_restauro}); "
+                f"o estado anterior NÃO foi confirmado. Backup em {backup.get('pasta')}.",
+                {**erro.detalhes, **detalhes},
+            ) from erro
+        raise ErroPreparacao(
+            codigo,
+            f"{mensagem_original} O restauro do backup também falhou ({type(e_restauro).__name__}: {e_restauro}); "
+            f"o estado anterior NÃO foi confirmado. Backup em {backup.get('pasta')}.",
+            detalhes,
+        ) from erro
+    if isinstance(erro, ErroPreparacao):
+        erro.detalhes = {**erro.detalhes, "backup": backup["pasta"], "restauro": "verificado"}
+        raise erro
+    raise ErroPreparacao(
+        codigo,
+        f"{mensagem_original} O estado anterior foi reposto e verificado (backup {backup['pasta']}).",
+    ) from erro
+
+
+@contextmanager
+def _com_backup_e_rollback(backup: dict, harness: str, acao: str, codigo: str, prefixo_falha: str):
+    """Repõe e verifica o backup se o bloco falhar (contrato A7 via _falha_com_restauro).
+
+    Mantém o erro original quando é ``ErroPreparacao`` e o erro composto com o
+    caminho do backup quando o restauro também falha. ``prefixo_falha`` só é
+    usado em erros inesperados, reproduzindo ``"<prefixo> (<Tipo>);"``.
+    """
+    try:
+        yield backup
+    except Exception as e:
+        _falha_com_restauro(backup, e, codigo, f"{prefixo_falha} ({type(e).__name__});", harness, acao)
 
 
 def _registar_log(harness: str, acao: str, ok: bool, backup: dict | None, mensagem: str) -> None:
@@ -533,7 +621,7 @@ def _sondar_mcp(comando: str, cwd: str | None = None, timeout: float = 25.0) -> 
         sonda = _SondaMCP(comando, cwd, timeout=timeout)
         init = sonda._pedido(1, "initialize", {
             "protocolVersion": MCP_PROTOCOLO, "capabilities": {},
-            "clientInfo": {"name": "preparar3mf-link-test", "version": "0.7.1"},
+            "clientInfo": {"name": "preparar3mf-link-test", "version": VERSAO},
         }, timeout)
         if "error" in init:
             return {"ok": False, "mensagem": "O servidor MCP recusou o handshake.", "detalhes": {"erro": init.get("error")}}
@@ -601,34 +689,35 @@ def _teste_dsh(mcp: Path) -> dict:
     return {"ok": True, "mensagem": "Ligação ao DeepSeek Harness verificada: perfil cad3d, plugin e servidor MCP responderam.", "detalhes": {**sonda.get("detalhes", {}), **extra}}
 
 
-def _teste_claude(mcp: Path) -> dict:
-    if not _claude_instalado():
-        return {"ok": False, "mensagem": "O Claude Code não está instalado nesta máquina.", "detalhes": {}}
-    obj = _ler_json(_caminho_claude(), {}) or {}
+def _teste_json(harness: str, mcp: Path) -> dict:
+    """Testa a entrada MCP de Claude Code ou Antigravity (mensagens canónicas)."""
+    if harness == "claude":
+        if not _claude_instalado():
+            return {"ok": False, "mensagem": "O Claude Code não está instalado nesta máquina.", "detalhes": {}}
+        caminho, nome, onde = _caminho_claude(), "Claude Code", "em ~/.claude.json"
+    else:
+        if not _antigravity_instalado():
+            return {"ok": False, "mensagem": "O Antigravity não foi encontrado nesta máquina.", "detalhes": {}}
+        caminho, nome, onde = _caminho_antigravity(), "Antigravity", "na configuração do Antigravity"
+    obj = _ler_json(caminho, {}) or {}
     ent = (obj.get("mcpServers") or {}).get(DSH_SERVER_NAME) if isinstance(obj, dict) else None
     if not isinstance(ent, dict):
-        return {"ok": False, "mensagem": "A entrada MCP do Preparar 3MF não existe em ~/.claude.json.", "detalhes": {}}
+        return {"ok": False, "mensagem": f"A entrada MCP do Preparar 3MF não existe {onde}.", "detalhes": {}}
     if str(ent.get("command") or "") != str(mcp):
-        return {"ok": False, "mensagem": "A ligação ao Claude Code aponta para outra pasta/executável. Usa Religar.", "detalhes": {}}
+        return {"ok": False, "mensagem": f"A ligação ao {nome} aponta para outra pasta/executável. Usa Religar.", "detalhes": {}}
     sonda = _sondar_mcp(str(ent.get("command")), None)
     if not sonda.get("ok"):
         return sonda
-    return {"ok": True, "mensagem": "Ligação ao Claude Code verificada: configuração e servidor MCP responderam.", "detalhes": sonda.get("detalhes", {})}
+    return {"ok": True, "mensagem": f"Ligação ao {nome} verificada: configuração e servidor MCP responderam.",
+            "detalhes": sonda.get("detalhes", {})}
+
+
+def _teste_claude(mcp: Path) -> dict:
+    return _teste_json("claude", mcp)
 
 
 def _teste_antigravity(mcp: Path) -> dict:
-    if not _antigravity_instalado():
-        return {"ok": False, "mensagem": "O Antigravity não foi encontrado nesta máquina.", "detalhes": {}}
-    obj = _ler_json(_caminho_antigravity(), {}) or {}
-    ent = (obj.get("mcpServers") or {}).get(DSH_SERVER_NAME) if isinstance(obj, dict) else None
-    if not isinstance(ent, dict):
-        return {"ok": False, "mensagem": "A entrada MCP do Preparar 3MF não existe na configuração do Antigravity.", "detalhes": {}}
-    if str(ent.get("command") or "") != str(mcp):
-        return {"ok": False, "mensagem": "A ligação ao Antigravity aponta para outra pasta/executável. Usa Religar.", "detalhes": {}}
-    sonda = _sondar_mcp(str(ent.get("command")), None)
-    if not sonda.get("ok"):
-        return sonda
-    return {"ok": True, "mensagem": "Ligação ao Antigravity verificada: configuração e servidor MCP responderam.", "detalhes": sonda.get("detalhes", {})}
+    return _teste_json("antigravity", mcp)
 
 
 def _guardar_teste(interno: dict, harness: str, teste: dict) -> None:
@@ -658,7 +747,7 @@ def _ligar_dsh(mcp: Path, interno: dict) -> dict:
     backup = _novo_backup("dsh", _fs_ficheiros_dsh(), notas="Ligar ao DeepSeek Harness: instala dsh-3mf-portable e retira dsh-3mf-prep da lista de bundles; o plugin antigo fica na pasta original.")
     dsh = _achar_dsh()
     assert dsh is not None
-    try:
+    with _com_backup_e_rollback(backup, "dsh", "ligar", "dsh-ligar-falhou", "Não consegui ligar ao DeepSeek Harness"):
         texto = _texto_plugin_config(mcp)
         if not pc.is_file() or pc.read_text(encoding="utf-8-sig") != texto:
             _escrever_atomico(pc, texto)
@@ -701,16 +790,6 @@ def _ligar_dsh(mcp: Path, interno: dict) -> dict:
         return {"ok": True, "harness": "dsh", "acao": "ligar", "mensagem": "Ligado ao DeepSeek Harness no perfil cad3d. O plugin 0.3.0 foi retirado do perfil, sem apagar a pasta antiga.",
                 "ficheiros_alterados": [str(_perfil_dsh() / "package.json"), str(_perfil_dsh() / "pnpm-lock.yaml"), str(pc), str(_perfil_dsh() / "node_modules")],
                 "backup": backup["pasta"], "teste": teste}
-    except Exception as e:
-        try:
-            _restaurar_backup(backup)
-        except Exception:
-            pass
-        _registar_log("dsh", "ligar", False, backup, str(e))
-        if isinstance(e, ErroPreparacao):
-            e.detalhes = {**(e.detalhes or {}), "backup": backup["pasta"]}
-            raise
-        raise ErroPreparacao("dsh-ligar-falhou", f"Não consegui ligar ao DeepSeek Harness ({type(e).__name__}); o perfil foi reposto a partir da cópia de segurança.") from e
 
 
 def _desligar_dsh(interno: dict) -> dict:
@@ -723,7 +802,7 @@ def _desligar_dsh(interno: dict) -> dict:
         return {"ok": True, "harness": "dsh", "acao": "desligar", "mensagem": "O plugin já não estava ligado.", "ficheiros_alterados": [], "backup": "", "teste": teste}
     backup = _novo_backup("dsh", _fs_ficheiros_dsh(), notas="Desligar do DeepSeek Harness: remove dsh-3mf-portable do perfil; o plugin 0.3.0 não é reposto.")
     dsh = _achar_dsh(); assert dsh is not None
-    try:
+    with _com_backup_e_rollback(backup, "dsh", "desligar", "dsh-desligar-falhou", "Não consegui desligar do DeepSeek Harness"):
         r = _dsh_exec(dsh, ["remove", DSH_PACOTE], timeout=240)
         if r["rc"] != 0:
             raise ErroPreparacao("dsh-remover-falhou", "O DeepSeek Harness não conseguiu remover o plugin. " + (r["stderr"] or r["stdout"])[-600:])
@@ -736,16 +815,6 @@ def _desligar_dsh(interno: dict) -> dict:
         return {"ok": True, "harness": "dsh", "acao": "desligar", "mensagem": teste["mensagem"],
                 "ficheiros_alterados": [str(_perfil_dsh() / "package.json"), str(_perfil_dsh() / "pnpm-lock.yaml"), str(_perfil_dsh() / "node_modules")],
                 "backup": backup["pasta"], "teste": teste}
-    except Exception as e:
-        try:
-            _restaurar_backup(backup)
-        except Exception:
-            pass
-        _registar_log("dsh", "desligar", False, backup, str(e))
-        if isinstance(e, ErroPreparacao):
-            e.detalhes = {**(e.detalhes or {}), "backup": backup["pasta"]}
-            raise
-        raise ErroPreparacao("dsh-desligar-falhou", f"Não consegui desligar do DeepSeek Harness ({type(e).__name__}); o perfil foi reposto.") from e
 
 
 def _religar_dsh(mcp: Path, interno: dict) -> dict:
@@ -757,7 +826,7 @@ def _religar_dsh(mcp: Path, interno: dict) -> dict:
     pc = plugin / "cordis.patch.yml"
     backup = _novo_backup("dsh", _fs_ficheiros_dsh(), notas="Religar ao DeepSeek Harness: atualiza o caminho do MCP e recarrega o bundle no perfil cad3d.")
     dsh = _achar_dsh(); assert dsh is not None
-    try:
+    with _com_backup_e_rollback(backup, "dsh", "religar", "dsh-religar-falhou", "Não consegui religar ao DeepSeek Harness"):
         texto = _texto_plugin_config(mcp)
         if not pc.is_file() or pc.read_text(encoding="utf-8-sig") != texto:
             _escrever_atomico(pc, texto)
@@ -782,16 +851,6 @@ def _religar_dsh(mcp: Path, interno: dict) -> dict:
         return {"ok": True, "harness": "dsh", "acao": "religar", "mensagem": "Ligação ao DeepSeek Harness religada para a pasta atual.",
                 "ficheiros_alterados": [str(_perfil_dsh() / "package.json"), str(_perfil_dsh() / "pnpm-lock.yaml"), str(pc), str(_perfil_dsh() / "node_modules")],
                 "backup": backup["pasta"], "teste": teste}
-    except Exception as e:
-        try:
-            _restaurar_backup(backup)
-        except Exception:
-            pass
-        _registar_log("dsh", "religar", False, backup, str(e))
-        if isinstance(e, ErroPreparacao):
-            e.detalhes = {**(e.detalhes or {}), "backup": backup["pasta"]}
-            raise
-        raise ErroPreparacao("dsh-religar-falhou", f"Não consegui religar ao DeepSeek Harness ({type(e).__name__}); o perfil foi reposto.") from e
 
 
 def _ligar_json(harness: str, mcp: Path, interno: dict) -> dict:
@@ -799,71 +858,42 @@ def _ligar_json(harness: str, mcp: Path, interno: dict) -> dict:
         if not _claude_instalado():
             raise ErroPreparacao("harness-nao-instalado", "O Claude Code não está instalado nesta máquina. Instala-o e tenta outra vez.")
         alvo = _caminho_claude()
-        backup = _novo_backup("claude", [("claude.json", alvo)], notas="Ligar ao Claude Code: acrescenta mcpServers.preparar3mf (âmbito user).")
-        try:
-            obj = _campos_seguros_json(alvo)
-            servers = obj.get("mcpServers")
-            if servers is None:
-                servers = {}
-            if not isinstance(servers, dict):
-                raise ErroPreparacao("config-invalida", "O campo mcpServers do Claude Code não é um objeto. Não alterei nada.")
-            servers[DSH_SERVER_NAME] = _entrada_claude(mcp)
-            obj["mcpServers"] = servers
-            _escrever_atomico(alvo, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
-            teste = _teste_claude(mcp)
-            if not teste.get("ok"):
-                raise ErroPreparacao("teste-ligacao-falhou", "A configuração foi gravada, mas o teste falhou; repus o ficheiro. " + str(teste.get("mensagem") or ""))
-            interno.setdefault("backups", {})["claude"] = backup["pasta"]
-            _guardar_teste(interno, "claude", teste)
-            _sync_programa(interno)
-            _registar_log("claude", "ligar", True, backup, teste.get("mensagem", ""))
-            return {"ok": True, "harness": "claude", "acao": "ligar", "mensagem": "Ligado ao Claude Code (âmbito user).",
-                    "ficheiros_alterados": [str(alvo)], "backup": backup["pasta"], "teste": teste}
-        except Exception as e:
-            try:
-                _restaurar_backup(backup)
-            except Exception:
-                pass
-            _registar_log("claude", "ligar", False, backup, str(e))
-            if isinstance(e, ErroPreparacao):
-                e.detalhes = {**(e.detalhes or {}), "backup": backup["pasta"]}
-                raise
-            raise ErroPreparacao("claude-ligar-falhou", f"Não consegui ligar ao Claude Code ({type(e).__name__}); o ficheiro foi reposto.") from e
-    if harness == "antigravity":
+        ficheiro, nome = "claude.json", "Claude Code"
+        notas = "Ligar ao Claude Code: acrescenta mcpServers.preparar3mf (âmbito user)."
+        entrada, testar = _entrada_claude, _teste_claude
+        mensagem_ok = "Ligado ao Claude Code (âmbito user)."
+        prefixo = "Não consegui ligar ao Claude Code"
+    elif harness == "antigravity":
         if not _antigravity_instalado():
             raise ErroPreparacao("harness-nao-instalado", "O Antigravity não foi encontrado nesta máquina.")
         alvo = _caminho_antigravity()
-        backup = _novo_backup("antigravity", [("mcp_config.json", alvo)], notas="Ligar ao Antigravity: acrescenta mcpServers.preparar3mf, preservando as restantes entradas.")
-        try:
-            obj = _campos_seguros_json(alvo)
-            servers = obj.get("mcpServers")
-            if servers is None:
-                servers = {}
-            if not isinstance(servers, dict):
-                raise ErroPreparacao("config-invalida", "O campo mcpServers do Antigravity não é um objeto. Não alterei nada.")
-            servers[DSH_SERVER_NAME] = _entrada_antigravity(mcp)
-            obj["mcpServers"] = servers
-            _escrever_atomico(alvo, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
-            teste = _teste_antigravity(mcp)
-            if not teste.get("ok"):
-                raise ErroPreparacao("teste-ligacao-falhou", "A configuração foi gravada, mas o teste falhou; repus o ficheiro. " + str(teste.get("mensagem") or ""))
-            interno.setdefault("backups", {})["antigravity"] = backup["pasta"]
-            _guardar_teste(interno, "antigravity", teste)
-            _sync_programa(interno)
-            _registar_log("antigravity", "ligar", True, backup, teste.get("mensagem", ""))
-            return {"ok": True, "harness": "antigravity", "acao": "ligar", "mensagem": "Ligado ao Antigravity.",
-                    "ficheiros_alterados": [str(alvo)], "backup": backup["pasta"], "teste": teste}
-        except Exception as e:
-            try:
-                _restaurar_backup(backup)
-            except Exception:
-                pass
-            _registar_log("antigravity", "ligar", False, backup, str(e))
-            if isinstance(e, ErroPreparacao):
-                e.detalhes = {**(e.detalhes or {}), "backup": backup["pasta"]}
-                raise
-            raise ErroPreparacao("antigravity-ligar-falhou", f"Não consegui ligar ao Antigravity ({type(e).__name__}); o ficheiro foi reposto.") from e
-    raise ErroPreparacao("harness-invalido", "Harness desconhecido.")
+        ficheiro, nome = "mcp_config.json", "Antigravity"
+        notas = "Ligar ao Antigravity: acrescenta mcpServers.preparar3mf, preservando as restantes entradas."
+        entrada, testar = _entrada_antigravity, _teste_antigravity
+        mensagem_ok = "Ligado ao Antigravity."
+        prefixo = "Não consegui ligar ao Antigravity"
+    else:
+        raise ErroPreparacao("harness-invalido", "Harness desconhecido.")
+    backup = _novo_backup(harness, [(ficheiro, alvo)], notas=notas)
+    with _com_backup_e_rollback(backup, harness, "ligar", f"{harness}-ligar-falhou", prefixo):
+        obj = _campos_seguros_json(alvo)
+        servers = obj.get("mcpServers")
+        if servers is None:
+            servers = {}
+        if not isinstance(servers, dict):
+            raise ErroPreparacao("config-invalida", f"O campo mcpServers do {nome} não é um objeto. Não alterei nada.")
+        servers[DSH_SERVER_NAME] = entrada(mcp)
+        obj["mcpServers"] = servers
+        _escrever_atomico(alvo, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
+        teste = testar(mcp)
+        if not teste.get("ok"):
+            raise ErroPreparacao("teste-ligacao-falhou", "A configuração foi gravada, mas o teste falhou; repus o ficheiro. " + str(teste.get("mensagem") or ""))
+        interno.setdefault("backups", {})[harness] = backup["pasta"]
+        _guardar_teste(interno, harness, teste)
+        _sync_programa(interno)
+        _registar_log(harness, "ligar", True, backup, teste.get("mensagem", ""))
+        return {"ok": True, "harness": harness, "acao": "ligar", "mensagem": mensagem_ok,
+                "ficheiros_alterados": [str(alvo)], "backup": backup["pasta"], "teste": teste}
 
 
 def _desligar_json(harness: str, interno: dict) -> dict:
@@ -876,7 +906,7 @@ def _desligar_json(harness: str, interno: dict) -> dict:
         _guardar_teste(interno, harness, teste)
         return {"ok": True, "harness": harness, "acao": "desligar", "mensagem": teste["mensagem"], "ficheiros_alterados": [], "backup": "", "teste": teste}
     backup = _novo_backup(harness, [("claude.json" if harness == "claude" else "mcp_config.json", alvo)], notas=f"Desligar de {nome}: remove apenas mcpServers.preparar3mf.")
-    try:
+    with _com_backup_e_rollback(backup, harness, "desligar", "desligar-falhou", f"Não consegui desligar de {nome}"):
         obj = _campos_seguros_json(alvo)
         servers = obj.get("mcpServers")
         if not isinstance(servers, dict):
@@ -890,16 +920,6 @@ def _desligar_json(harness: str, interno: dict) -> dict:
         _registar_log(harness, "desligar", True, backup, teste["mensagem"])
         return {"ok": True, "harness": harness, "acao": "desligar", "mensagem": teste["mensagem"],
                 "ficheiros_alterados": [str(alvo)], "backup": backup["pasta"], "teste": teste}
-    except Exception as e:
-        try:
-            _restaurar_backup(backup)
-        except Exception:
-            pass
-        _registar_log(harness, "desligar", False, backup, str(e))
-        if isinstance(e, ErroPreparacao):
-            e.detalhes = {**(e.detalhes or {}), "backup": backup["pasta"]}
-            raise
-        raise ErroPreparacao("desligar-falhou", f"Não consegui desligar de {nome} ({type(e).__name__}); o ficheiro foi reposto.") from e
 
 
 def _religar_json(harness: str, mcp: Path, interno: dict) -> dict:
@@ -908,7 +928,7 @@ def _religar_json(harness: str, mcp: Path, interno: dict) -> dict:
     if not (_claude_ligado() if harness == "claude" else _antigravity_ligado()):
         raise ErroPreparacao("nao-ligado", f"{nome} não está ligado. Usa Ligar.")
     backup = _novo_backup(harness, [("claude.json" if harness == "claude" else "mcp_config.json", alvo)], notas=f"Religar {nome}: atualiza apenas o comando do servidor preparar3mf.")
-    try:
+    with _com_backup_e_rollback(backup, harness, "religar", "religar-falhou", f"Não consegui religar {nome}"):
         obj = _campos_seguros_json(alvo)
         servers = obj.get("mcpServers")
         if not isinstance(servers, dict) or not isinstance(servers.get(DSH_SERVER_NAME), dict):
@@ -925,16 +945,6 @@ def _religar_json(harness: str, mcp: Path, interno: dict) -> dict:
         _registar_log(harness, "religar", True, backup, teste.get("mensagem", ""))
         return {"ok": True, "harness": harness, "acao": "religar", "mensagem": f"Ligação ao {nome} religada para a pasta atual.",
                 "ficheiros_alterados": [str(alvo)], "backup": backup["pasta"], "teste": teste}
-    except Exception as e:
-        try:
-            _restaurar_backup(backup)
-        except Exception:
-            pass
-        _registar_log(harness, "religar", False, backup, str(e))
-        if isinstance(e, ErroPreparacao):
-            e.detalhes = {**(e.detalhes or {}), "backup": backup["pasta"]}
-            raise
-        raise ErroPreparacao("religar-falhou", f"Não consegui religar {nome} ({type(e).__name__}); o ficheiro foi reposto.") from e
 
 
 def _testar(harness: str, mcp: Path, interno: dict) -> dict:

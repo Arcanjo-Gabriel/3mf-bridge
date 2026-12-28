@@ -18,15 +18,15 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
-import tempfile
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from motor.bloqueio import bloquear
 from motor.caminhos import pendentes_dir
 from motor.erros import ErroPreparacao
+from motor.ficheiro import escrever_json_atomico
 
 _ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 TIPOS = ("alterar_slots", "aplicar")
@@ -72,21 +72,7 @@ def _ler(p: Path) -> dict | None:
 
 
 def _escrever(p: Path, obj: dict) -> None:
-    p.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=p.name + ".", suffix=".tmp", dir=str(p.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(obj, f, ensure_ascii=False, indent=2)
-            f.write("\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, p)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    escrever_json_atomico(p, obj, indent=2)
 
 
 def _expirado(obj: dict) -> bool:
@@ -103,8 +89,8 @@ def _arquivar(pid: str) -> None:
     src = _pasta() / (_validar_id(pid) + ".json")
     if src.is_file():
         try:
-            shutil.move(str(src), str(_pasta_arquivo() / src.name))
-        except OSError:
+            os.replace(src, _pasta_arquivo() / src.name)
+        except FileNotFoundError:
             pass
 
 
@@ -143,22 +129,62 @@ def listar() -> list[dict]:
     """Pedidos ainda pendentes e dentro do prazo. Os expirados são arquivados."""
     saida = []
     for p in sorted(_pasta().glob("*.json"), key=lambda x: x.stat().st_mtime):
-        obj = _ler(p)
-        if not obj or obj.get("estado") != "pendente":
+        pid = p.stem
+        try:
+            with _bloqueio_pedido(pid):
+                obj = _ler(p)
+                if not obj:
+                    continue
+                obj = _recuperar_interrompido(obj, p)
+                if obj.get("estado") != "pendente":
+                    continue
+                if _expirado(obj):
+                    _expirar(obj, p)
+                    continue
+                saida.append(_publico(obj))
+        except ErroPreparacao:
+            # Um pedido em execução mantém o lock; listar não deve expirá-lo.
             continue
-        if _expirado(obj):
-            obj["estado"] = "expirado"
-            obj["respondido_em"] = _iso(_agora())
-            obj["resposta"] = {"ok": False, "estado": "expirado",
-                               "mensagem": "O pedido expirou sem confirmação. Nada foi alterado."}
-            try:
-                _escrever(p, obj)
-                _arquivar(str(obj.get("id") or p.stem))
-            except OSError:
-                pass
+        except OSError:
+            # Um ficheiro instável não deve impedir a listagem dos restantes.
             continue
-        saida.append(_publico(obj))
     return saida
+
+
+def _bloqueio_pedido(pid: str):
+    return bloquear(
+        f"pendente:{_pasta().resolve()}:{_validar_id(pid)}",
+        timeout=30.0,
+        descricao="pedido de confirmação",
+    )
+
+
+def _resposta_expirado() -> dict:
+    return {"ok": False, "estado": "expirado",
+            "mensagem": "O pedido expirou sem confirmação. Nada foi alterado."}
+
+
+def _expirar(obj: dict, p: Path) -> dict:
+    obj["estado"] = "expirado"
+    obj["respondido_em"] = _iso(_agora())
+    obj["resposta"] = _resposta_expirado()
+    _escrever(p, obj)
+    _arquivar(str(obj.get("id") or p.stem))
+    return obj
+
+
+def _recuperar_interrompido(obj: dict, p: Path) -> dict:
+    """Com o lock adquirido, ``em_execucao`` só pode vir de um processo que caiu."""
+    if obj.get("estado") != "em_execucao":
+        return obj
+    obj["estado"] = "erro"
+    obj["respondido_em"] = _iso(_agora())
+    obj["resposta"] = {
+        "ok": False, "estado": "erro", "codigo": "execucao-interrompida",
+        "mensagem": "A execução anterior foi interrompida antes de concluir. Nada foi repetido automaticamente; pede uma nova proposta se necessário.",
+    }
+    _escrever(p, obj)
+    return obj
 
 
 def _marcar(obj: dict, estado: str, resposta: dict) -> dict:
@@ -179,6 +205,12 @@ def _executar(obj: dict) -> dict:
         slots = dados.get("slots")
         if not isinstance(slots, list):
             raise ErroPreparacao("pedido-invalido", "O pedido de slots não tem a lista proposta.")
+        sha_esperado = str(dados.get("slots_sha256") or "")
+        if sha_esperado and servico.hash_slots(servico.ler_slots()) != sha_esperado:
+            raise ErroPreparacao(
+                "confirmacao-desatualizada",
+                "Os slots mudaram desde que o pedido foi feito. Nada foi guardado; pede uma nova proposta.",
+            )
         salvos = servico.guardar_slots(slots)
         return {"ok": True, "estado": "confirmado", "tipo": tipo,
                 "mensagem": "Slots guardados.", "slots": salvos}
@@ -199,32 +231,42 @@ def _executar(obj: dict) -> dict:
 
 def decidir(pid: str, decisao: str) -> dict:
     """Chamado apenas pela rota autenticada da janela, depois de um clique."""
+    pid = _validar_id(pid)
     p = _caminho(pid)
-    obj = _ler(p)
-    if obj is None:
-        raise ErroPreparacao("pedido-inexistente", "Esse pedido de confirmação já não existe.")
-    if obj.get("estado") != "pendente":
-        raise ErroPreparacao("pedido-ja-respondido", "Esse pedido já foi respondido. Nada foi alterado.")
-    if _expirado(obj):
-        _marcar(obj, "expirado", {"ok": False, "estado": "expirado",
-                                  "mensagem": "O pedido expirou sem confirmação. Nada foi alterado."})
-        _arquivar(pid)
-        raise ErroPreparacao("pedido-expirado", "O pedido expirou sem confirmação. Nada foi alterado.")
-    if decisao == "rejeitar":
-        obj = _marcar(obj, "rejeitado", {"ok": False, "estado": "rejeitado",
-                                         "mensagem": "O utilizador rejeitou o pedido. Nada foi alterado."})
+    with _bloqueio_pedido(pid):
+        obj = _ler(p)
+        if obj is None:
+            arquivado = _ler(_pasta_arquivo() / p.name)
+            if arquivado is not None:
+                raise ErroPreparacao("pedido-ja-respondido", "Esse pedido já foi respondido. Nada foi alterado.")
+            raise ErroPreparacao("pedido-inexistente", "Esse pedido de confirmação já não existe.")
+        if obj.get("estado") == "em_execucao":
+            return _publico(_recuperar_interrompido(obj, p))
+        if obj.get("estado") != "pendente":
+            raise ErroPreparacao("pedido-ja-respondido", "Esse pedido já foi respondido. Nada foi alterado.")
+        if _expirado(obj):
+            _expirar(obj, p)
+            raise ErroPreparacao("pedido-expirado", "O pedido expirou sem confirmação. Nada foi alterado.")
+        if decisao == "rejeitar":
+            obj = _marcar(obj, "rejeitado", {"ok": False, "estado": "rejeitado",
+                                             "mensagem": "O utilizador rejeitou o pedido. Nada foi alterado."})
+            return _publico(obj)
+        if decisao != "confirmar":
+            raise ErroPreparacao("decisao-invalida", "Decisão inválida.")
+        # Reserva atómica antes de executar: o lock fica detido até gravar o
+        # estado terminal, pelo que listar/aguardar não podem expirar o pedido.
+        obj["estado"] = "em_execucao"
+        obj["iniciado_em"] = _iso(_agora())
+        _escrever(p, obj)
+        try:
+            resposta = _executar(obj)
+            obj = _marcar(obj, "confirmado", resposta)
+        except ErroPreparacao as e:
+            obj = _marcar(obj, "erro", {"ok": False, "estado": "erro", "codigo": e.codigo, "mensagem": e.mensagem})
+        except Exception as e:  # a janela nunca deve mostrar uma pilha
+            obj = _marcar(obj, "erro", {"ok": False, "estado": "erro", "codigo": "erro-interno",
+                                        "mensagem": f"O pedido falhou ({type(e).__name__}). Nada foi enviado para a impressora."})
         return _publico(obj)
-    if decisao != "confirmar":
-        raise ErroPreparacao("decisao-invalida", "Decisão inválida.")
-    try:
-        resposta = _executar(obj)
-        obj = _marcar(obj, "confirmado", resposta)
-    except ErroPreparacao as e:
-        obj = _marcar(obj, "erro", {"ok": False, "estado": "erro", "codigo": e.codigo, "mensagem": e.mensagem})
-    except Exception as e:  # a janela nunca deve mostrar uma pilha
-        obj = _marcar(obj, "erro", {"ok": False, "estado": "erro", "codigo": "erro-interno",
-                                    "mensagem": f"O pedido falhou ({type(e).__name__}). Nada foi enviado para a impressora."})
-    return _publico(obj)
 
 
 def aguardar(pid: str, timeout_s: float = TTL_SEGUNDOS, intervalo: float = 0.25, arquivar: bool = True) -> dict:
@@ -232,41 +274,49 @@ def aguardar(pid: str, timeout_s: float = TTL_SEGUNDOS, intervalo: float = 0.25,
     pid = _validar_id(pid)
     limite = time.monotonic() + max(1.0, float(timeout_s))
     while True:
-        obj = obter(pid)
-        if obj.get("estado") != "pendente":
-            if arquivar:
-                _arquivar(pid)
-            return obj
-        if time.monotonic() >= limite:
-            obj["estado"] = "expirado"
-            obj["respondido_em"] = _iso(_agora())
-            obj["resposta"] = {"ok": False, "estado": "expirado",
-                               "mensagem": "O pedido expirou sem confirmação. Nada foi alterado."}
-            try:
-                _escrever(_caminho(pid), obj)
-                if arquivar:
-                    _arquivar(pid)
-            except OSError:
-                pass
-            return obj
+        try:
+            with _bloqueio_pedido(pid):
+                p = _caminho(pid)
+                obj = _ler(p)
+                if obj is None:
+                    arquivado = _ler(_pasta_arquivo() / p.name)
+                    if arquivado is not None:
+                        return arquivado
+                    raise ErroPreparacao("pedido-inexistente", "Esse pedido de confirmação já não existe.")
+                if obj.get("estado") == "em_execucao":
+                    obj = _recuperar_interrompido(obj, p)
+                if obj.get("estado") != "pendente":
+                    if arquivar:
+                        _arquivar(pid)
+                    return obj
+                if time.monotonic() >= limite:
+                    _expirar(obj, p)
+                    return obj
+        except ErroPreparacao as e:
+            if e.codigo != "bloqueio-ocupado":
+                raise
+            # O pedido está a ser executado por outro processo: continuar à
+            # espera do estado terminal em vez de o expirar.
         time.sleep(max(0.05, intervalo))
 
 
 def limpar_expirados() -> int:
     n = 0
     for p in list(_pasta().glob("*.json")):
-        obj = _ler(p)
-        if not obj or obj.get("estado") != "pendente":
+        pid = p.stem
+        try:
+            with _bloqueio_pedido(pid):
+                obj = _ler(p)
+                if not obj:
+                    continue
+                obj = _recuperar_interrompido(obj, p)
+                if obj.get("estado") != "pendente":
+                    continue
+                if _expirado(obj):
+                    _expirar(obj, p)
+                    n += 1
+        except ErroPreparacao:
             continue
-        if _expirado(obj):
-            obj["estado"] = "expirado"
-            obj["respondido_em"] = _iso(_agora())
-            obj["resposta"] = {"ok": False, "estado": "expirado",
-                               "mensagem": "O pedido expirou sem confirmação. Nada foi alterado."}
-            try:
-                _escrever(p, obj)
-                _arquivar(str(obj.get("id") or p.stem))
-                n += 1
-            except OSError:
-                pass
+        except OSError:
+            continue
     return n

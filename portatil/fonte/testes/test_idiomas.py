@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -267,6 +270,94 @@ class IdiomasWeb(unittest.TestCase):
         regras = (WEB / "idiomas.js").read_text(encoding="utf-8")
         self.assertIn("Accepted official reference for slot $1", regras)
         self.assertIn("Référence officielle acceptée pour le slot $1", regras)
+
+    def test_paridade_de_regras_e_traducoes_de_margens_maquina(self):
+        catalogo = (WEB / "idiomas.js").read_text(encoding="utf-8")
+        a = catalogo.index("const TEXTOS = ") + len("const TEXTOS = ")
+        b = catalogo.index(";\n  const REGRAS", a)
+        textos = json.loads(catalogo[a:b])
+        ra = catalogo.index("const REGRAS = ") + len("const REGRAS = ")
+        rb = catalogo.index(";\n  const ATRIBUTOS", ra)
+        regras = json.loads(catalogo[ra:rb])
+        self.assertEqual(set(textos["en"]), set(textos["fr"]))
+        self.assertEqual(len(textos["en"]), len(textos["fr"]))
+        self.assertEqual({r[0] for r in regras["en"]}, {r[0] for r in regras["fr"]})
+        self.assertEqual(len(regras["en"]), len(regras["fr"]))
+        for chave in ("ou clica para escolher no computador", "A aplicar o preset…",
+                      "A profundidade do conector tem de estar entre 0.8 e 100 mm.",
+                      "Pré-visualização 3D das partes cortadas"):
+            for lang in ("en", "fr"):
+                self.assertIn(chave, textos[lang], f"{lang}: {chave}")
+                self.assertNotEqual(textos[lang][chave], chave)
+        self.assertIn("for (const plantilla of plantillasDe(atual))", catalogo)
+        self.assertIn("dic[' ' + texto]", catalogo)
+        self.assertIn("data-i18n-ignore", self._app())
+
+    def test_opcao_llm_local_presente_e_traduzida(self):
+        app = self._app()
+        for trecho in (
+            "'local'", "function provedorLocal(", "function provedorExigeChave(",
+            "function baseLocalPadrao(", "id: 'ia-base-url'", "id: 'ia-wizard-model'",
+            "id: 'ia-wizard-base-url'", "URL do servidor local", "base_url = baseUrl",
+            "provedorLocal(prov)",
+        ):
+            self.assertIn(trecho, app)
+        # A IA local não exige chave: iaAtiva não pode depender só de chave_guardada.
+        inicio = app.index("function iaAtiva()")
+        fim = app.index("function provedoresIA()", inicio)
+        bloco = app[inicio:fim]
+        self.assertIn("provedorLocal(prov)", bloco)
+        self.assertIn("estado.ia.model", bloco)
+        for termo in ("provedorLocal", "provedorExigeChave", "baseLocalPadrao"):
+            self.assertGreaterEqual(app.count(termo + "("), 2, termo)
+        textos = self._textos_idiomas()
+        for chave in (
+            "LLM local (Ollama, LM Studio, llama.cpp)",
+            "IA por API ou LLM local (opcional)",
+            "URL do servidor local",
+            "URL do servidor local inválida",
+            "Indica a URL do servidor local.",
+            "Usar IA nas propostas quando o LLM local estiver disponível",
+            "O LLM local não precisa de chave de API. Só o teu computador ou a tua rede privada recebem o resumo da análise; nada é enviado para a internet pelo Preparar 3MF.",
+            "Endereço compatível com OpenAI. Exemplos: Ollama http://127.0.0.1:11434/v1 · LM Studio http://127.0.0.1:1234/v1 · llama.cpp http://127.0.0.1:8080/v1. Só são aceites endereços locais ou da rede privada.",
+        ):
+            for lang in ("en", "fr"):
+                self.assertIn(chave, textos[lang], f"{lang}: {chave}")
+                if chave != "LLM local (Ollama, LM Studio, llama.cpp)":
+                    self.assertNotEqual(textos[lang][chave], chave)
+
+    @unittest.skipUnless(shutil.which("node"), "node não está instalado")
+    def test_traducao_real_de_margens_formatacao_maquina_e_idiomas(self):
+        script = """
+const assert = require('node:assert/strict');
+global.window = { localStorage: { setItem() {}, getItem() { return null; } }, addEventListener() {} };
+global.document = { readyState: 'loading', addEventListener() {}, documentElement: { nodeType: 0, lang: '' },
+  getElementById() { return null; }, dispatchEvent() {} };
+global.Node = { TEXT_NODE: 3, ELEMENT_NODE: 1, DOCUMENT_NODE: 9, DOCUMENT_FRAGMENT_NODE: 11 };
+global.CustomEvent = function CustomEvent() {};
+require(process.argv[1]);
+const api = global.window.Preparar3MFIdioma;
+assert.equal(api.obter(), 'pt');
+api.definir('en');
+assert.equal(api.traduzir(' — focar a pesquisa do histórico'), ' — focus history search');
+assert.equal(api.traduzir('No Slicer Next, escolhe a impressora Anycubic Kobra S1 Max.'),
+  'In Slicer Next, choose the printer Anycubic Kobra S1 Max.');
+assert.equal(api.traduzir('No slicer, escolhe a impressora Bambu Lab A1.'),
+  'In slicer, choose the printer Bambu Lab A1.');
+assert.equal(api.traduzir('ou clica para escolher no computador'), 'or click to choose on your computer');
+api.definir('fr');
+assert.equal(api.traduzir(' — focar a pesquisa do histórico'), ' — focus la recherche de l’historique');
+assert.equal(api.traduzir('No Slicer Next, escolhe a impressora Anycubic Kobra S1 Max.'),
+  'Dans Slicer Next, choisissez l’imprimante Anycubic Kobra S1 Max.');
+assert.equal(api.traduzir('ou clica para escolher no computador'), 'ou clique pour choisir sur l’ordinateur');
+console.log('idiomas: OK');
+"""
+        r = subprocess.run(
+            ["node", "-e", script, str(WEB / "idiomas.js")],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + "\n" + r.stderr)
+        self.assertIn("idiomas: OK", r.stdout)
 
 
 if __name__ == "__main__":

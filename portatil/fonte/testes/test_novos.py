@@ -16,27 +16,20 @@ FIX = RAIZ / "testes" / "fixtures"
 sys.path.insert(0, str(RAIZ))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ambiente import confirmar, preparar_ambiente  # noqa: E402
+from ambiente import (  # noqa: E402
+    confirmar, copiar_dados_base, preparar_ambiente, slots_vermelho_azul_anycubic,
+)
 
 _dados = preparar_ambiente("p3mf-novos-")
 
 from motor.analisar import analisar  # noqa: E402
-from motor.calibracoes import estado_calibracao_slot, guardar_calibracao, listar_calibracoes, remover_calibracao  # noqa: E402
+from motor.calibracoes import estado_calibracao_slot, guardar_calibracao, listar_calibracoes  # noqa: E402
 from motor.comparacao import comparar_plano  # noqa: E402
 from motor.erros import ErroPreparacao  # noqa: E402
 from motor.geometria import analisar_malha  # noqa: E402
 from motor.preparar import _ler_config_3mf, _sha_file, aplicar, propor, validar  # noqa: E402
 from ponte_slicer import cli  # noqa: E402
 from servidor.migracao import migrar_dados  # noqa: E402
-
-SLOTS_2 = [
-    {"nome": "vermelho", "marca": "Anycubic", "cor": "#c83232", "material": "PLA"},
-    {"nome": "azul", "marca": "Anycubic", "cor": "#2855d8", "material": "PETG"}, {}, {},
-]
-SLOTS_PETG_2 = [
-    {"nome": "vermelho", "marca": "Anycubic", "cor": "#c83232", "material": "PETG"},
-    {"nome": "azul", "marca": "Anycubic", "cor": "#2855d8", "material": "PETG"}, {}, {},
-]
 
 
 def _executar(plano: dict, d: Path):
@@ -102,12 +95,12 @@ class FixturesReais(unittest.TestCase):
     def test_pintura_de_costuras_e_suportes_preservada_e_fatiada(self):
         amostra = FIX / "pintura-costuras-suportes.3mf"
         h0 = _sha_file(amostra)
-        a = analisar(str(amostra), SLOTS_2, "0.4", "funcional")
+        a = analisar(str(amostra), slots_vermelho_azul_anycubic(), "0.4", "funcional")
         por_tipo = a["pintura"]["por_tipo"]
         self.assertGreaterEqual(por_tipo.get("paint_seam", 0), 2, por_tipo)
         self.assertGreaterEqual(por_tipo.get("paint_supports", 0), 1, por_tipo)
         self.assertGreaterEqual(por_tipo.get("paint_color", 0), 1, por_tipo)
-        p = propor(str(amostra), SLOTS_2, "0.4", "funcional")
+        p = propor(str(amostra), slots_vermelho_azul_anycubic(), "0.4", "funcional")
         self.assertTrue(p["pode_aplicar"], p.get("bloqueios"))
         pp, app, val = _executar(p, self.dir)
         self.assertEqual(_sha_file(amostra), h0)
@@ -119,9 +112,9 @@ class FixturesReais(unittest.TestCase):
     def test_varias_placas_analisadas_preservadas_e_fatiadas(self):
         amostra = FIX / "varias-placas.3mf"
         h0 = _sha_file(amostra)
-        a = analisar(str(amostra), SLOTS_2, "0.4", "funcional")
+        a = analisar(str(amostra), slots_vermelho_azul_anycubic(), "0.4", "funcional")
         self.assertEqual(a["placas"]["quantidade"], 2)
-        p = propor(str(amostra), SLOTS_2, "0.4", "funcional")
+        p = propor(str(amostra), slots_vermelho_azul_anycubic(), "0.4", "funcional")
         self.assertTrue(p["pode_aplicar"], p.get("bloqueios"))
         pp, app, val = _executar(p, self.dir)
         self.assertEqual(_sha_file(amostra), h0)
@@ -131,7 +124,7 @@ class FixturesReais(unittest.TestCase):
 
     def test_codigos_reais_de_pausa_e_troca_de_cor(self):
         amostra = FIX / "pausas-trocas-reais.3mf"
-        a = analisar(str(amostra), SLOTS_2, "0.4", "funcional")
+        a = analisar(str(amostra), slots_vermelho_azul_anycubic(), "0.4", "funcional")
         g = a["gcode_personalizado"]
         self.assertTrue(g["presente"])
         self.assertEqual(g["total"], 3)
@@ -141,7 +134,7 @@ class FixturesReais(unittest.TestCase):
         self.assertEqual(g["outros"], 0)
         # 0=ColorChange, 1=PausePrint, 2=ToolChange (CustomGCode.hpp do BambuStudio/Orca).
         self.assertEqual([x["tipo"] for x in g["itens"]], ["1", "0", "2"])
-        p = propor(str(amostra), SLOTS_2, "0.4", "funcional")
+        p = propor(str(amostra), slots_vermelho_azul_anycubic(), "0.4", "funcional")
         self.assertTrue(p["pode_aplicar"], p.get("bloqueios"))
         pp, app, val = _executar(p, self.dir)
         self.assertTrue(val["valido"], val["estrutural"]["erros"] + [val["fatiamento"].get("mensagem", "")])
@@ -190,15 +183,15 @@ class FixturesReais(unittest.TestCase):
             "data": "2026-12-27", "aceite": True, "bobina_marca": "Anycubic",
         }
         with patch.dict(os.environ, {"PREPARAR3MF_CALIBRACOES": str(cal_dir / "cal.json")}):
-            p0 = propor(str(amostra), SLOTS_PETG_2, "0.25", "funcional")
+            p0 = propor(str(amostra), slots_vermelho_azul_anycubic(material_1="PETG", material_2="PETG"), "0.25", "funcional")
             self.assertFalse(p0["pode_aplicar"])
             self.assertIn("petg-025-bloqueado", {b["codigo"] for b in p0["bloqueios"]})
             guardar_calibracao({**base_cal, "slot": 1, "bobina_cor": "#c83232"})
-            p1 = propor(str(amostra), SLOTS_PETG_2, "0.25", "funcional")
+            p1 = propor(str(amostra), slots_vermelho_azul_anycubic(material_1="PETG", material_2="PETG"), "0.25", "funcional")
             self.assertFalse(p1["pode_aplicar"])
             self.assertIn("petg-025-bloqueado", {b["codigo"] for b in p1["bloqueios"]})
             guardar_calibracao({**base_cal, "slot": 2, "bobina_cor": "#2855d8"})
-            p2 = propor(str(amostra), SLOTS_PETG_2, "0.25", "funcional")
+            p2 = propor(str(amostra), slots_vermelho_azul_anycubic(material_1="PETG", material_2="PETG"), "0.25", "funcional")
             self.assertTrue(p2["pode_aplicar"], p2.get("bloqueios"))
             self.assertEqual(p2["_interno"]["config_final"]["nozzle_temperature"], ["240", "240"])
             pp, app, val = _executar(p2, self.dir)
@@ -223,7 +216,7 @@ class FixturesReais(unittest.TestCase):
         self.assertIn("mais-de-4-cores", codigos)
         self.assertIn("slot-reutilizado", codigos)
         self.assertIn("slot-com-varias-cores", codigos)
-        self.assertIn("mistura-pla-petg", {a["codigo"] for a in propor(str(FIX / "pintura-costuras-suportes.3mf"), SLOTS_2, "0.4", "funcional")["avisos"]})
+        self.assertIn("mistura-pla-petg", {a["codigo"] for a in propor(str(FIX / "pintura-costuras-suportes.3mf"), slots_vermelho_azul_anycubic(), "0.4", "funcional")["avisos"]})
 
 
 class BobinasECalibracoes(unittest.TestCase):
@@ -325,7 +318,7 @@ class SemSlicerEFallback(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="p3mf-sem-slicer-3mf-") as d:
             d = Path(d)
             with patch.dict(os.environ, {"PREPARAR3MF_IGNORAR_SLICER": "1"}):
-                p = propor(str(FIX / "pintura-costuras-suportes.3mf"), SLOTS_2, "0.4", "equilibrado")
+                p = propor(str(FIX / "pintura-costuras-suportes.3mf"), slots_vermelho_azul_anycubic(), "0.4", "equilibrado")
                 self.assertTrue(p["pode_aplicar"], p.get("bloqueios"))
                 pp, app, val = _executar(p, d)
                 self.assertTrue(val["estrutural"]["ok"], val["estrutural"]["erros"])
@@ -346,7 +339,7 @@ class MigracaoDados030(unittest.TestCase):
                 {"nome": "dourado", "cor": "#ffd700", "material": "PLA"},
                 {"nome": "amarelo", "cor": "#ffff00", "material": "PLA"},
             ]), encoding="utf-8")
-            (antigo / "regras.yaml").write_text((RAIZ / "dados-base" / "regras.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+            copiar_dados_base(antigo, ("regras.yaml",))
             (antigo / "calibracoes.json").write_text(json.dumps({"schema": 1, "calibracoes": [{
                 "id": "antiga-1", "slot": 2, "nome": "PETG azul antigo", "material": "PETG", "bico_mm": "0.4",
                 "temperatura_c": 240, "temperatura_primeira_camada_c": 240, "flow_ratio": 0.95,

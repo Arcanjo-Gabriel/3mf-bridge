@@ -11,7 +11,6 @@ import hashlib
 import json
 import math
 import re
-import stat
 import struct
 import zipfile
 from collections import Counter
@@ -19,20 +18,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import VERSAO
+from . import VERSAO, leitura
+from . import limites as _limites
 from .ciede2000 import ciede2000, hex_para_lab
 from .cores import cor_por_nome_aproximada, normalizar_cor
 from .erros import ErroPreparacao
 from .geometria import analisar_malha
-from .limites import (
-    MAX_DESCOMPRIMIDO_TOTAL, MAX_ENTRADAS_ZIP, MAX_FICHEIRO, MAX_MEMBRO_OUTRO,
-    MAX_MEMBRO_XML, MAX_NOs_XML, MAX_TAXA_COMPRESSAO, MAX_TRIANGULOS_STL,
-    MIN_TAMANHO_PARA_TAXA,
-)
+from .hashing import sha256_ficheiro
+from .limites import MAX_FICHEIRO, MAX_MEMBRO_XML
+from .malha import fator_unidade_3mf
 from .regras import obter_regras
-
-_MAGIC_ENTIDADE = re.compile(rb"<!\s*(?:DOCTYPE|ENTITY)", re.IGNORECASE)
-_MAGIC_DRIVE = re.compile(r"^[A-Za-z]:")
 
 
 def _local(tag: str) -> str:
@@ -40,11 +35,7 @@ def _local(tag: str) -> str:
 
 
 def _hash_ficheiro(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for bloco in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(bloco)
-    return h.hexdigest()
+    return sha256_ficheiro(path)
 
 
 def _aviso(codigo: str, mensagem: str, nivel: str = "aviso") -> dict:
@@ -52,64 +43,11 @@ def _aviso(codigo: str, mensagem: str, nivel: str = "aviso") -> dict:
 
 
 def _ler_zip(path: Path) -> tuple[zipfile.ZipFile, dict[str, zipfile.ZipInfo]]:
-    try:
-        z = zipfile.ZipFile(path, "r")
-    except (zipfile.BadZipFile, OSError) as e:
-        raise ErroPreparacao("zip-invalido", "O ficheiro não é um 3MF/ZIP válido ou está corrompido. Nada foi alterado.") from e
-    try:
-        infos = z.infolist()
-        if len(infos) > MAX_ENTRADAS_ZIP:
-            raise ErroPreparacao("zip-demasiadas-entradas", f"O arquivo tem {len(infos)} entradas; o limite é {MAX_ENTRADAS_ZIP}.")
-        vistos: set[str] = set()
-        total = 0
-        for info in infos:
-            nome = info.filename
-            if not nome or "\x00" in nome:
-                raise ErroPreparacao("zip-nome-invalido", "O arquivo contém um nome de membro inválido.")
-            if "\\" in nome:
-                raise ErroPreparacao("zip-caminho-invalido", "O arquivo contém caminhos com barras invertidas; isso não é permitido por segurança.")
-            partes = nome.rstrip("/").split("/")
-            if nome.startswith("/") or _MAGIC_DRIVE.match(nome) or any(p in ("..", "") for p in partes):
-                raise ErroPreparacao("zip-slip", "O arquivo contém um caminho que tentaria sair da pasta de destino. Foi recusado sem extrair nada.", {"membro": nome[:160]})
-            chave = nome.casefold()
-            if chave in vistos:
-                raise ErroPreparacao("zip-membro-duplicado", "O arquivo contém membros duplicados e não é seguro de interpretar.", {"membro": nome[:160]})
-            vistos.add(chave)
-            if info.flag_bits & 1:
-                raise ErroPreparacao("zip-cifrado", "O arquivo está cifrado ou protegido por palavra-passe; não é possível analisar sem o abrir primeiro.", {"membro": nome[:160]})
-            modo = (info.external_attr >> 16) & 0xFFFF
-            if modo and stat.S_ISLNK(modo):
-                raise ErroPreparacao("zip-ligacao-simbolica", "O arquivo contém uma ligação simbólica; foi recusado por segurança.", {"membro": nome[:160]})
-            limite = MAX_MEMBRO_XML if nome.lower().endswith((".xml", ".rels", ".model", ".config")) else MAX_MEMBRO_OUTRO
-            if info.file_size > limite:
-                raise ErroPreparacao("zip-membro-gigante", f"O membro {nome[:100]!r} tem {info.file_size} bytes e excede o limite de {limite} bytes.")
-            total += info.file_size
-            if total > MAX_DESCOMPRIMIDO_TOTAL:
-                raise ErroPreparacao("zip-gigante", "O conteúdo descomprimido do 3MF excede o limite de 768 MiB.")
-            if info.file_size >= MIN_TAMANHO_PARA_TAXA and info.file_size > max(info.compress_size, 1) * MAX_TAXA_COMPRESSAO:
-                raise ErroPreparacao("zip-bomba", "O arquivo tem uma taxa de compressão anormalmente alta e foi recusado como possível ZIP bomba.", {"membro": nome[:160]})
-        return z, {i.filename: i for i in infos}
-    except Exception:
-        z.close()
-        raise
+    return leitura.ler_zip(path)
 
 
 def _ler_xml(z: zipfile.ZipFile, info: zipfile.ZipInfo) -> ET.Element:
-    if info.file_size > MAX_MEMBRO_XML:
-        raise ErroPreparacao("xml-gigante", f"O ficheiro XML interno tem {info.file_size} bytes e excede o limite.")
-    with z.open(info) as f:
-        dados = f.read(MAX_MEMBRO_XML + 1)
-    if len(dados) > MAX_MEMBRO_XML or len(dados) != info.file_size:
-        raise ErroPreparacao("xml-invalido", "O ficheiro XML interno está truncado ou é maior do que o declarado.")
-    if _MAGIC_ENTIDADE.search(dados[:2_000_000]):
-        raise ErroPreparacao("xml-entidades", "O XML contém declarações DOCTYPE/ENTITY, que são tratadas como dados não confiáveis e recusadas.")
-    try:
-        raiz = ET.fromstring(dados)
-    except ET.ParseError as e:
-        raise ErroPreparacao("xml-invalido", "O 3MF contém XML inválido ou corrompido.", {"membro": info.filename}) from e
-    if sum(1 for _ in raiz.iter()) > MAX_NOs_XML:
-        raise ErroPreparacao("xml-demasiados-nos", "O XML interno excede o limite de nós.")
-    return raiz
+    return leitura.ler_xml_membro(z, info)
 
 
 def _resumir_valor(v, limite=400):
@@ -267,12 +205,14 @@ def _geometria_3mf(z: zipfile.ZipFile, membros: dict[str, zipfile.ZipInfo], bico
     modelos = [n for n in sorted(membros) if n.lower().endswith(".model") and not n.startswith("_rels/")]
     objetos: dict[tuple[str, str], dict] = {}
     builds: dict[str, list[tuple[str, tuple[float, ...]]]] = {}
+    fatores: dict[str, float] = {}
     for membro in modelos:
         try:
             raiz = _ler_xml(z, membros[membro])
         except ErroPreparacao as e:
             avisos.append(_aviso("geometria-ilegivel", f"Não foi possível ler {membro} para medir a geometria: {e.mensagem}", "info"))
             continue
+        _unidade, fatores[membro] = fator_unidade_3mf(raiz)
         for obj in (e for e in raiz.iter() if _local(e.tag) == "object"):
             oid = obj.get("id", "")
             rec = {"tipo": obj.get("type") or "model", "vertices": [], "triangulos": [], "componentes": []}
@@ -326,6 +266,7 @@ def _geometria_3mf(z: zipfile.ZipFile, membros: dict[str, zipfile.ZipInfo], bico
         raiz_modelo = next((m for m in modelos if builds.get(m)), None)
     if raiz_modelo is None:
         return {"ok": False, "motivo": "O 3MF não tem itens de build para medir a geometria."}
+    fator_raiz = fatores[raiz_modelo]
     tris_geo: list[tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]] = []
     estado = {"triangulos": 0, "limite": False}
     vistos: set[int] = set()
@@ -363,7 +304,11 @@ def _geometria_3mf(z: zipfile.ZipFile, membros: dict[str, zipfile.ZipInfo], bico
                 pa, pb, pc = _ponto_mat(a, matriz), _ponto_mat(b, matriz), _ponto_mat(c, matriz)
                 if invertido:
                     pb, pc = pc, pb
-                tris_geo.append((pa, pb, pc))
+                tris_geo.append((
+                    (pa[0] * fator_raiz, pa[1] * fator_raiz, pa[2] * fator_raiz),
+                    (pb[0] * fator_raiz, pb[1] * fator_raiz, pb[2] * fator_raiz),
+                    (pc[0] * fator_raiz, pc[1] * fator_raiz, pc[2] * fator_raiz),
+                ))
                 estado["triangulos"] += 1
                 if estado["triangulos"] > _MAX_TRIANGULOS_MEDICAO:
                     estado["limite"] = True
@@ -372,6 +317,13 @@ def _geometria_3mf(z: zipfile.ZipFile, membros: dict[str, zipfile.ZipInfo], bico
             alvo_membro = resolver(membro, path) if path else membro
             if alvo_membro is None:
                 continue
+            if fatores.get(alvo_membro) != fator_raiz:
+                raise ErroPreparacao(
+                    "3mf-unidades-incompativeis",
+                    f"O 3MF usa unidades diferentes no modelo principal e no submodelo "
+                    f"{alvo_membro!r}; a medição não converte unidades entre submodelos. "
+                    "Exporta o projeto com uma única unidade.",
+                )
             expandir(alvo_membro, oid_filho, _mat_mul(mt, matriz), nivel + 1, (*pilha, chave))
 
     for oid, mt in builds[raiz_modelo]:
@@ -475,8 +427,7 @@ def _analisar_3mf(path: Path, slots_pedidos: list | None = None, bico_mm: str = 
                 info = membros[nome]
                 if info.file_size > MAX_MEMBRO_XML:
                     raise ErroPreparacao("config-gigante", f"A configuração interna {nome} excede o limite.")
-                with z.open(info) as f:
-                    bruto = f.read(MAX_MEMBRO_XML + 1)
+                bruto = leitura.ler_bytes_membro(z, info, MAX_MEMBRO_XML)
                 try:
                     obj = json.loads(bruto.decode("utf-8-sig"))
                     if isinstance(obj, dict):
@@ -625,8 +576,9 @@ def _analisar_stl(path: Path, bico_mm: str = "0.4") -> dict:
     if tamanho >= 84:
         n = struct.unpack_from("<I", dados, 80)[0]
         if 84 + 50 * n == tamanho:
-            if n > MAX_TRIANGULOS_STL:
-                raise ErroPreparacao("stl-gigante", f"O STL declara {n} triângulos; o limite é {MAX_TRIANGULOS_STL}.")
+            limite_stl = _limites.MAX_TRIANGULOS_STL
+            if n > limite_stl:
+                raise ErroPreparacao("stl-gigante", f"O STL declara {n} triângulos; o limite é {limite_stl}.")
             eh_binario = True
     if eh_binario:
         h = hashlib.sha256()
@@ -673,41 +625,24 @@ def _analisar_stl(path: Path, bico_mm: str = "0.4") -> dict:
             "hashes": {"ficheiro_sha256": hashlib.sha256(dados).hexdigest(), "geometria_sha256": h.hexdigest(), "pintura_sha256": hashlib.sha256(b"").hexdigest()},
         }
     # ASCII: análise conservadora, sem tentar corrigir geometria.
-    try:
-        texto = dados.decode("ascii")
-    except UnicodeDecodeError as e:
-        raise ErroPreparacao("stl-invalido", "O ficheiro não é um STL binário válido nem um STL ASCII legível.") from e
-    if not texto.lstrip().lower().startswith("solid"):
-        raise ErroPreparacao("stl-invalido", "O ficheiro não parece ser um STL válido (cabeçalho nem binário nem ASCII).")
-    numeros = re.findall(r"(?im)^\s*vertex\s+(\S+)\s+(\S+)\s+(\S+)\s*$", texto)
-    if not numeros:
-        raise ErroPreparacao("stl-invalido", "O STL ASCII não contém vértices de triângulos reconhecíveis.")
-    if len(numeros) % 3:
-        raise ErroPreparacao("stl-invalido", "O STL ASCII tem um número de vértices que não forma triângulos completos.")
-    n = len(numeros) // 3
-    if n > MAX_TRIANGULOS_STL:
-        raise ErroPreparacao("stl-gigante", f"O STL ASCII tem {n} triângulos; o limite é {MAX_TRIANGULOS_STL}.")
+    n = 0
     h = hashlib.sha256()
     xmin = ymin = zmin = math.inf
     xmax = ymax = zmax = -math.inf
     uniq: set[tuple[int, int, int]] = set()
-    coletar = n <= _MAX_TRIANGULOS_MEDICAO
     tris_geo = []
-    for i, tri in enumerate(range(0, len(numeros), 3)):
-        pontos_tri = []
-        for token in numeros[tri:tri + 3]:
-            try:
-                x, y, z = (float(v) for v in token)
-            except ValueError as e:
-                raise ErroPreparacao("stl-invalido", f"O triângulo {i + 1} do STL ASCII tem coordenadas inválidas.") from e
-            if not all(map(math.isfinite, (x, y, z))):
-                raise ErroPreparacao("stl-nao-finito", f"O triângulo {i + 1} contém coordenadas não finitas.")
+    for tri in leitura.iterar_triangulos_stl(path, ("ascii", 0), _limites.MAX_TRIANGULOS_STL,
+                                             exigir_solid=True):
+        n += 1
+        if n <= _MAX_TRIANGULOS_MEDICAO:
+            tris_geo.append(tri)
+        elif n == _MAX_TRIANGULOS_MEDICAO + 1:
+            tris_geo = []
+        for x, y, z in tri:
             xmin, xmax, ymin, ymax, zmin, zmax = min(xmin, x), max(xmax, x), min(ymin, y), max(ymax, y), min(zmin, z), max(zmax, z)
             uniq.add((round(x * 10000), round(y * 10000), round(z * 10000)))
-            pontos_tri.append((x, y, z))
             h.update(struct.pack("<3d", x, y, z))
-        if coletar:
-            tris_geo.append(tuple(pontos_tri))
+    coletar = n <= _MAX_TRIANGULOS_MEDICAO
     geo = analisar_malha([], tris_geo, bico_mm) if coletar else {
         "disponivel": False, "motivo": f"STL com {n:,} triângulos: acima do limite para medir paredes finas.".replace(",", " ")}
     avisos_geo = ([_aviso("geometria-nao-medida", "Paredes finas não medidas: " + geo.get("motivo", ""), "aviso")]
@@ -724,7 +659,7 @@ def _analisar_stl(path: Path, bico_mm: str = "0.4") -> dict:
         "cores": {"filamentos": [], "correspondencias": [], "limite_delta_e_provisorio": obter_regras()["cor"]["delta_e_maximo"]},
         "gcode_personalizado": {"presente": False, "total": 0, "pausas": 0, "trocas_cor": 0, "trocas_ferramenta": 0, "outros": 0, "itens": []},
         "avisos": [_aviso("stl-sem-cores", "O STL não contém cores nem definições de impressão; serão necessários o bico, os slots e o perfil no slicer.", "info")] + avisos_geo,
-        "hashes": {"ficheiro_sha256": hashlib.sha256(dados).hexdigest(), "geometria_sha256": h.hexdigest(), "pintura_sha256": hashlib.sha256(b"").hexdigest()},
+        "hashes": {"ficheiro_sha256": _hash_ficheiro(path), "geometria_sha256": h.hexdigest(), "pintura_sha256": hashlib.sha256(b"").hexdigest()},
     }
 
 

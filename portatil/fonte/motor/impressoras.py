@@ -13,14 +13,14 @@ antigos sem marca continuam a ser interpretados como dessa impressora.
 from __future__ import annotations
 
 import re
-from collections import defaultdict
 
 from ponte_slicer import adaptadores as _adaptadores
 from ponte_slicer.marcas import lista_marcas, marca_de_impressora, marca_id_do_nome, obter_marca
+from .dominio import BICOS
 
 IMPRESSORA_PADRAO = "Anycubic Kobra S1 Max"
 IMPRESSORA_PADRAO_ROTULO = "Anycubic Kobra S1 Max Combo + ACE 2 Pro"
-BICOS_SUPORTADOS = ("0.25", "0.4", "0.6")
+BICOS_SUPORTADOS = BICOS
 ROTULOS = {IMPRESSORA_PADRAO: IMPRESSORA_PADRAO_ROTULO}
 _RE_MAQUINA = re.compile(r"^(.+?)\s+(\d+(?:\.\d+)?)\s+nozzle$", re.IGNORECASE)
 
@@ -83,14 +83,6 @@ def marcas_disponiveis() -> list[dict]:
 
 def listar_marcas() -> list[dict]:
     return [_adaptadores.info_marca(m.id) for m in lista_marcas()]
-
-
-def _entrada_padrao() -> dict:
-    return {"id": IMPRESSORA_PADRAO, "rotulo": IMPRESSORA_PADRAO_ROTULO,
-            "bicos": list(BICOS_SUPORTADOS), "ace": True,
-            "marca": "Anycubic", "marca_id": "anycubic", "marca_nome": "Anycubic",
-            "backend": "anycubic-slicer-next", "slicer": "Anycubic Slicer Next",
-            "perfil_id": IMPRESSORA_PADRAO, "sistema_cores": "ACE 2 Pro (confirmado só na S1 Max)"}
 
 
 def listar_disponiveis(store=None, marca=None) -> list[dict]:

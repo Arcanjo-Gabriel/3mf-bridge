@@ -12,21 +12,23 @@ import copy
 import hashlib
 import json
 import os
-import re
 import shutil
 import uuid
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 from .analisar import _ler_zip
-from .calibracoes import CAMPOS as CAMPOS_CALIBRACAO, estado_calibracao_slot, obter_calibracao
+from .calibracoes import CAMPOS as CAMPOS_CALIBRACAO, estado_calibracao_slot
 from .caminhos import PROGRAMA, dados_dir
 from .ciede2000 import ciede2000, hex_para_lab
 from .cores import normalizar_cor
 from .erros import ErroPreparacao
-from .recomendacoes import BICOS, MATERIAIS, bloqueios_025_por_usos, bloqueios_pla_plus_025
+from .ficheiro import escrever_json_atomico
+from .hashing import sha256_bytes, sha256_ficheiro
+from .recomendacoes import BICOS, MATERIAIS, bloqueios_025_por_usos
 from .regras import obter_regras
+from .tempo import agora_iso
 from . import impressoras as _impressoras
 
 RAIZ = PROGRAMA
@@ -60,19 +62,15 @@ _BED_TEMP_KEYS = {"textured_plate_temp", "hot_plate_temp", "cool_plate_temp", "e
 
 
 def _agora() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return agora_iso()
 
 
 def _sha_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
+    return sha256_bytes(data)
 
 
 def _sha_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for bloco in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(bloco)
-    return h.hexdigest()
+    return sha256_ficheiro(path)
 
 
 def _json_bytes(obj) -> bytes:
@@ -80,8 +78,7 @@ def _json_bytes(obj) -> bytes:
 
 
 def _escrever_json(path: Path, obj) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(_json_bytes(obj))
+    escrever_json_atomico(path, obj, indent=4)
 
 
 def _bloqueio(codigo: str, titulo: str, mensagem: str, passos: list[str] | None = None) -> dict:

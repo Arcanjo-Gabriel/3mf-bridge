@@ -31,9 +31,10 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from . import leitura
 from .erros import ErroPreparacao
 from .malha import (
-    _FATOR_UNIDADE, _matriz_transformacao, _ponto_transformado, _tag, _attrs_3mf, caixa,
+    _matriz_transformacao, _ponto_transformado, _tag, _attrs_3mf, caixa, fator_unidade_3mf,
     normalizar,
 )
 
@@ -59,45 +60,20 @@ def _comp(a, b):
             M[0][2], M[1][2], M[2][2], T[0], T[1], T[2])
 
 
-def _inv(m):
-    a00, a01, a02 = m[0], m[3], m[6]
-    a10, a11, a12 = m[1], m[4], m[7]
-    a20, a21, a22 = m[2], m[5], m[8]
-    det = (a00 * (a11 * a22 - a12 * a21) - a01 * (a10 * a22 - a12 * a20)
-           + a02 * (a10 * a21 - a11 * a20))
-    if abs(det) < 1e-12:
-        raise ErroPreparacao("3mf-transformacao-invalida", "A transformação do 3MF não é invertível; o corte foi bloqueado.")
-    inv = [
-        [(a11 * a22 - a12 * a21) / det, (a02 * a21 - a01 * a22) / det, (a01 * a12 - a02 * a11) / det],
-        [(a12 * a20 - a10 * a22) / det, (a00 * a22 - a02 * a20) / det, (a02 * a10 - a00 * a12) / det],
-        [(a10 * a21 - a11 * a20) / det, (a01 * a20 - a00 * a21) / det, (a00 * a11 - a01 * a10) / det],
-    ]
-    t = (m[9], m[10], m[11])
-    tinv = tuple(-(inv[i][0] * t[0] + inv[i][1] * t[1] + inv[i][2] * t[2]) for i in range(3))
-    return (inv[0][0], inv[1][0], inv[2][0], inv[0][1], inv[1][1], inv[2][1],
-            inv[0][2], inv[1][2], inv[2][2], tinv[0], tinv[1], tinv[2])
-
-
 def _parse_modelo(dados: bytes, nome: str):
-    try:
-        return ET.fromstring(dados)
-    except ET.ParseError as e:
-        raise ErroPreparacao("3mf-invalido", f"O modelo 3MF {nome} não é XML válido.") from e
+    return leitura.validar_xml(dados, nome)
 
 
 def _localizar_principal(z: zipfile.ZipFile, nomes: set[str]) -> str:
     principal = None
     if "_rels/.rels" in nomes:
-        try:
-            rels = ET.fromstring(z.read("_rels/.rels"))
-            for rel in rels:
-                if _tag(rel.tag) == "Relationship" and str(rel.attrib.get("Type", "")).endswith("/3dmodel"):
-                    alvo = str(rel.attrib.get("Target", "")).lstrip("/")
-                    if alvo in nomes:
-                        principal = alvo
-                        break
-        except ET.ParseError:
-            pass
+        rels = leitura.ler_xml_membro(z, "_rels/.rels")
+        for rel in rels:
+            if _tag(rel.tag) == "Relationship" and str(rel.attrib.get("Type", "")).endswith("/3dmodel"):
+                alvo = str(rel.attrib.get("Target", "")).lstrip("/")
+                if alvo in nomes:
+                    principal = alvo
+                    break
     if principal is None:
         principal = "3D/3dmodel.model"
     if principal not in nomes:
@@ -115,10 +91,7 @@ def _validar_model_settings(z: zipfile.ZipFile, nomes: set[str], obj_id: str) ->
     if nome not in nomes:
         return info
     info["model_settings"] = True
-    try:
-        raiz = ET.fromstring(z.read(nome))
-    except ET.ParseError as e:
-        raise ErroPreparacao("3mf-invalido", "O model_settings.config do 3MF não é XML válido.") from e
+    raiz = leitura.ler_xml_membro(z, nome)
     objetos = _filhos(raiz, "object")
     if len(objetos) != 1:
         raise ErroPreparacao(
@@ -164,13 +137,10 @@ def _validar_model_settings(z: zipfile.ZipFile, nomes: set[str], obj_id: str) ->
 
 def _resolver_geometria(z: zipfile.ZipFile, nomes: set[str], principal: str):
     """Resolve a única malha imprimível e devolve (malha, meta, contexto)."""
-    raiz = _parse_modelo(z.read(principal), principal)
+    raiz = _parse_modelo(leitura.ler_bytes_membro(z, principal), principal)
     if _tag(raiz.tag) != "model":
         raise ErroPreparacao("3mf-invalido", "O 3MF não tem um elemento <model>.")
-    unidade = str(raiz.attrib.get("unit", "millimeter")).lower()
-    fator = _FATOR_UNIDADE.get(unidade)
-    if fator is None:
-        raise ErroPreparacao("3mf-unidade-nao-suportada", f"Unidade 3MF não suportada: {unidade!r}.")
+    unidade, fator = fator_unidade_3mf(raiz)
     recursos = next((f for f in raiz if _tag(f.tag) == "resources"), None)
     build = next((f for f in raiz if _tag(f.tag) == "build"), None)
     if recursos is None or build is None:
@@ -219,7 +189,15 @@ def _resolver_geometria(z: zipfile.ZipFile, nomes: set[str], principal: str):
         alvo = str(caminho_comp).lstrip("/")
         if alvo not in nomes:
             raise ErroPreparacao("3mf-invalido", f"O 3MF referencia um modelo em falta: {alvo}.")
-        raiz_sub = _parse_modelo(z.read(alvo), alvo)
+        raiz_sub = _parse_modelo(leitura.ler_bytes_membro(z, alvo), alvo)
+        unidade_sub, fator_sub = fator_unidade_3mf(raiz_sub)
+        if fator_sub != fator:
+            raise ErroPreparacao(
+                "3mf-unidades-incompativeis",
+                f"O 3MF usa unidades diferentes no modelo principal ({unidade!r}) e no submodelo "
+                f"{alvo!r} ({unidade_sub!r}); a divisão segura não converte unidades entre submodelos. "
+                "Exporta o projeto com uma única unidade.",
+            )
         recursos_sub = next((f for f in raiz_sub if _tag(f.tag) == "resources"), None)
         if recursos_sub is None:
             raise ErroPreparacao("3mf-invalido", f"O modelo {alvo} não tem recursos.")
@@ -270,8 +248,7 @@ def _resolver_geometria(z: zipfile.ZipFile, nomes: set[str], principal: str):
                         "A divisão segura não sabe preservá-los nos novos vértices do corte; exporta um STL/3MF simples.",
                     )
                 try:
-                    p = (float(v.attrib["x"]) * fator, float(v.attrib["y"]) * fator,
-                         float(v.attrib["z"]) * fator)
+                    p = (float(v.attrib["x"]), float(v.attrib["y"]), float(v.attrib["z"]))
                 except (KeyError, ValueError) as e:
                     raise ErroPreparacao("3mf-invalido", "O 3MF contém vértices inválidos.") from e
                 if not all(math.isfinite(x) for x in p):
@@ -290,7 +267,12 @@ def _resolver_geometria(z: zipfile.ZipFile, nomes: set[str], principal: str):
                 attrs.append(attrs_tri)
     if not vertices or not faces:
         raise ErroPreparacao("3mf-sem-malha", "O 3MF não contém uma malha com vértices e triângulos.")
-    finais = [_ponto_transformado(p, t_total) for p in vertices]
+    # A transformação está nas unidades do modelo principal; converter o
+    # resultado final (vértices e translação) para mm.
+    finais = []
+    for p in vertices:
+        q = _ponto_transformado(p, t_total)
+        finais.append((q[0] * fator, q[1] * fator, q[2] * fator))
     pintados = sum(1 for a in attrs if a)
     malha = normalizar(finais, faces, casas=9, atributos=attrs if pintados else None, area_minima=1e-30)
     meta = {
@@ -316,18 +298,16 @@ def _resolver_geometria(z: zipfile.ZipFile, nomes: set[str], principal: str):
 def ler_3mf_divisivel(caminho: str | Path) -> tuple:
     """Lê um 3MF (simples ou pintado de peça única) em coordenadas de impressão."""
     path = Path(caminho)
-    try:
-        z = zipfile.ZipFile(path)
-    except (OSError, zipfile.BadZipFile) as e:
-        raise ErroPreparacao("3mf-invalido", "O ficheiro não é um 3MF (ZIP) válido.") from e
+    z, membros = leitura.ler_zip(path)
     with z:
-        nomes = set(z.namelist())
+        nomes = set(membros)
         principal = _localizar_principal(z, nomes)
         malha, meta, _ctx = _resolver_geometria(z, nomes, principal)
         return malha, meta
 
 
 def _parse_xml_com_namespaces(dados: bytes):
+    raiz = leitura.validar_xml(dados)
     try:
         for evento, elem in ET.iterparse(io.BytesIO(dados), events=("start-ns",)):
             if evento == "start-ns":
@@ -336,7 +316,7 @@ def _parse_xml_com_namespaces(dados: bytes):
                     ET.register_namespace(prefixo or "", uri)
                 except ValueError:
                     pass
-        return ET.fromstring(dados)
+        return raiz
     except ET.ParseError as e:
         raise ErroPreparacao("3mf-invalido", "O modelo 3MF não é XML válido.") from e
 
@@ -349,6 +329,9 @@ def _formatar_coord(valor: float) -> str:
 
 def _reescrever_mesh_xml(dados_orig: bytes, object_id: str, vertices, faces, attrs) -> bytes:
     raiz = _parse_xml_com_namespaces(dados_orig)
+    # As coordenadas reescritas estão em mm (espaço de impressão), sem as
+    # translações/escalas neutralizadas; o modelo tem de declarar milímetros.
+    raiz.attrib["unit"] = "millimeter"
     recursos = next((f for f in raiz if _tag(f.tag) == "resources"), None)
     if recursos is None:
         raise ErroPreparacao("3mf-invalido", "O 3MF não tem recursos.")
@@ -385,6 +368,7 @@ def _reescrever_mesh_xml(dados_orig: bytes, object_id: str, vertices, faces, att
 def _neutralizar_principal(dados_orig: bytes) -> bytes:
     """Remove as transformações do item de build e dos componentes do modelo raiz."""
     raiz = _parse_xml_com_namespaces(dados_orig)
+    raiz.attrib["unit"] = "millimeter"
     for build in raiz:
         if _tag(build.tag) == "build":
             for item in build:
@@ -462,36 +446,35 @@ def escrever_fragmento_3mf(origem: str | Path, malha, destino: str | Path) -> No
             "3mf-fragmento-invalido",
             "Os atributos por triângulo do fragmento não estão alinhados com os triângulos; nada foi escrito.",
         )
-    try:
-        z = zipfile.ZipFile(origem)
-    except (OSError, zipfile.BadZipFile) as e:
-        raise ErroPreparacao("3mf-invalido", "O 3MF de origem não é um ZIP válido.") from e
+    z, membros = leitura.ler_zip(origem)
     with z:
-        nomes = set(z.namelist())
+        nomes = set(membros)
         principal = _localizar_principal(z, nomes)
         _malha_orig, _meta, ctx = _resolver_geometria(z, nomes, principal)
         attrs = malha.atributos if malha.atributos is not None else [None] * len(malha.triangulos)
         if ctx["arquivo_malha"] == principal:
             # Malha diretamente no modelo raiz: neutralizar o transform do item de build.
-            dados_principal = _reescrever_mesh_xml(z.read(principal), ctx["object_id"],
+            dados_principal = _reescrever_mesh_xml(leitura.ler_bytes_membro(z, principal), ctx["object_id"],
                                                    malha.vertices, malha.triangulos, attrs)
             dados_principal = _neutralizar_principal(dados_principal)
             dados_malha = dados_principal
         else:
-            dados_malha = _reescrever_mesh_xml(z.read(ctx["arquivo_malha"]), ctx["object_id"],
+            dados_malha = _reescrever_mesh_xml(leitura.ler_bytes_membro(z, ctx["arquivo_malha"]), ctx["object_id"],
                                                malha.vertices, malha.triangulos, attrs)
-            dados_principal = _neutralizar_principal(z.read(principal))
-        dados_config = z.read("Metadata/model_settings.config") if "Metadata/model_settings.config" in nomes else None
+            dados_principal = _neutralizar_principal(leitura.ler_bytes_membro(z, principal))
+        dados_config = (leitura.ler_bytes_membro(z, "Metadata/model_settings.config")
+                        if "Metadata/model_settings.config" in nomes else None)
         if dados_config is not None:
             dados_config = _neutralizar_model_settings(dados_config)
-        dados_plate = z.read("Metadata/plate_1.json") if "Metadata/plate_1.json" in nomes else None
+        dados_plate = (leitura.ler_bytes_membro(z, "Metadata/plate_1.json")
+                       if "Metadata/plate_1.json" in nomes else None)
         if dados_plate is not None:
             dados_plate = _atualizar_plate_json(dados_plate, malha)
         tmp = destino.with_name(destino.name + ".tmp-" + uuid.uuid4().hex[:8])
         try:
             with zipfile.ZipFile(tmp, "w") as zout:
                 for info in z.infolist():
-                    dados = z.read(info)
+                    dados = leitura.ler_bytes_membro(z, info)
                     if info.filename == ctx["arquivo_malha"]:
                         dados = dados_malha
                     elif info.filename == principal:

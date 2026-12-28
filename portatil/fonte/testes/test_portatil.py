@@ -20,12 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from motor import caminhos  # noqa: E402
 from motor.erros import ErroPreparacao  # noqa: E402
-
-
-def _copiar_base(destino: Path) -> None:
-    destino.mkdir(parents=True, exist_ok=True)
-    for nome in ("slots.json", "regras.yaml", "calibracoes.json"):
-        shutil.copy2(RAIZ / "dados-base" / nome, destino / nome)
+from ambiente import copiar_dados_base  # noqa: E402
 
 
 class CaminhosPortateis(unittest.TestCase):
@@ -76,7 +71,7 @@ class MigracaoPortatil(unittest.TestCase):
     def _fonte(self, base: Path, nome: str = "preparar3mf-0.4.0") -> Path:
         old = base / nome / "dados"
         old.mkdir(parents=True, exist_ok=True)
-        _copiar_base(old)
+        copiar_dados_base(old)
         (old / "migracao.json").write_text('{"schema": 1}', encoding="utf-8")
         slots = json.loads((old / "slots.json").read_text(encoding="utf-8"))
         slots[0]["marca"] = "Anycubic"
@@ -157,7 +152,7 @@ class MigracaoPortatil(unittest.TestCase):
 
     def test_origem_0_3_0_nao_migra_historico(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-mig-030-") as d:
-            d = Path(d); old = d / "antigo"; old.mkdir(); _copiar_base(old)
+            d = Path(d); old = d / "antigo"; old.mkdir(); copiar_dados_base(old)
             (old / "planos").mkdir(); (old / "planos" / "x.json").write_text("{}", encoding="utf-8")
             novo = d / "novo"
             with patch.dict(os.environ, {"PREPARAR3MF_DADOS": str(novo)}):
@@ -189,7 +184,7 @@ class Assistente(unittest.TestCase):
 
     def test_catalogo_impressoras_anycubic_e_selecao(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-assist-imp-") as d:
-            _copiar_base(Path(d))
+            copiar_dados_base(Path(d))
             with patch.dict(os.environ, {"PREPARAR3MF_DADOS": d, "PREPARAR3MF_IGNORAR_SLICER": "1", "PREPARAR3MF_HOME": str(Path(d) / "home")}):
                 from motor import impressoras
                 from servidor import assistente
@@ -212,7 +207,7 @@ class Assistente(unittest.TestCase):
 
     def test_propor_usa_perfis_da_impressora_selecionada(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-assist-propor-") as d:
-            _copiar_base(Path(d))
+            copiar_dados_base(Path(d))
             with patch.dict(os.environ, {"PREPARAR3MF_DADOS": d, "PREPARAR3MF_IGNORAR_SLICER": "1", "PREPARAR3MF_HOME": str(Path(d) / "home")}):
                 from motor import impressoras
                 from motor.preparar import propor
@@ -232,7 +227,7 @@ class Assistente(unittest.TestCase):
 class CalibracaoPorImpressora(unittest.TestCase):
     def test_calibracao_fica_ligada_a_impressora_e_legado_e_s1_max(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-cal-imp-") as d:
-            _copiar_base(Path(d))
+            copiar_dados_base(Path(d))
             with patch.dict(os.environ, {"PREPARAR3MF_DADOS": d, "PREPARAR3MF_HOME": str(Path(d) / "home")}):
                 from motor.calibracoes import estado_calibracao_slot, guardar_calibracao, listar_calibracoes
                 base = {
@@ -260,7 +255,7 @@ class PedidosPendentes(unittest.TestCase):
         self.d = Path(self._tmp.name)
         self._env = patch.dict(os.environ, {"PREPARAR3MF_DADOS": str(self.d), "PREPARAR3MF_HOME": str(self.d / "home")})
         self._env.start()
-        _copiar_base(self.d)
+        copiar_dados_base(self.d)
         from servidor import pendentes
         self.pendentes = pendentes
 

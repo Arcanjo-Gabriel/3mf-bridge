@@ -14,25 +14,14 @@ RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ambiente import confirmar, preparar_ambiente  # noqa: E402
+from ambiente import (  # noqa: E402
+    confirmar, preparar_ambiente, slots_pla_quatro_cores_anycubic, slots_vermelho_azul_anycubic,
+)
 
 preparar_ambiente("p3mf-preparar-")
 
 from motor.erros import ErroPreparacao  # noqa: E402
 from motor.preparar import _ler_config_3mf, _sha_file, aplicar, propor, validar  # noqa: E402
-
-SLOTS_CERTOS = [
-    {"nome": "vermelho", "marca": "Anycubic", "cor": "#c83232", "material": "PLA"},
-    {"nome": "azul", "marca": "Anycubic", "cor": "#2855d8", "material": "PETG"},
-    {"nome": "", "cor": "", "material": ""}, {"nome": "", "cor": "", "material": ""},
-]
-SLOTS_PLA = [
-    {"nome": "preto", "marca": "Anycubic", "cor": "#000000", "material": "PLA"},
-    {"nome": "azul", "marca": "Anycubic", "cor": "#0000ff", "material": "PLA"},
-    {"nome": "dourado", "marca": "Anycubic", "cor": "#ffd700", "material": "PLA"},
-    {"nome": "amarelo", "marca": "Anycubic", "cor": "#ffff00", "material": "PLA"},
-]
-
 
 class Multi3MF(unittest.TestCase):
     @classmethod
@@ -41,7 +30,8 @@ class Multi3MF(unittest.TestCase):
         cls.dir = Path(cls.tmp.name)
         cls.amostra = RAIZ / "amostras" / "bambu-multicor-pintado.3mf"
         cls.hash_antes = _sha_file(cls.amostra)
-        cls.plano = propor(str(cls.amostra), SLOTS_CERTOS, "0.4", "funcional")
+        cls.plano = propor(str(cls.amostra),
+                           slots_vermelho_azul_anycubic(vazios_com_chaves=True), "0.4", "funcional")
         cls.plano_path = cls.dir / "plano.json"
         cls.plano_path.write_text(json.dumps(cls.plano, ensure_ascii=False), encoding="utf-8")
         cls.saida = cls.dir / "saida"
@@ -122,7 +112,8 @@ class BloqueiosEConservacao(unittest.TestCase):
             self.assertFalse((Path(d) / "saida").exists())
 
     def test_material_incompativel_bloqueia(self):
-        slots = [dict(SLOTS_CERTOS[0], material="PLA"), dict(SLOTS_CERTOS[1], material="PLA")]
+        base = slots_vermelho_azul_anycubic(vazios_com_chaves=True)
+        slots = [dict(base[0], material="PLA"), dict(base[1], material="PLA")]
         plano = propor(str(RAIZ / "amostras" / "bambu-multicor-pintado.3mf"), slots, "0.4", "funcional")
         self.assertFalse(plano["pode_aplicar"])
         self.assertIn("material-incompativel-2", [b["codigo"] for b in plano["bloqueios"]])
@@ -132,7 +123,7 @@ class BloqueiosEConservacao(unittest.TestCase):
             d = Path(d)
             fonte = d / "original.stl"
             shutil.copy2(RAIZ / "amostras" / "cubo.stl", fonte)
-            plano = propor(str(fonte), SLOTS_PLA, "0.4", "funcional")
+            plano = propor(str(fonte), slots_pla_quatro_cores_anycubic(), "0.4", "funcional")
             self.assertTrue(plano["pode_aplicar"], plano["bloqueios"])
             pp = d / "plano.json"; pp.write_text(json.dumps(plano, ensure_ascii=False), encoding="utf-8")
             with fonte.open("ab") as f:
@@ -154,7 +145,7 @@ class BloqueiosEConservacao(unittest.TestCase):
                         c = json.loads(data.decode("utf-8-sig")); c["post_process"] = ["calc.exe"]
                         data = json.dumps(c).encode("utf-8")
                     zo.writestr(info, data)
-            plano = propor(str(bad), SLOTS_CERTOS, "0.4", "funcional")
+            plano = propor(str(bad), slots_vermelho_azul_anycubic(vazios_com_chaves=True), "0.4", "funcional")
             self.assertTrue(plano["pode_aplicar"])
             self.assertNotIn("post_process", plano["_interno"]["config_final"])
             rem = [r for r in plano["diff"]["removidas"] if r["chave"] == "post_process"]
@@ -173,7 +164,7 @@ class BloqueiosEConservacao(unittest.TestCase):
                         c = json.loads(data.decode("utf-8-sig")); c["wall_loops"] = "7"
                         data = json.dumps(c).encode("utf-8")
                     zo.writestr(info, data)
-            plano = propor(str(custom), SLOTS_CERTOS, "0.4", "funcional")
+            plano = propor(str(custom), slots_vermelho_azul_anycubic(vazios_com_chaves=True), "0.4", "funcional")
             self.assertTrue(plano["pode_aplicar"], plano["bloqueios"])
             cfg = plano["_interno"]["config_final"]
             self.assertEqual(cfg["wall_loops"], "7")
@@ -189,7 +180,7 @@ class STLEndToEnd(unittest.TestCase):
         cls.dir = Path(cls.tmp.name)
         cls.amostra = RAIZ / "amostras" / "cubo.stl"
         cls.hash_antes = _sha_file(cls.amostra)
-        cls.plano = propor(str(cls.amostra), SLOTS_PLA, "0.4", "funcional")
+        cls.plano = propor(str(cls.amostra), slots_pla_quatro_cores_anycubic(), "0.4", "funcional")
         cls.plano_path = cls.dir / "plano.json"
         cls.plano_path.write_text(json.dumps(cls.plano, ensure_ascii=False), encoding="utf-8")
         cls.aplicacao = aplicar(str(cls.plano_path), str(cls.dir / "saida"), confirmacao=confirmar(cls.plano_path))

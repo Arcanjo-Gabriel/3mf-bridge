@@ -1,4 +1,4 @@
-"""Entrada do Preparar 3MF 0.7.1 (janela + servidor local).
+"""Entrada do Preparar 3MF 0.7.2 (janela + servidor local).
 
 Duplo clique: garante os dados ao lado do programa, migra os dados antigos na
 primeira abertura, arranca o servidor em 127.0.0.1 e abre a janela no browser
@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -23,6 +24,42 @@ def _erro_arranque(msg: str) -> None:
     except Exception:
         pass
     print(msg, file=sys.stderr)
+
+
+def _gravar_url_file(caminho: str, url: str) -> Path:
+    """Grava o URL de arranque (contém token) de forma atómica.
+
+    O URL é escrito num temporário na mesma pasta, sincronizado, com permissões
+    0600 em POSIX, e só depois substitui o destino com ``os.replace``. No
+    Windows ``os.chmod`` não restringe ACLs: a confidencialidade do ficheiro
+    depende da ACL da pasta indicada pelo utilizador (por omissão, a pasta de
+    dados ao lado do executável). O ficheiro nunca é criado por omissão e deve
+    ser apagado depois de ser usado.
+    """
+    uf = Path(caminho).expanduser().resolve()
+    uf.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=uf.name + ".", suffix=".tmp", dir=str(uf.parent))
+    tmp_path = Path(tmp)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write((url or "") + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        if os.name != "nt":
+            os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, uf)
+        if os.name != "nt":
+            try:
+                os.chmod(uf, 0o600)
+            except OSError:
+                pass
+    except Exception:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        raise
+    return uf
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -43,13 +80,15 @@ def main(argv: list[str] | None = None) -> int:
     if str(rooth) not in sys.path:
         sys.path.insert(0, str(rooth))
 
-    # Redireciona temporários para dados/tmp o mais cedo possível.
-    from motor.caminhos import configurar_temporarios, dados_dir, app_dir
-    configurar_temporarios()
-    from motor import VERSAO
+    # OPS-02: a consulta de versão é só leitura — nada de dados, tmp ou locks.
     if args.versao:
+        from motor import VERSAO
         print(f"Preparar 3MF {VERSAO}")
         return 0
+
+    # Redireciona temporários para dados/tmp o mais cedo possível.
+    from motor.caminhos import configurar_temporarios, dados_dir
+    configurar_temporarios()
 
     try:
         from servidor import assistente, navegador, pendentes, sessao
@@ -57,62 +96,83 @@ def main(argv: list[str] | None = None) -> int:
         from servidor.http import ServidorLocal
 
         reutilizar = not args.sem_browser and not args.sem_reutilizar
-        if reutilizar:
-            ativa = sessao.viva()
-            if ativa is not None:
-                if args.url_file:
-                    uf = Path(args.url_file).expanduser().resolve()
-                    uf.parent.mkdir(parents=True, exist_ok=True)
-                    uf.write_text(sessao.url_arranque(ativa) + "\n", encoding="utf-8")
-                janela = navegador.abrir_janela(sessao.url_arranque(ativa))
-                if not janela.get("ok"):
-                    _erro_arranque("Já existe uma janela do Preparar 3MF aberta, mas não consegui reabri-la. Fecha a janela antiga e abre o programa outra vez.")
-                    return 1
-                return 0
-            sessao.remover()
 
-        assistente.aplicar_ambiente()
-        rel = migrar_dados(args.migrar_de or None, forcar=args.forcar_migracao)
-        if rel.get("modo") == "migracao":
-            try:
-                (dados_dir() / "logs").mkdir(parents=True, exist_ok=True)
-                with (dados_dir() / "logs" / "arranque.log").open("a", encoding="utf-8") as f:
-                    f.write(f"migracao: origem={rel.get('origem')} tipo={rel.get('origem_tipo')} slots={rel.get('slots')} calibracoes={rel.get('calibracoes')} historico={bool((rel.get('historico') or {}).get('copiado'))}\n")
-            except OSError:
-                pass
-        pendentes.limpar_expirados()
-
-        srv = ServidorLocal(port=args.port, abrir_browser=False)
-        srv.iniciar(abrir=False)
-
-        if not args.sem_browser:
-            sessao.escrever(srv.porta, srv.token)
-        if args.url_file:
-            # Pedido explícito de teste/diagnóstico. O ficheiro contém o token de sessão;
-            # nunca é criado por omissão, nunca vai para logs e deve ser apagado no fim.
-            uf = Path(args.url_file).expanduser().resolve()
-            uf.parent.mkdir(parents=True, exist_ok=True)
-            uf.write_text(srv.url_arranque + "\n", encoding="utf-8")
-            if os.name != "nt":
+        def _arrancar(escrever_sessao: bool):
+            assistente.aplicar_ambiente()
+            rel = migrar_dados(args.migrar_de or None, forcar=args.forcar_migracao)
+            if rel.get("modo") == "migracao":
                 try:
-                    os.chmod(uf, 0o600)
+                    (dados_dir() / "logs").mkdir(parents=True, exist_ok=True)
+                    with (dados_dir() / "logs" / "arranque.log").open("a", encoding="utf-8") as f:
+                        f.write(f"migracao: origem={rel.get('origem')} tipo={rel.get('origem_tipo')} slots={rel.get('slots')} calibracoes={rel.get('calibracoes')} historico={bool((rel.get('historico') or {}).get('copiado'))}\n")
                 except OSError:
                     pass
+            pendentes.limpar_expirados()
+            s = ServidorLocal(port=args.port, abrir_browser=False)
+            s.iniciar(abrir=False)
+            if escrever_sessao:
+                sessao.escrever(s.porta, s.token)
+            if args.url_file:
+                # Pedido explícito de teste/diagnóstico. O ficheiro contém o token
+                # de sessão; nunca é criado por omissão, nunca vai para logs e
+                # deve ser apagado no fim.
+                try:
+                    _gravar_url_file(args.url_file, s.url_arranque)
+                except Exception:
+                    if escrever_sessao:
+                        sessao.remover(porta=s.porta, token=s.token, pid=os.getpid())
+                    raise
+            return s
+
+        def _remover_sessao_obsoleta() -> None:
+            # Remove só a sessão obsoleta que foi lida, nunca uma sessão nova
+            # escrita entretanto por outra instância.
+            stale = sessao.ler()
+            if stale is not None:
+                sessao.remover(porta=stale.get("porta"), token=stale.get("token"), pid=stale.get("pid"))
+
+        def _remover_sessao_do_servidor(s) -> None:
+            # Só remove sessao.json se porta, token e PID forem os desta instância.
+            try:
+                with sessao.lock_instancia(timeout=5.0, descricao="encerramento da aplicação"):
+                    sessao.remover(porta=s.porta, token=s.token, pid=os.getpid())
+            except Exception:
+                sessao.remover(porta=s.porta, token=s.token, pid=os.getpid())
+
+        srv = None
+        if not args.sem_browser:
+            # CON-05: só uma instância normal decide/arranca/escreve sessao.json
+            # de cada vez. O lock é libertado logo após o arranque/escrita.
+            with sessao.lock_instancia(timeout=30.0):
+                if reutilizar:
+                    ativa = sessao.viva()
+                    if ativa is not None:
+                        if args.url_file:
+                            _gravar_url_file(args.url_file, sessao.url_arranque(ativa))
+                        janela = navegador.abrir_janela(sessao.url_arranque(ativa))
+                        if not janela.get("ok"):
+                            _erro_arranque("Já existe uma janela do Preparar 3MF aberta, mas não consegui reabri-la. Fecha a janela antiga e abre o programa outra vez.")
+                            return 1
+                        return 0
+                    _remover_sessao_obsoleta()
+                srv = _arrancar(True)
+        else:
+            srv = _arrancar(False)
 
         if args.sem_browser:
             print("Preparar 3MF — página local protegida (abre este URL no browser; contém o token de sessão):")
             print(srv.url_arranque)
             print("Ctrl+C ou o botão «Sair» na página encerram o servidor.")
-        else:
+            srv.esperar()
+            return 0
+        try:
             janela = navegador.abrir_janela(srv.url_arranque)
             if not janela.get("ok"):
                 _erro_arranque("O servidor local está pronto, mas não consegui abrir a janela do browser. Abre o Edge/Chrome/Firefox e usa o URL local indicado em Avançado > Dados.")
-        try:
             srv.esperar()
             return 0
         finally:
-            if not args.sem_browser:
-                sessao.remover()
+            _remover_sessao_do_servidor(srv)
     except OSError as e:
         _erro_arranque(f"Não foi possível arrancar o servidor local: {e}")
         return 1

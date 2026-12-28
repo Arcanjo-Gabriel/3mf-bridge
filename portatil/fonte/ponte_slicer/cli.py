@@ -1,6 +1,6 @@
 """Ligação direta aos slicers suportados, sem plugin antigo.
 
-O Anycubic Slicer Next e o Bambu Studio são os programas externos. Este módulo:
+O Anycubic Slicer Next, o Bambu Studio e o OrcaSlicer são os programas externos. Este módulo:
 - lê perfis (instalados primeiro, cópia incluída como fallback);
 - chama o CLI do slicer escolhido apenas sobre cópias controladas, para gerar projeto
   e fatiar localmente;
@@ -20,28 +20,24 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import time
 import uuid
 import zipfile
-from datetime import date
 from pathlib import Path
 
+from motor import VERSAO
 from motor.caminhos import dados_dir, recursos_dir
 from motor.cores import normalizar_cor
+from motor.dominio import BED_KEYS
 from motor.erros import ErroPreparacao
+from motor.hashing import sha256_ficheiro
+from motor.numeros import num_percentual
 from .catalogo import KINDS, PresetStore
 from .marcas import fonte_perfis, marca_de_impressora, obter_marca
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-MODEL_SUFFIXES = {".stl", ".3mf"}
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 _SETTING_KEY = re.compile(r"[a-z][a-z0-9_]*")
-BED_KEYS = {
-    "Cool Plate": "cool_plate_temp", "Engineering Plate": "eng_plate_temp", "High Temp Plate": "hot_plate_temp",
-    "Textured PEI Plate": "textured_plate_temp", "Textured Cool Plate": "textured_cool_plate_temp",
-    "Supertack Plate": "supertack_plate_temp",
-}
 _GCODE_ENTRY = re.compile(r"Metadata/plate_\d+\.gcode(\.md5|\.metadata)?")
 _IDENTITY = {
     "different_settings_to_system", "inherits", "name", "from", "version", "setting_id",
@@ -144,12 +140,7 @@ def _texto(v) -> str:
 
 
 def _num(v, padrao=None):
-    try:
-        if isinstance(v, list):
-            v = v[0] if v else None
-        return float(str(v).strip().rstrip("%"))
-    except (TypeError, ValueError):
-        return padrao
+    return num_percentual(v, padrao)
 
 
 def set_value(cfg: dict, key: str, value) -> None:
@@ -384,12 +375,6 @@ def consultar_lote(consultas: list[dict], perfil_dir: str | None = None, marca=N
 
 
 # ---- G-code stats -------------------------------------------------------
-def _fmt_dur(seconds: float) -> str:
-    s = int(round(seconds))
-    h, m, s = s // 3600, s % 3600 // 60, s % 60
-    return f"{h}h {m}m {s}s" if h else (f"{m}m {s}s" if m else f"{s}s")
-
-
 def _ler_config_gcode(path: Path) -> dict[str, str]:
     cfg, dentro = {}, False
     try:
@@ -598,13 +583,6 @@ def _strip_gcode(src: Path, dst: Path) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def _plates_do_dir(out: Path) -> list[dict]:
-    plates = []
-    for g in sorted(out.glob("plate_*.gcode")):
-        plates.append({"gcode": str(g), **gcode_stats(g)})
-    return plates
-
-
 # ---- fallback: perfis + geometria, sem CLI ------------------------------
 def _texto_projeto(v):
     if isinstance(v, bool):
@@ -739,7 +717,7 @@ def _modelo_3mf_de_stl(path: Path) -> str:
     t = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in faces)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
-            '<metadata name="Application">Preparar 3MF 0.7.1</metadata>'
+            f'<metadata name="Application">Preparar 3MF {VERSAO}</metadata>'
             f'<resources><object id="1" type="model" name="{nome}"><mesh><vertices>{v}</vertices>'
             f'<triangles>{t}</triangles></mesh></object></resources>'
             '<build><item objectid="1"/></build></model>')
@@ -988,12 +966,7 @@ def fatiar_teste(caminho_3mf: str | Path, output_dir: str | Path, output_name: s
 
 
 def _hash(path: Path) -> str:
-    import hashlib
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for b in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(b)
-    return h.hexdigest()
+    return sha256_ficheiro(path)
 
 
 def abrir_no_slicer(caminho_3mf: str | Path, perfil_dir: str | None = None, marca: str | None = None) -> dict:

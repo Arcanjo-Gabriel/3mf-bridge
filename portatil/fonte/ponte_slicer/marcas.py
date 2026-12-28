@@ -3,14 +3,14 @@
 Cada marca indica o slicer que a representa, onde procurar o executável e os
 perfis oficiais instalados localmente, e que materiais/bicos são suportados.
 A Anycubic mantém o comportamento histórico e é a omissão; a Bambu Studio lê
-os perfis BBL instalados no computador (não são redistribuídos no pacote).
+os perfis BBL instalados no computador e o OrcaSlicer lê os seus perfis
+oficiais (não são redistribuídos no pacote).
 """
 
 from __future__ import annotations
 
 import os
 import shutil
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 

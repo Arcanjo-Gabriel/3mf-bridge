@@ -13,15 +13,15 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
 from pathlib import Path
 
 from .caminhos import dados_dir
 from .erros import ErroPreparacao
 from .preparar import _sha_file
+from .tempo import agora_iso
 
 def _agora() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return agora_iso()
 
 
 def _mesmo_caminho(a: str | Path, b: str | Path) -> bool:

@@ -1,13 +1,13 @@
 """Comparação de tempo e consumo por fatiamento local antes/depois.
 
-O Slicer Next é chamado pelo CLI sobre cópias controladas na pasta de cache
-da aplicação. Nada é enviado para a impressora. Sem Slicer, a comparação fica
-indisponível e a proposta continua a ser mostrada com o aviso respetivo.
+O slicer da marca (Slicer Next, Bambu Studio ou OrcaSlicer) é chamado pelo CLI
+sobre cópias controladas na pasta de cache da aplicação. Nada é enviado para a
+impressora. Sem Slicer, a comparação fica indisponível e a proposta continua a
+ser mostrada com o aviso respetivo.
 """
 
 from __future__ import annotations
 
-import copy
 import re
 import shutil
 import uuid
@@ -16,26 +16,33 @@ from pathlib import Path
 from motor.caminhos import dados_dir
 from motor.cores import normalizar_cor
 from motor.erros import ErroPreparacao
-from motor.preparar import _escrever_3mf, _sha_file
+from motor.preparar import _escrever_3mf
 
 
 def _segundos(texto) -> float | None:
     if not isinstance(texto, str):
         return None
-    total = 0
+    bruto = texto.strip()
+    sinal = 1.0
+    if bruto[:1] in ("-", "−"):
+        sinal = -1.0
+        bruto = bruto[1:]
+    total = 0.0
     achou = False
-    for valor, unidade in re.findall(r"(\d+(?:\.\d+)?)\s*([hms])", texto):
+    for valor, unidade in re.findall(r"(\d+(?:\.\d+)?)\s*([dhms])", bruto, re.IGNORECASE):
         achou = True
-        total += float(valor) * {"h": 3600, "m": 60, "s": 1}[unidade]
-    return total if achou else None
+        total += float(valor) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[unidade.lower()]
+    return sinal * total if achou else None
 
 
 def _texto_tempo(seg: float | None) -> str:
     if seg is None:
         return "—"
     seg = int(round(seg))
+    sinal = "-" if seg < 0 else ""
+    seg = abs(seg)
     h, m, s = seg // 3600, seg % 3600 // 60, seg % 60
-    return f"{h}h {m}m {s}s" if h else (f"{m}m {s}s" if m else f"{s}s")
+    return sinal + (f"{h}h {m}m {s}s" if h else (f"{m}m {s}s" if m else f"{s}s"))
 
 
 def _gramas(valor) -> float | None:

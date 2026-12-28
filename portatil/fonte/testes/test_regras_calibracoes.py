@@ -15,7 +15,9 @@ DADOS = RAIZ / "dados-base"
 sys.path.insert(0, str(RAIZ))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ambiente import confirmar, preparar_ambiente  # noqa: E402
+from ambiente import (  # noqa: E402
+    confirmar, preparar_ambiente, slots_pla_plus_025_anycubic, slots_vermelho_azul_anycubic,
+)
 
 preparar_ambiente("p3mf-regras-")
 
@@ -28,15 +30,6 @@ from motor.erros import ErroPreparacao  # noqa: E402
 from motor.preparar import _compat_material, _ler_config_3mf, _sha_file, aplicar, propor, validar  # noqa: E402
 from motor.regras import carregar_regras, ler_yaml  # noqa: E402
 
-SLOTS_CERTOS = [
-    {"nome": "vermelho", "marca": "Anycubic", "cor": "#c83232", "material": "PLA"},
-    {"nome": "azul", "marca": "Anycubic", "cor": "#2855d8", "material": "PETG"},
-    {"nome": "", "cor": "", "material": ""}, {"nome": "", "cor": "", "material": ""},
-]
-SLOTS_PLA_PLUS_025 = [
-    {"nome": "PLA+ calibrado", "marca": "Anycubic", "cor": "#000000", "material": "PLA+"},
-    {"nome": "", "cor": "", "material": ""}, {"nome": "", "cor": "", "material": ""}, {"nome": "", "cor": "", "material": ""},
-]
 CALIBRACAO = {
     "slot": 1, "nome": "PLA+ preto 0.25 medido", "material": "PLA+", "bico_mm": "0.25",
     "temperatura_c": 225, "temperatura_primeira_camada_c": 230, "flow_ratio": 0.95,
@@ -64,7 +57,8 @@ class RegrasYAML(unittest.TestCase):
             f = Path(d) / "regras.yaml"
             texto = (DADOS / "regras.yaml").read_text(encoding="utf-8")
             f.write_text(texto.replace("delta_e_maximo: 10", "delta_e_maximo: 3"), encoding="utf-8")
-            slots = [dict(SLOTS_CERTOS[0], cor="#d84040"), SLOTS_CERTOS[1], SLOTS_CERTOS[2], SLOTS_CERTOS[3]]
+            base = slots_vermelho_azul_anycubic(vazios_com_chaves=True)
+            slots = [dict(base[0], cor="#d84040"), *base[1:]]
             with patch.dict(os.environ, {"DSH_3MF_REGRAS": str(f)}):
                 r = analisar(str(RAIZ / "amostras" / "bambu-multicor-pintado.3mf"), slots, "0.4", "funcional")
             self.assertFalse(r["cores"]["correspondencias"][0]["correspondencia_suficiente"])
@@ -232,7 +226,7 @@ class Calibracoes(unittest.TestCase):
             ref = self._referencia(material="PLA+", bico="0.25")
             ref["bobina_cor"] = "#000000"
             guardar_calibracao(ref)
-            r = analisar(str(RAIZ / "amostras" / "cubo.stl"), SLOTS_PLA_PLUS_025, "0.25", "funcional")
+            r = analisar(str(RAIZ / "amostras" / "cubo.stl"), slots_pla_plus_025_anycubic(), "0.25", "funcional")
             self.assertNotIn("plaper-025-bloqueado", {b["codigo"] for b in r["bloqueios"]})
             rec = r["recomendacoes_stl"]
             self.assertTrue(rec["disponivel"], rec.get("motivo"))
@@ -246,11 +240,11 @@ class Calibracoes(unittest.TestCase):
 
     def test_plaper_025_so_desbloqueia_com_calibracao_aceite_do_slot(self):
         with patch.dict(os.environ, {"DSH_3MF_CALIBRACOES": str(self.arquivo)}):
-            r0 = analisar(str(RAIZ / "amostras" / "cubo.stl"), SLOTS_PLA_PLUS_025, "0.25", "funcional")
+            r0 = analisar(str(RAIZ / "amostras" / "cubo.stl"), slots_pla_plus_025_anycubic(), "0.25", "funcional")
             self.assertIn("plaper-025-bloqueado", {b["codigo"] for b in r0["bloqueios"]})
             self.assertFalse(r0["recomendacoes_stl"]["disponivel"])
             c = guardar_calibracao(CALIBRACAO)
-            r1 = analisar(str(RAIZ / "amostras" / "cubo.stl"), SLOTS_PLA_PLUS_025, "0.25", "funcional")
+            r1 = analisar(str(RAIZ / "amostras" / "cubo.stl"), slots_pla_plus_025_anycubic(), "0.25", "funcional")
             self.assertNotIn("plaper-025-bloqueado", {b["codigo"] for b in r1["bloqueios"]})
             rec = r1["recomendacoes_stl"]
             self.assertTrue(rec["disponivel"], rec.get("motivo"))
@@ -273,7 +267,7 @@ class PLAplus025FimAFim(unittest.TestCase):
         cls.amostra = RAIZ / "amostras" / "cubo.stl"
         cls.hash_antes = _sha_file(cls.amostra)
         cls.calibracao = guardar_calibracao(CALIBRACAO)
-        cls.plano = propor(str(cls.amostra), SLOTS_PLA_PLUS_025, "0.25", "funcional")
+        cls.plano = propor(str(cls.amostra), slots_pla_plus_025_anycubic(), "0.25", "funcional")
         cls.plano_path = cls.dir / "plano.json"
         cls.plano_path.write_text(json.dumps(cls.plano, ensure_ascii=False), encoding="utf-8")
         cls.aplicacao = aplicar(str(cls.plano_path), str(cls.dir / "saida"), confirmacao=confirmar(cls.plano_path))
@@ -330,7 +324,8 @@ class Calibracao3MF(unittest.TestCase):
             "fonte": "Teste automatizado de calibração 3MF", "data": "2026-12-26", "aceite": True,
             "bobina_marca": "Anycubic", "bobina_cor": "#c83232",
         })
-        cls.plano = propor(str(cls.amostra), SLOTS_CERTOS, "0.4", "funcional")
+        cls.plano = propor(str(cls.amostra),
+                           slots_vermelho_azul_anycubic(vazios_com_chaves=True), "0.4", "funcional")
         cls.plano_path = cls.dir / "plano.json"
         cls.plano_path.write_text(json.dumps(cls.plano, ensure_ascii=False), encoding="utf-8")
         cls.aplicacao = aplicar(str(cls.plano_path), str(cls.dir / "saida"), confirmacao=confirmar(cls.plano_path))

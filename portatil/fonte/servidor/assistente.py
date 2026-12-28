@@ -14,16 +14,17 @@ from __future__ import annotations
 
 import json
 import os
-import tempfile
-from datetime import datetime, timezone
 from pathlib import Path
 
+from ia.cliente import AUSENTE, ler_json_ficheiro
 from motor.caminhos import dados_dir
 from motor.erros import ErroPreparacao
+from motor.ficheiro import escrever_texto_atomico
 from motor.impressoras import (
     BICOS_SUPORTADOS, IMPRESSORA_PADRAO, IMPRESSORA_PADRAO_ROTULO, base_slicer,
     bicos_para, bicos_suportados, listar_disponiveis, marca_id, marcas_disponiveis, rotulo,
 )
+from motor.tempo import agora_iso
 from ponte_slicer.marcas import marca_de_impressora, normalizar_marca, obter_marca
 
 BICOS = BICOS_SUPORTADOS
@@ -40,7 +41,7 @@ _EXE_APLICADO: dict[str, str] = {}
 
 
 def _agora() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return agora_iso()
 
 
 def caminho() -> Path:
@@ -68,27 +69,12 @@ def _padrao() -> dict:
 
 
 def _ler_json(p: Path):
-    try:
-        return json.loads(p.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return None
+    return ler_json_ficheiro(p, AUSENTE, codigo="assistente-corrompido",
+                             descricao="ficheiro do assistente (assistente.json)")
 
 
 def _escrever_atomico(p: Path, texto: str) -> None:
-    p.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=p.name + ".", suffix=".tmp", dir=str(p.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(texto)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, p)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    escrever_texto_atomico(p, texto)
 
 
 def _normalizar_exes(obj: dict, cfg: dict) -> dict[str, str]:
@@ -109,6 +95,14 @@ def _normalizar_exes(obj: dict, cfg: dict) -> dict[str, str]:
 def ler() -> dict:
     cfg = _padrao()
     obj = _ler_json(caminho())
+    if obj is AUSENTE:
+        obj = None
+    elif not isinstance(obj, dict):
+        raise ErroPreparacao(
+            "assistente-corrompido",
+            "O ficheiro assistente.json existe mas não contém um objeto JSON; "
+            "não foi substituído por valores por omissão.",
+        )
     if isinstance(obj, dict):
         for k in ("concluido", "impressora", "impressora_id", "marca", "marca_id", "backend", "slicer",
                   "perfil_id", "bico_mm", "slicer_exe", "criado_em", "atualizado_em"):

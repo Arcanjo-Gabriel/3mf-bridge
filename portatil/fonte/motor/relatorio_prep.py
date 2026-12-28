@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from html import escape as _esc_html
 from xml.sax.saxutils import escape as _esc_xml
 
+from .erros import ErroPreparacao
+
 _CORES = [
     (78, 121, 167), (242, 142, 43), (89, 161, 79), (225, 87, 89),
     (155, 126, 184), (255, 157, 167), (118, 183, 178), (156, 117, 95),
@@ -280,13 +282,6 @@ class _PaginaCheia(Exception):
     pass
 
 
-def _secao_pdf(pagina: _PaginaPDF, titulo: str, linhas: list[str], tamanho: float = 9.5):
-    pagina.texto(titulo, 13.0, True, (0.12, 0.24, 0.42), espaco_antes=8.0)
-    for linha in linhas:
-        pagina.texto(linha, tamanho)
-    pagina.regra()
-
-
 def pdf_relatorio(ctx: dict, preview: dict | None = None) -> bytes:
     """Gera um PDF 1.4 mínimo, imprimível, com texto e preview vetorial."""
     paginas: list[_PaginaPDF] = []
@@ -299,16 +294,19 @@ def pdf_relatorio(ctx: dict, preview: dict | None = None) -> bytes:
         estado["pagina"] = novo
         return novo
 
-    def seguro(fn, *args, **kwargs):
-        for _ in range(12):
-            try:
-                return fn(estado["pagina"], *args, **kwargs)
-            except _PaginaCheia:
-                nova_pagina()
-        return None
-
-    def texto(texto, *args, **kwargs):
-        return seguro(lambda pg, t, *a, **k: pg.texto(t, *a, **k), texto, *args, **kwargs)
+    def texto(valor, tamanho: float = 10.0, negrito: bool = False,
+              cor=(0.1, 0.1, 0.1), espaco_antes: float = 0.0):
+        """Escreve texto paginando linha a linha (nunca descarta o resto)."""
+        largura = estado["pagina"].largura - 2 * estado["pagina"].margem
+        linhas = _linhas_pdf(str(valor), largura, tamanho)
+        for i, linha in enumerate(linhas):
+            while True:
+                try:
+                    estado["pagina"].texto(linha, tamanho, negrito, cor,
+                                           espaco_antes if i == 0 else 0.0)
+                    break
+                except _PaginaCheia:
+                    nova_pagina()
 
     pg0 = paginas[0]
     pg0.texto(ctx.get("titulo") or "Relatório de preparação", 18.0, True, (0.12, 0.24, 0.42))
@@ -317,7 +315,19 @@ def pdf_relatorio(ctx: dict, preview: dict | None = None) -> bytes:
     pg0.regra()
 
     def secao(titulo, linhas, tamanho=9.5):
-        seguro(_secao_pdf, titulo, linhas, tamanho)
+        texto(titulo, 13.0, True, (0.12, 0.24, 0.42), espaco_antes=8.0)
+        for linha in linhas:
+            largura = estado["pagina"].largura - 2 * estado["pagina"].margem
+            for ln in _linhas_pdf(str(linha), largura, tamanho):
+                while True:
+                    try:
+                        estado["pagina"].texto(ln, tamanho)
+                        break
+                    except _PaginaCheia:
+                        nova_pagina()
+                        estado["pagina"].texto(f"{titulo} (continuação)", 13.0, True,
+                                               (0.12, 0.24, 0.42), espaco_antes=8.0)
+        estado["pagina"].regra()
 
     if ctx.get("identificacao"):
         secao("Identificação", [f"{k}: {v}" for k, v in ctx["identificacao"]])
@@ -335,14 +345,25 @@ def pdf_relatorio(ctx: dict, preview: dict | None = None) -> bytes:
             )
         secao("Planos de corte e conectores", linhas)
     if preview:
-        def desenhar_pg(pg):
+        def desenhar_pg():
+            pg = estado["pagina"]
             pg.texto("Pré-visualização 3D", 13.0, True, (0.12, 0.24, 0.42), espaco_antes=8.0)
             pg.poligonos(preview)
             legenda = " · ".join(f"Parte {p['indice']} ({p.get('papel_conectores') or 'sem conectores'})"
                                  for p in preview.get("partes") or [])
             pg.texto(legenda, 8.5, False, (0.35, 0.37, 0.4))
             pg.regra()
-        seguro(desenhar_pg)
+        try:
+            desenhar_pg()
+        except _PaginaCheia:
+            nova_pagina()
+            try:
+                desenhar_pg()
+            except _PaginaCheia as e:
+                raise ErroPreparacao(
+                    "relatorio-invalido",
+                    "A pré-visualização 3D não cabe numa página do relatório; o PDF não foi gerado truncado.",
+                ) from e
     if ctx.get("partes"):
         linhas = []
         for p in ctx["partes"]:
@@ -361,12 +382,18 @@ def pdf_relatorio(ctx: dict, preview: dict | None = None) -> bytes:
     if ctx.get("avisos"):
         secao("Avisos e limitações", [f"— {a}" for a in ctx["avisos"]])
     if ctx.get("checklist"):
-        def checklist_pg(pg):
-            pg.texto("Checklist de impressão (marcar à mão)", 13.0, True, (0.12, 0.24, 0.42), espaco_antes=8.0)
-            for item in ctx["checklist"]:
-                pg.checkbox(item)
-            pg.regra()
-        seguro(checklist_pg)
+        titulo_checklist = "Checklist de impressão (marcar à mão)"
+        texto(titulo_checklist, 13.0, True, (0.12, 0.24, 0.42), espaco_antes=8.0)
+        for item in ctx["checklist"]:
+            while True:
+                try:
+                    estado["pagina"].checkbox(str(item))
+                    break
+                except _PaginaCheia:
+                    nova_pagina()
+                    estado["pagina"].texto("Checklist de impressão (continuação)", 13.0, True,
+                                           (0.12, 0.24, 0.42), espaco_antes=8.0)
+        estado["pagina"].regra()
 
     # garante que existe pelo menos uma página e fecha as páginas
     for i, pg in enumerate(paginas, 1):
@@ -520,6 +547,13 @@ def html_relatorio(ctx: dict, preview: dict | None = None) -> str:
         "suportes, a primeira camada e o encaixe físico antes de imprimir a peça final.</div>",
         "</div></body></html>",
     ])
+
+
+def renderizar_relatorio(ctx: dict, preview: dict | None, formato: str, nome_base: str):
+    """Renderiza o relatório em PDF ou HTML (omissão) e devolve (corpo, tipo, nome)."""
+    if str(formato).lower() == "pdf":
+        return pdf_relatorio(ctx, preview), "application/pdf", f"{nome_base}.pdf"
+    return html_relatorio(ctx, preview), "text/html; charset=utf-8", f"{nome_base}.html"
 
 
 def agora_iso() -> str:

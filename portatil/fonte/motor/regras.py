@@ -18,10 +18,10 @@ import re
 from pathlib import Path
 
 from .caminhos import dados_dir
+from .dominio import BICOS as _BICOS
 from .erros import ErroPreparacao
 
 _CACHE: dict[str, tuple[tuple[int, int], dict]] = {}
-_BICOS = ("0.25", "0.4", "0.6")
 _INT_RE = re.compile(r"^[+-]?\d+$")
 _FLOAT_RE = re.compile(r"^[+-]?(?:\d+\.\d*|\.\d+|\d+[eE][+-]?\d+|\d+\.\d*[eE][+-]?\d+)$")
 _ID_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
@@ -97,7 +97,10 @@ def _quando_aspas(valor: str):
                 return json.loads(valor)
             except ValueError as e:
                 raise _erro(f"texto entre aspas inválido: {valor[:60]!r}.") from e
-        return valor[1:-1].replace("''", "'")
+        interior = valor[1:-1]
+        if "'" in interior.replace("''", ""):
+            raise _erro(f"texto entre aspas simples inválido: {valor[:60]!r}.")
+        return interior.replace("''", "'")
     return None
 
 
@@ -108,6 +111,8 @@ def _escalar(valor: str):
     citado = _quando_aspas(valor)
     if citado is not None:
         return citado
+    if valor[:1] in ("'", '"'):
+        raise _erro(f"texto entre aspas inválido ou por fechar: {valor[:60]!r}.")
     baixo = valor.lower()
     if baixo in ("true", "sim", "yes", "on"):
         return True
@@ -270,7 +275,8 @@ def _sequencia(linhas, i: int, indent: int):
             if i < len(linhas) and linhas[i][0] > indent:
                 continua, i = _mapa(linhas, i, linhas[i][0])
                 if not isinstance(continua, dict):
-                    raise _erro(f"linha {linhas[i][2]}: não foi possível ler o mapa da lista.")
+                    numero_linha = linhas[i][2] if i < len(linhas) else linhas[-1][2]
+                    raise _erro(f"linha {numero_linha}: não foi possível ler o mapa da lista.")
                 for k, v in continua.items():
                     if k in item:
                         raise _erro(f"chave repetida {k!r} num item de lista.")
@@ -367,7 +373,8 @@ def _validar(bruto: dict) -> dict:
         normalizado = {"rotulo": rotulo, "nota": nota, "camadas": camadas}
         for campo in ("paredes_min", "camadas_superiores_min", "camadas_inferiores_min", "preenchimento_min_pct"):
             if campo in obj and obj[campo] is not None:
-                normalizado[campo] = _numero(obj[campo], f"stl.objetivos.{nome}.{campo}", minimo=0, maximo=1000)
+                maximo = 100 if campo == "preenchimento_min_pct" else 1000
+                normalizado[campo] = _numero(obj[campo], f"stl.objetivos.{nome}.{campo}", minimo=0, maximo=maximo)
         objetivos[nome] = normalizado
     if not objetivos:
         raise _erro("stl.objetivos tem de ter pelo menos um objetivo.")

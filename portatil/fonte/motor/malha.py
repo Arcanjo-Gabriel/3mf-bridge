@@ -9,14 +9,14 @@ arestas, que é o critério usado antes de passar ao slicer.
 from __future__ import annotations
 
 import math
-import re
 import struct
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from xml.etree import ElementTree as ET
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import quoteattr
 
+from . import VERSAO, leitura
+from . import limites as _limites
 from .erros import ErroPreparacao
 
 CASAS_PADRAO = 5
@@ -31,6 +31,15 @@ _FATOR_UNIDADE = {
 }
 
 
+def fator_unidade_3mf(raiz) -> tuple[str, float]:
+    """Lê ``unit`` de um ``<model>`` e devolve (unidade, fator para mm)."""
+    unidade = str(raiz.attrib.get("unit", "millimeter")).strip().lower()
+    fator = _FATOR_UNIDADE.get(unidade)
+    if fator is None:
+        raise ErroPreparacao("3mf-unidade-nao-suportada", f"Unidade 3MF não suportada: {unidade!r}.")
+    return unidade, fator
+
+
 @dataclass
 class Malha:
     vertices: list[tuple[float, float, float]]
@@ -38,13 +47,6 @@ class Malha:
     # Atributos 3MF por triângulo (ex.: paint_color), alinhados a ``triangulos``.
     # ``None`` significa malha sem atributos (STL/simple 3MF).
     atributos: list[dict[str, str] | None] | None = None
-
-    def copia(self) -> "Malha":
-        attrs = None
-        if self.atributos is not None:
-            attrs = [dict(a) if isinstance(a, dict) else None for a in self.atributos]
-        return Malha(list(self.vertices), list(self.triangulos), attrs)
-
 
 def _chave(p: tuple[float, float, float], casas: int = CASAS_PADRAO) -> tuple[float, float, float]:
     return (round(float(p[0]), casas), round(float(p[1]), casas), round(float(p[2]), casas))
@@ -174,6 +176,16 @@ def validar_malha(malha: Malha) -> dict:
             "erros": ["A malha não tem triângulos utilizáveis."],
             "nota": "Verificação topológica (arestas e leque de vértice); não deteta auto-interseções.",
         }
+    if len(tris) > MAX_TRIANGULOS:
+        return {
+            "valida": False, "estanque": False, "manifold": False, "manifold_arestas": False,
+            "manifold_vertices": False, "orientacao_consistente": False, "orientacao_invertida": False,
+            "arestas_abertas": 0, "arestas_nao_manifold": 0, "arestas_inconsistentes": 0,
+            "vertices_nao_manifold": 0, "triangulos": len(tris), "vertices": len(verts), "arestas": 0,
+            "componentes": 0, "volume_mm3": 0.0, "area_mm2": 0.0,
+            "erros": [f"A malha tem {len(tris)} triângulos, acima do limite de validação de {MAX_TRIANGULOS}."],
+            "nota": "Validação recusada antes de percorrer a malha por exceder o limite de triângulos.",
+        }
     arestas: dict[tuple[int, int], list[tuple[int, int, int]]] = {}
     incidencia: dict[int, list[int]] = {}
     area = 0.0
@@ -196,41 +208,43 @@ def validar_malha(malha: Malha) -> dict:
             if not (u1 == v2 and v1 == u2):
                 inconsistentes.append(k)
     vertices_nao_manifold: list[int] = []
-    for vid, lista in incidencia.items():
-        if len(lista) <= 1:
-            continue
-        por_aresta: dict[int, list[int]] = {}
-        for ti in lista:
-            a, b, c = tris[ti]
-            for u, w in ((a, b), (b, c), (c, a)):
-                if u == vid:
-                    outro = w
-                elif w == vid:
-                    outro = u
-                else:
-                    continue
-                por_aresta.setdefault(outro, []).append(ti)
-        adj: dict[int, set[int]] = {ti: set() for ti in lista}
-        for outros in por_aresta.values():
-            for t1 in outros:
-                for t2 in outros:
-                    if t1 != t2:
-                        adj[t1].add(t2)
-        vistos: set[int] = set()
-        componentes_v = 0
-        for ti in lista:
-            if ti in vistos:
+    # Com arestas não-manifold a malha já é inválida; não vale a pena analisar
+    # leques de vértice (o caso patológico que antes era O(k²)).
+    if not nao_manifold:
+        for vid, lista in incidencia.items():
+            if len(lista) <= 1:
                 continue
-            componentes_v += 1
-            pilha = [ti]
-            while pilha:
-                atual = pilha.pop()
-                if atual in vistos:
-                    continue
-                vistos.add(atual)
-                pilha.extend(adj[atual] - vistos)
-        if componentes_v > 1:
-            vertices_nao_manifold.append(vid)
+            por_aresta: dict[int, list[int]] = {}
+            for ti in lista:
+                a, b, c = tris[ti]
+                for u, w in ((a, b), (b, c), (c, a)):
+                    if u == vid:
+                        outro = w
+                    elif w == vid:
+                        outro = u
+                    else:
+                        continue
+                    por_aresta.setdefault(outro, []).append(ti)
+            # Union-find local sobre os triângulos incidentes: cada aresta que
+            # contém `vid` liga todos os triângulos que a partilham, em O(k).
+            pai_local = {ti: ti for ti in lista}
+
+            def achar_local(x: int) -> int:
+                while pai_local[x] != x:
+                    pai_local[x] = pai_local[pai_local[x]]
+                    x = pai_local[x]
+                return x
+
+            for outros in por_aresta.values():
+                if len(outros) > 1:
+                    raiz = achar_local(outros[0])
+                    for t in outros[1:]:
+                        rt = achar_local(t)
+                        if rt != raiz:
+                            pai_local[rt] = raiz
+            componentes_v = len({achar_local(ti) for ti in lista})
+            if componentes_v > 1:
+                vertices_nao_manifold.append(vid)
     # Componentes ligados por arestas.
     pai = list(range(len(verts)))
 
@@ -277,62 +291,22 @@ def validar_malha(malha: Malha) -> dict:
         "triangulos": len(tris), "vertices": len(verts), "arestas": len(arestas),
         "componentes": componentes, "volume_mm3": round(abs(vol), 3), "volume_assinado_mm3": round(vol, 3),
         "area_mm2": round(area, 3), "erros": erros,
+        "verificacao_leque_vertices": "completa" if not nao_manifold else "omitida-devido-a-arestas-nao-manifold",
         "nota": "Verificação topológica (arestas e leque de vértice); não deteta auto-interseções.",
     }
 
 
 # ---- leitura ---------------------------------------------------------------
 
-def _ler_stl_texto(texto: str) -> Malha:
-    verts = re.findall(r"(?im)^\s*vertex\s+(\S+)\s+(\S+)\s+(\S+)\s*$", texto)
-    if not verts or len(verts) % 3:
-        raise ErroPreparacao("stl-invalido", "STL ASCII inválido: não encontrei triângulos completos.")
-    pontos: list[tuple[float, float, float]] = []
-    for token in verts:
-        try:
-            p = (float(token[0]), float(token[1]), float(token[2]))
-        except ValueError as e:
-            raise ErroPreparacao("stl-invalido", "O STL ASCII contém coordenadas inválidas.") from e
-        if not all(math.isfinite(v) for v in p):
-            raise ErroPreparacao("stl-nao-finito", "O STL contém coordenadas não finitas.")
-        pontos.append(p)
-    faces = [(i, i + 1, i + 2) for i in range(0, len(pontos), 3)]
-    return normalizar(pontos, faces)
-
-
 def ler_stl(caminho: str | Path) -> Malha:
     path = Path(caminho)
-    try:
-        dados = path.read_bytes()
-    except OSError as e:
-        raise ErroPreparacao("ficheiro-inexistente", f"Não foi possível ler o STL: {path}") from e
-    if not dados:
-        raise ErroPreparacao("ficheiro-vazio", "O STL está vazio.")
-    if len(dados) >= 84:
-        n = struct.unpack_from("<I", dados, 80)[0]
-        if n > 0 and 84 + 50 * n == len(dados):
-            if n > MAX_TRIANGULOS:
-                raise ErroPreparacao("stl-gigante", f"O STL tem {n} triângulos, acima do limite de {MAX_TRIANGULOS}.")
-            pontos: list[tuple[float, float, float]] = []
-            faces: list[tuple[int, int, int]] = []
-            for i in range(n):
-                vals = struct.unpack_from("<12f", dados, 84 + 50 * i)
-                for k in (3, 6, 9):
-                    p = (float(vals[k]), float(vals[k + 1]), float(vals[k + 2]))
-                    if not all(math.isfinite(v) for v in p):
-                        raise ErroPreparacao("stl-nao-finito", "O STL binário contém coordenadas não finitas.")
-                    pontos.append(p)
-                faces.append((3 * i, 3 * i + 1, 3 * i + 2))
-            return normalizar(pontos, faces)
-    for codificacao in ("utf-8", "latin-1"):
-        try:
-            texto = dados.decode(codificacao)
-            break
-        except UnicodeDecodeError:
-            continue
-    else:
-        raise ErroPreparacao("stl-invalido", "Não reconheci o STL como binário ou ASCII.")
-    return _ler_stl_texto(texto)
+    formato = leitura.detectar_formato_stl(path)
+    pontos: list[tuple[float, float, float]] = []
+    faces: list[tuple[int, int, int]] = []
+    for i, tri in enumerate(leitura.iterar_triangulos_stl(path, formato, _limites.MAX_TRIANGULOS_STL)):
+        pontos.extend(tri)
+        faces.append((3 * i, 3 * i + 1, 3 * i + 2))
+    return normalizar(pontos, faces)
 
 
 def _tag(nome: str) -> str:
@@ -369,24 +343,18 @@ def ler_3mf_simples(caminho: str | Path) -> tuple[Malha, dict]:
     é simples e nada de autoral se perde.
     """
     path = Path(caminho)
-    try:
-        z = zipfile.ZipFile(path)
-    except (OSError, zipfile.BadZipFile) as e:
-        raise ErroPreparacao("3mf-invalido", "O ficheiro não é um 3MF (ZIP) válido.") from e
+    z, membros = leitura.ler_zip(path)
     with z:
-        nomes = set(z.namelist())
+        nomes = set(membros)
         principal = None
         if "_rels/.rels" in nomes:
-            try:
-                rels = ET.fromstring(z.read("_rels/.rels"))
-                for rel in rels:
-                    if _tag(rel.tag) == "Relationship" and str(rel.attrib.get("Type", "")).endswith("/3dmodel"):
-                        alvo = str(rel.attrib.get("Target", "")).lstrip("/")
-                        if alvo in nomes:
-                            principal = alvo
-                            break
-            except ET.ParseError:
-                pass
+            rels = leitura.ler_xml_membro(z, "_rels/.rels")
+            for rel in rels:
+                if _tag(rel.tag) == "Relationship" and str(rel.attrib.get("Type", "")).endswith("/3dmodel"):
+                    alvo = str(rel.attrib.get("Target", "")).lstrip("/")
+                    if alvo in nomes:
+                        principal = alvo
+                        break
         if principal is None:
             principal = "3D/3dmodel.model"
         if principal not in nomes:
@@ -397,16 +365,10 @@ def ler_3mf_simples(caminho: str | Path) -> tuple[Malha, dict]:
                 "3mf-composto-nao-suportado",
                 "O 3MF tem vários ficheiros de modelo (objetos compostos). Para dividir, exporta primeiro um STL ou um 3MF simples com uma única malha.",
             )
-        try:
-            raiz = ET.fromstring(z.read(principal))
-        except (ET.ParseError, KeyError) as e:
-            raise ErroPreparacao("3mf-invalido", "O modelo 3MF não é XML válido.") from e
+        raiz = leitura.ler_xml_membro(z, principal)
         if _tag(raiz.tag) != "model":
             raise ErroPreparacao("3mf-invalido", "O 3MF não tem um elemento <model>.")
-        unidade = str(raiz.attrib.get("unit", "millimeter")).lower()
-        fator = _FATOR_UNIDADE.get(unidade)
-        if fator is None:
-            raise ErroPreparacao("3mf-unidade-nao-suportada", f"Unidade 3MF não suportada: {unidade!r}.")
+        unidade, fator = fator_unidade_3mf(raiz)
         recursos = None
         build = None
         for filho in raiz:
@@ -468,15 +430,18 @@ def ler_3mf_simples(caminho: str | Path) -> tuple[Malha, dict]:
                         continue
                     try:
                         p = (
-                            float(v.attrib["x"]) * fator,
-                            float(v.attrib["y"]) * fator,
-                            float(v.attrib["z"]) * fator,
+                            float(v.attrib["x"]),
+                            float(v.attrib["y"]),
+                            float(v.attrib["z"]),
                         )
                     except (KeyError, ValueError) as e:
                         raise ErroPreparacao("3mf-invalido", "O 3MF contém vértices inválidos.") from e
                     if not all(math.isfinite(x) for x in p):
                         raise ErroPreparacao("3mf-nao-finito", "O 3MF contém coordenadas não finitas.")
-                    vertices.append(_ponto_transformado(p, transform) if item.attrib.get("transform") else p)
+                    # A transformação (incluindo a translação) está nas unidades
+                    # do modelo; converter o resultado final para mm.
+                    q = _ponto_transformado(p, transform) if item.attrib.get("transform") else p
+                    vertices.append((q[0] * fator, q[1] * fator, q[2] * fator))
             elif nome == "triangles":
                 for t in secao:
                     if _tag(t.tag) != "triangle":
@@ -564,8 +529,8 @@ def modelo_3mf_xml(malha: Malha, nome: str = "parte") -> str:
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
-        '<metadata name="Application">Preparar 3MF 0.7.1</metadata>'
-        f'<resources><object id="1" type="model" name="{escape(nome)}"><mesh>'
+        f'<metadata name="Application">Preparar 3MF {VERSAO}</metadata>'
+        f'<resources><object id="1" type="model" name={quoteattr(nome)}><mesh>'
         f"<vertices>{vertices}</vertices><triangles>{triangulos}</triangles>"
         "</mesh></object></resources>"
         '<build><item objectid="1"/></build></model>'

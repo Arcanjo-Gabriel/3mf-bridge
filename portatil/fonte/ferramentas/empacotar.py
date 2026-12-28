@@ -1,4 +1,4 @@
-"""Empacota o Preparar 3MF 0.7.1 para Windows portátil e Linux AppImage.
+"""Empacota o Preparar 3MF 0.7.2 para Windows portátil e Linux AppImage.
 
 Uso (no sistema de destino, com PyInstaller + dependências de construção):
     python ferramentas/empacotar.py
@@ -12,14 +12,14 @@ Windows:
     plugin-dsh/              cópia do plugin DSH (sem motor/dados; modelo
                              portátil sem caminhos absolutos de build)
     LEIA-ME.txt
-  portatil/Windows/Preparar3MF-0.7.1-Windows-x64.zip
+  portatil/Windows/Preparar3MF-0.7.2-Windows-x64.zip
 
 Linux:
-  portatil/Linux/Preparar3MF-0.7.1-x86_64.AppImage
+  portatil/Linux/Preparar3MF-0.7.2-x86_64.AppImage
   portatil/Linux/Preparar3MF-MCP + _internal_mcp/
   portatil/Linux/plugin-dsh/
   portatil/Linux/LEIA-ME-Linux.txt
-  portatil/Linux/Preparar3MF-0.7.1-Linux-x64.tar.gz
+  portatil/Linux/Preparar3MF-0.7.2-Linux-x64.tar.gz
 
 Os pacotes NÃO incluem dados, slots, calibrações, chaves, logs, planos nem
 saídas. A pasta ``dados`` só nasce no primeiro arranque ao lado do programa.
@@ -33,7 +33,6 @@ ou usar os caminhos do laboratório em /opt/p3mf-lab/downloads.
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess

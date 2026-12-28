@@ -12,9 +12,9 @@ import os
 import re
 from datetime import date
 
-from .catalogo import KINDS, PresetStore
+from .catalogo import PresetStore
 from .marcas import (
-    Marca, fonte_perfis, lista_marcas, marca_de_impressora, marca_id_do_nome, obter_marca,
+    fonte_perfis, lista_marcas, marca_de_impressora, marca_id_do_nome, obter_marca,
 )
 
 MATERIAIS = ("PLA", "PLA+", "PETG")

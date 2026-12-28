@@ -15,12 +15,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-SLOTS_PLA = [
-    {"indice": 1, "nome": "preto", "marca": "Anycubic", "cor": "#000000", "material": "PLA"},
-    {"indice": 2, "nome": "", "marca": "", "cor": "", "material": ""},
-    {"indice": 3, "nome": "", "marca": "", "cor": "", "material": ""},
-    {"indice": 4, "nome": "", "marca": "", "cor": "", "material": ""},
-]
+from ambiente import copiar_dados_base, slots_pla_anycubic  # noqa: E402
 
 
 class Fase5(unittest.TestCase):
@@ -28,8 +23,7 @@ class Fase5(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix=prefixo)
         self.addCleanup(tmp.cleanup)
         dados = Path(tmp.name)
-        for n in ("slots.json", "regras.yaml", "calibracoes.json"):
-            shutil.copy2(RAIZ / "dados-base" / n, dados / n)
+        copiar_dados_base(dados)
         env = patch.dict(os.environ, {
             "PREPARAR3MF_DADOS": str(dados), "PREPARAR3MF_IGNORAR_SLICER": "1",
             "PREPARAR3MF_HOME": str(dados / "home"),
@@ -37,7 +31,7 @@ class Fase5(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         from servidor import servico
-        servico.guardar_slots(SLOTS_PLA)
+        servico.guardar_slots(slots_pla_anycubic(indexados=True))
         return dados
 
     def _novo_trabalho(self, nome: str = "cubo.stl") -> tuple[str, Path]:
@@ -234,7 +228,7 @@ class Fase5(unittest.TestCase):
     # ---- migração versionada com backup/rollback ---------------------------
     def test_migracao_versionada_backup_idempotente_e_rollback(self):
         from servidor.migracao import (
-            criar_backup_migracao, migrar_dados, rollback_migracao, SCHEMA_MIGRACAO,
+            migrar_dados, rollback_migracao, SCHEMA_MIGRACAO,
         )
         from motor.erros import ErroPreparacao
 
@@ -293,9 +287,7 @@ class Fase5(unittest.TestCase):
         base = Path(tmp.name)
         novo = base / "novo"
         antigo = base / "antigo"
-        antigo.mkdir()
-        for n in ("slots.json", "regras.yaml", "calibracoes.json"):
-            shutil.copy2(RAIZ / "dados-base" / n, antigo / n)
+        copiar_dados_base(antigo)
         with patch.dict(os.environ, {"PREPARAR3MF_DADOS": str(novo), "PREPARAR3MF_IGNORAR_SLICER": "1"}):
             rel = migrar_dados(antigo)
             self.assertEqual(rel["schema"], SCHEMA_MIGRACAO)

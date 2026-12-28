@@ -2,7 +2,7 @@
 
 **English** | [Português](README.pt.md)
 
-Preparar 3MF **0.7.1 (revision 8)** is a local tool for getting `.3mf` and `.stl` files ready for 3D
+Preparar 3MF **0.7.2 (revision 9)** is a local tool for getting `.3mf` and `.stl` files ready for 3D
 printers. It supports **Anycubic** through official profiles from Anycubic Slicer Next (bundled copies
 are used as a fallback; the default is the Kobra S1 Max Combo with ACE 2 Pro) and **Bambu Lab**
 through official profiles from a local Bambu Studio installation. It also supports **Creality**,
@@ -24,11 +24,11 @@ project. Slicing the final job and printing are actions you take in the slicer.
 
 ## Download
 
-The latest published prebuilt packages are v0.7.1 (revision 8), available on the
-[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.1): a Windows
+The latest published prebuilt packages are v0.7.2 (revision 9), available on the
+[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.2): a Windows
 x64 ZIP, a Linux x64 AppImage and tar, and `SHA256SUMS.txt`. The release notes list the SHA-256
-hashes. The packages do not include user data. Earlier v0.7.0 (revision 7), v0.6.0 (revision 6) and
-v0.5.0 (revision 5) releases remain available on their own release pages.
+hashes. The packages do not include user data. Earlier v0.7.1 (revision 8), v0.7.0 (revision 7),
+v0.6.0 (revision 6) and v0.5.0 (revision 5) releases remain available on their own release pages.
 
 ## Documentation languages
 
@@ -94,10 +94,13 @@ and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) rem
   metadata. A complete official reference is required: if the profile does not define any field, the
   button reports it and does not invent values. After confirmation, an official reference can be
   applied to proposals and stays distinguishable from a user measurement in the list and plan.
-- **Optional AI.** OpenAI, Anthropic, Google Gemini, DeepSeek and OpenRouter are supported. Without a
-  key the app uses local rules only and makes no network request. With a key, the provider gets a
-  compact summary, not the model file or its path, and answers must pass strict schema and limit
-  checks before use.
+- **Optional AI, cloud or local.** OpenAI, Anthropic, Google Gemini, DeepSeek and OpenRouter are
+  supported with your own API key. Alternatively choose a local OpenAI-compatible LLM (for example
+  Ollama, LM Studio or llama.cpp) with no API key: pick **LLM local**, enter its base URL and model,
+  test and save. Only localhost or private-network IP addresses are accepted for the local URL, and
+  the saved cloud API key is never used or sent to it. Without any AI ready, the app uses local rules
+  only. The AI gets a compact summary, never the model file or its path, and answers must pass
+  strict schema and limit checks before use.
 - **Validation.** A 3MF is sliced in a temporary local copy with the CLI of its brand's slicer
   (Anycubic Slicer Next, Bambu Studio or OrcaSlicer), then checked for structure, geometry, painting, custom
   G-code and SHA-256. The app opens a file in the matching slicer only after that exact file has
@@ -234,11 +237,23 @@ calibration before using the final part.
 
 Open **Advanced > AI**, pick a provider, enter a model and a valid API key, then click **Test** and
 **Save**. OpenRouter models use `provider/model` (default `openai/gpt-4o-mini`); requests go to
-`https://openrouter.ai/api/v1/chat/completions`, with no custom base URL option.
+`https://openrouter.ai/api/v1/chat/completions`, with no custom base URL option for cloud providers.
+
+For a local OpenAI-compatible server (Ollama, LM Studio, llama.cpp or vLLM), pick **LLM local
+(Ollama, LM Studio, llama.cpp)**, enter its base URL (default `http://127.0.0.1:11434/v1`; LM Studio
+`http://127.0.0.1:1234/v1`; llama.cpp `http://127.0.0.1:8080/v1`) and the model name reported by
+that server, then click **Test** and **Save**. Local use needs no API key. Only `http://` or
+`https://` URLs for `localhost` or IP addresses on loopback/private networks (`127.0.0.0/8`,
+`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `::1`, `fc00::/7`) are accepted; usernames,
+passwords, query strings and fragments are rejected. The local server receives the same compact JSON
+summary as a cloud provider; the saved cloud key is never read or sent to it. Prefer a model with
+enough context (ideally 8k tokens or more) that follows JSON instructions; otherwise the app rejects
+the answer and falls back to the rules.
 
 API keys live only in the local vault: DPAPI on Windows; on Linux, encryption derived from the
 machine ID and user ID, not a graphical keyring. Keys are never returned by the API, shown in the UI,
-written to plans or logs, or sent to a harness. Without a key, rule-based planning works as usual.
+written to plans or logs, or sent to a harness. The local LLM does not read or use the vault. Without
+a cloud key (or with AI disabled), rule-based planning works as usual.
 Each AI suggestion is stored with its reason in the plan; the history panel lists them and lets you
 reject an individual suggestion or all of them, recalculating the same plan without the rejected
 values. Real provider calls only happen after you save a key; the automated tests use mocked
@@ -300,7 +315,7 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-The full suite (245 tests) passed on Windows with Python 3.12.10, Anycubic Slicer Next 2.0.0.7,
+The full suite (426 tests) passed on Windows with Python 3.12.10, Anycubic Slicer Next 2.0.0.7,
 Bambu Studio 02.09.02.65 and OrcaSlicer 2.5.5. Its headless integration tests require the matching
 slicer CLI and official profiles; `test_marcas.py` and `test_orca.py` skip their real slicer tests
 when the corresponding installation is absent and use synthetic fixtures for the adapter logic in
@@ -309,35 +324,32 @@ the Slicer-free run.
 For a fast, Slicer-free run:
 
 ```bash
-cd portatil/fonte
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_ia.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_motor.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_mcp.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_portatil.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_idiomas.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_marcas.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_orca.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_divisao_suportes.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_fase5.py
+make test-noslicer
 ```
 
-GitHub Actions runs the static checks and this Slicer-free subset on Ubuntu and Windows using a
-matrix. The slicing integration tests are not part of CI because GitHub-hosted runners do not have
-Anycubic Slicer Next, Bambu Studio or OrcaSlicer installed.
+This target runs the 20 Slicer-free modules also listed in `.github/workflows/ci.yml`. The four
+modules `test_http.py`, `test_novos.py`, `test_preparar.py` and `test_regras_calibracoes.py` still
+contain real slicing assertions and are run locally with a slicer installed. GitHub Actions runs
+the static checks and the Slicer-free subset on Ubuntu and Windows using a matrix. The slicing
+integration tests are not part of CI because GitHub-hosted runners do not have Anycubic Slicer Next,
+Bambu Studio or OrcaSlicer installed.
 
 Static checks:
 
 ```bash
 python -m compileall -q portatil/fonte/motor portatil/fonte/servidor portatil/fonte/ia portatil/fonte/ponte_slicer portatil/fonte/ferramentas portatil/fonte/testes portatil/fonte/principal.py portatil/fonte/mcp_principal.py portatil/fonte/mcp_servidor.py portatil/fonte/mcp_janela.py
 node --check portatil/fonte/recursos/web/idiomas.js
+node --check portatil/fonte/recursos/web/divisao_numeros.js
 node --check portatil/fonte/recursos/web/app.js
 ```
 
 ## Privacy and security
 
-Preparar 3MF runs on your machine. It never uploads 3MF or STL geometry; with AI enabled, the provider
-receives only a compact JSON summary of measurements and selected rules. File names and metadata are
-treated as untrusted data, and AI answers are validated before they can affect a plan.
+Preparar 3MF runs on your machine. It never uploads 3MF or STL geometry; with a cloud AI enabled, the
+provider receives only a compact JSON summary of measurements and selected rules. A configured local
+LLM receives that summary at the local or private-network address you specify; no cloud provider is
+contacted for it. File names and metadata are treated as untrusted data, and AI answers are validated
+before they can affect a plan.
 
 Preparar 3MF is not affiliated with or endorsed by Anycubic or Bambu Lab. Anycubic Slicer Next,
 Bambu Studio, their profiles and related names are the property of their respective owners; see
@@ -345,8 +357,10 @@ Bambu Studio, their profiles and related names are the property of their respect
 
 ## Known limitations
 
-The AI integration has only been exercised against simulated HTTP responses and deliberately invalid
-credentials. To try it for real, add your own provider key in **Advanced > AI** and review the result
+The AI integration has been exercised against simulated HTTP responses, deliberately invalid
+credentials and a local mock OpenAI-compatible server; it has not yet been tested against a live
+cloud key or a real local model such as Ollama, LM Studio or llama.cpp. To try it for real, add your
+own provider key (or point **LLM local** at your server) in **Advanced > AI** and review the result
 before applying a plan.
 
 The last check happens in the slicer. Before printing, look over the printer, nozzle, build plate,

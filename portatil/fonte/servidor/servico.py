@@ -7,39 +7,42 @@ resultados e se preparam os caminhos ao lado do executável.
 
 from __future__ import annotations
 
-import copy
-import hashlib
 import json
+import hashlib
 import os
 import re
 import shutil
 import sys
-import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 from ia.aplicacao import aplicar_ia_ao_plano
-from ia.cliente import config_publica, guardar_config, ler_config, pedir_ia, testar_conexao
-from ia.seguranca_chave import tem_chave
+from ia.cliente import (
+    AUSENTE, config_publica, guardar_config, ler_config, ler_json_ficheiro, pedir_ia, testar_conexao,
+)
 from motor import VERSAO
 from motor.analisar import analisar
+from motor.bloqueio import bloquear
 from motor.caminhos import app_dir, backups_dir, cache_dir, logs_dir, temp_dir
 from motor.calibracoes import (
     estado_calibracao_slot, guardar_calibracao, listar_calibracoes, remover_calibracao,
     valores_perfil_oficial,
 )
-from motor.impressoras import marcas_disponiveis
-from motor.caminhos import dados_dir, dados_base_dir, dados_base_dir as _db
+from motor.impressoras import base_slicer, listar_disponiveis, marcas_disponiveis
+from motor.caminhos import dados_base_dir, dados_dir
 from motor.comparacao import comparar_plano
 from motor.cores import normalizar_cor
 from motor.erros import ErroPreparacao
+from motor.ficheiro import escrever_texto_atomico
 from motor.abrir import abrir_plano
-from motor.preparar import _sha_file, _escrever_json, _relatorio_plano, aplicar, propor, validar
+from motor.preparar import _sha_file, _escrever_json, aplicar, propor, validar
 from motor.regras import _validar as validar_regras, caminho_regras, ler_yaml, limpar_cache as limpar_cache_regras, resumo_regras, obter_regras
+from motor.tempo import agora_iso
 from ponte_slicer import cli
 from ponte_slicer.marcas import marca_de_impressora
 from . import assistente, escritas
+from .listagem import listar_recentes
 from .migracao import normalizar_slots
 
 BICOS = ("0.25", "0.4", "0.6")
@@ -48,7 +51,7 @@ _ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 
 
 def _agora() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return agora_iso()
 
 
 def _id() -> str:
@@ -62,20 +65,7 @@ def _validar_id(valor: str, nome: str = "id") -> str:
 
 
 def _escrita_atomica(path: Path, texto: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(texto)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    escrever_texto_atomico(path, texto)
 
 
 def _json(obj) -> str:
@@ -148,11 +138,25 @@ def listar_trabalhos(limite: int = 50) -> list[dict]:
 # ---- slots e regras -------------------------------------------------------
 def ler_slots() -> list[dict]:
     p = dados_dir() / "slots.json"
-    try:
-        bruto = json.loads(p.read_text(encoding="utf-8-sig")) if p.is_file() else []
-    except (OSError, ValueError):
+    bruto = ler_json_ficheiro(p, AUSENTE, codigo="slots-corrompidos",
+                              descricao="ficheiro de slots (slots.json)")
+    if bruto is AUSENTE:
         bruto = []
+    elif not isinstance(bruto, list):
+        raise ErroPreparacao(
+            "slots-corrompidos",
+            "O ficheiro slots.json existe mas não contém uma lista; "
+            "não foi substituído por valores por omissão.",
+        )
     return normalizar_slots(bruto)
+
+
+def hash_slots(slots) -> str:
+    """Hash canónico do estado normalizado dos slots, para CAS de confirmações."""
+    normal = normalizar_slots(slots)
+    return hashlib.sha256(
+        json.dumps(normal, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
 
 
 def guardar_slots(dados) -> list[dict]:
@@ -199,11 +203,34 @@ def _slots_estado() -> list[dict]:
 
 
 def _impressora_atual() -> str:
-    try:
-        cfg = assistente.ler()
-        return str(cfg.get("impressora_id") or cfg.get("impressora") or "")
-    except Exception:
-        return ""
+    cfg = assistente.ler()
+    return str(cfg.get("impressora_id") or cfg.get("impressora") or "")
+
+
+def _validar_impressora(impressora) -> str | None:
+    """Normaliza e valida uma impressora explícita contra o catálogo disponível.
+
+    ``None``/vazio significa "usar a impressora do assistente" e devolve
+    ``None``. Um valor reconhecido mas ausente do catálogo (perfis em falta) ou
+    não reconhecido é rejeitado em vez de cair silenciosamente na omissão.
+    """
+    if impressora is None:
+        return None
+    if not isinstance(impressora, str):
+        raise ErroPreparacao("impressora-nao-suportada", "A impressora indicada tem de ser texto.")
+    bruto = impressora.strip()
+    if not bruto:
+        return None
+    base = base_slicer(bruto)
+    if not base:
+        raise ErroPreparacao("impressora-nao-suportada", "Impressora não suportada nesta versão.")
+    disponiveis = listar_disponiveis()
+    if not any(isinstance(x, dict) and str(x.get("id") or "") == base for x in disponiveis):
+        raise ErroPreparacao(
+            "impressora-nao-suportada",
+            f"A impressora {base} não está disponível com os perfis instalados nesta máquina.",
+        )
+    return base
 
 
 def calibracoes_resumo() -> dict:
@@ -289,6 +316,12 @@ def _anexar_sha(plano: dict, p: Path) -> dict:
 
 
 def estado() -> dict:
+    erros_config: list[dict] = []
+    avisos = [
+        "O programa nunca envia para a impressora nem inicia impressões; a ordem de impressão é dada por ti no slicer.",
+        "O original nunca é alterado; cada Aplicar cria uma nova pasta de saída.",
+        "Os slicers suportados são lidos e chamados diretamente; os perfis oficiais instalados são usados sem escrita.",
+    ]
     marcas = []
     try:
         marcas = marcas_disponiveis()
@@ -296,23 +329,42 @@ def estado() -> dict:
         marcas = []
     slicers = {m.get("marca_id"): m for m in marcas if isinstance(m, dict)}
     slicer_padrao = cli.slicker_status()
-    slicer_actual = slicers.get(assistente.ler().get("marca_id")) or slicer_padrao
+    try:
+        cfg_assistente = assistente.ler()
+    except ErroPreparacao as e:
+        cfg_assistente = {}
+        erros_config.append({"codigo": e.codigo, "mensagem": e.mensagem, "ficheiro": "assistente.json"})
+        avisos.append("O ficheiro assistente.json está corrompido ou ilegível; não foi substituído por valores por omissão.")
+    try:
+        ia_publica = config_publica()
+    except ErroPreparacao as e:
+        ia_publica = {
+            "provider": None, "model": None, "enabled": False, "chave_guardada": False,
+            "protecao_chave": "", "provedores": {}, "documentacao": {},
+            "nota": "A configuração de IA não pôde ser lida; não foi substituída por valores por omissão.",
+        }
+        erros_config.append({"codigo": e.codigo, "mensagem": e.mensagem, "ficheiro": "ia_config.json"})
+        avisos.append("O ficheiro ia_config.json está corrompido ou ilegível; não foi substituído por valores por omissão.")
+    try:
+        calibracoes_total = len(listar_calibracoes())
+    except ErroPreparacao as e:
+        calibracoes_total = 0
+        erros_config.append({"codigo": e.codigo, "mensagem": e.mensagem, "ficheiro": "calibracoes.json"})
+        avisos.append("O ficheiro calibracoes.json está corrompido ou ilegível; a contagem fica indisponível.")
+    slicer_actual = slicers.get(cfg_assistente.get("marca_id")) or slicer_padrao
     return {
         "versao": VERSAO, "dados_dir": str(dados_dir()), "dados_base_dir": str(dados_base_dir()),
         "programa_dir": str(app_dir()), "cache_dir": str(cache_dir()), "tmp_dir": str(temp_dir()),
         "logs_dir": str(logs_dir()), "backups_dir": str(backups_dir()),
         "appimage": bool(os.environ.get("APPIMAGE")),
         "modo": "appimage" if os.environ.get("APPIMAGE") else ("portatil" if getattr(sys, "frozen", False) else "fonte"),
-        "slicer": cli.slicker_status(), "ia": config_publica(),
+        "slicer": slicer_padrao, "ia": ia_publica,
         "marcas": marcas, "slicers": slicers, "slicer_atual": slicer_actual,
-        "calibracoes_total": len(listar_calibracoes()),
-        "assistente_concluido": bool(assistente.ler().get("concluido")),
+        "calibracoes_total": calibracoes_total,
+        "assistente_concluido": bool(cfg_assistente.get("concluido")),
+        "erros_config": erros_config,
         "nunca_imprime": True, "nunca_altera_original": True, "nunca_escreve_no_slicer": True,
-        "avisos": [
-            "O programa nunca envia para a impressora nem inicia impressões; a ordem de impressão é dada por ti no slicer.",
-            "O original nunca é alterado; cada Aplicar cria uma nova pasta de saída.",
-            "Os slicers suportados são lidos e chamados diretamente; os perfis oficiais instalados são usados sem escrita.",
-        ],
+        "avisos": avisos,
     }
 
 
@@ -326,11 +378,17 @@ def guardar_assistente(dados: dict) -> dict:
 
 def migracao_info() -> dict:
     p = dados_dir() / "migracao.json"
-    try:
-        obj = json.loads(p.read_text(encoding="utf-8-sig"))
-        return obj if isinstance(obj, dict) else {}
-    except (OSError, ValueError):
+    obj = ler_json_ficheiro(p, AUSENTE, codigo="migracao-corrompida",
+                            descricao="relatório de migração (migracao.json)")
+    if obj is AUSENTE:
         return {}
+    if not isinstance(obj, dict):
+        raise ErroPreparacao(
+            "migracao-corrompida",
+            "O ficheiro migracao.json existe mas não contém um objeto JSON; "
+            "não foi substituído por valores por omissão.",
+        )
+    return obj
 
 
 def escritas_manifesto() -> dict:
@@ -338,7 +396,7 @@ def escritas_manifesto() -> dict:
 
 
 def testar_ia(dados: dict) -> dict:
-    """Testa a ligação à IA sem gravar a chave. Devolve sempre um resultado simples."""
+    """Testa a ligação à IA (API ou LLM local) sem gravar a chave. Devolve sempre um resultado simples."""
     if not isinstance(dados, dict):
         raise ErroPreparacao("ia-config-invalida", "Configuração de IA inválida.")
     provedor = str(dados.get("provider") or "").strip() or None
@@ -346,7 +404,10 @@ def testar_ia(dados: dict) -> dict:
     chave = dados.get("api_key")
     if not isinstance(chave, str) or not chave.strip():
         chave = None
-    return testar_conexao(provedor=provedor, modelo=modelo, chave=chave)
+    base_url = dados.get("base_url")
+    if not isinstance(base_url, str) or not base_url.strip():
+        base_url = None
+    return testar_conexao(provedor=provedor, modelo=modelo, chave=chave, base_url=base_url)
 
 
 def abrir_pasta_api(dados: dict) -> dict:
@@ -364,40 +425,43 @@ def abrir_pasta_api(dados: dict) -> dict:
     raise ErroPreparacao("pasta-invalida", "Tipo de pasta desconhecido.")
 
 
+_CAMPOS_PESQUISA_PLANOS = (
+    "nome_ficheiro", "plano_id", "marca", "objetivo", "bico_mm", "tipo", "ia", "criado_em",
+)
+
+
+def _item_listagem_plano(p: Path) -> dict:
+    try:
+        pl = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError) as e:
+        raise ErroPreparacao(
+            "plano-corrompido",
+            f"O ficheiro de plano {p.name} existe mas não é legível ou não contém JSON válido; "
+            "não foi ignorado em silêncio. Corrige ou remove o ficheiro.",
+        ) from e
+    if not isinstance(pl, dict) or not pl.get("plano_id"):
+        raise ErroPreparacao(
+            "plano-corrompido",
+            f"O ficheiro de plano {p.name} existe mas não tem a forma esperada (objeto com plano_id).",
+        )
+    return {
+        "plano_id": pl["plano_id"], "criado_em": pl.get("criado_em"), "atualizado_em": pl.get("atualizado_em"),
+        "tipo": pl.get("tipo"), "objetivo": (pl.get("opcoes") or {}).get("objetivo"),
+        "bico_mm": (pl.get("opcoes") or {}).get("bico_mm"),
+        "marca": (pl.get("opcoes") or {}).get("marca") or (pl.get("fonte") or {}).get("marca") or "Anycubic",
+        "marca_id": (pl.get("opcoes") or {}).get("marca_id") or (pl.get("fonte") or {}).get("marca_id") or "anycubic",
+        "nome_ficheiro": ((pl.get("analise") or {}).get("ficheiro") or {}).get("nome", ""),
+        "pode_aplicar": bool(pl.get("pode_aplicar")), "ia": (pl.get("ia") or {}).get("estado"),
+        "aplicado": bool(pl.get("aplicado_em")), "validado": bool((pl.get("validacao") or {}).get("valido")),
+        "aberto": bool(pl.get("aberto_em")),
+    }
+
+
 def listar_planos(limite: int = 30, q: str | None = None) -> list[dict]:
     d = dados_dir() / "planos"
     if not d.is_dir():
         return []
-    limite = max(1, min(100, int(limite or 30)))
-    consulta = str(q or "").strip().casefold()
-    itens = []
-    for p in sorted(d.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
-        try:
-            pl = json.loads(p.read_text(encoding="utf-8"))
-            if not isinstance(pl, dict) or not pl.get("plano_id"):
-                continue
-            item = {
-                "plano_id": pl["plano_id"], "criado_em": pl.get("criado_em"), "atualizado_em": pl.get("atualizado_em"),
-                "tipo": pl.get("tipo"), "objetivo": (pl.get("opcoes") or {}).get("objetivo"),
-                "bico_mm": (pl.get("opcoes") or {}).get("bico_mm"),
-                "marca": (pl.get("opcoes") or {}).get("marca") or (pl.get("fonte") or {}).get("marca") or "Anycubic",
-                "marca_id": (pl.get("opcoes") or {}).get("marca_id") or (pl.get("fonte") or {}).get("marca_id") or "anycubic",
-                "nome_ficheiro": ((pl.get("analise") or {}).get("ficheiro") or {}).get("nome", ""),
-                "pode_aplicar": bool(pl.get("pode_aplicar")), "ia": (pl.get("ia") or {}).get("estado"),
-                "aplicado": bool(pl.get("aplicado_em")), "validado": bool((pl.get("validacao") or {}).get("valido")),
-                "aberto": bool(pl.get("aberto_em")),
-            }
-            if consulta:
-                alvo = " ".join(str(item.get(k) or "") for k in (
-                    "nome_ficheiro", "plano_id", "marca", "objetivo", "bico_mm", "tipo", "ia", "criado_em")).casefold()
-                if consulta not in alvo:
-                    continue
-            itens.append(item)
-            if len(itens) >= limite:
-                break
-        except (OSError, ValueError):
-            continue
-    return itens
+    return listar_recentes(d, limite, q, _CAMPOS_PESQUISA_PLANOS, _item_listagem_plano)
 
 
 def obter_plano_publico(pid: str) -> dict:
@@ -409,7 +473,7 @@ def obter_plano_publico(pid: str) -> dict:
 def relatorio_plano(pid: str, formato: str = "html"):
     """Relatório HTML/PDF imprimível de um plano de preparação normal."""
     from motor.malha import caixa, ler_malha, validar_malha
-    from motor.relatorio_prep import agora_iso, html_relatorio, pdf_relatorio, preview_dados
+    from motor.relatorio_prep import agora_iso, preview_dados, renderizar_relatorio
 
     plano = carregar_plano(pid)
     sha_plano = _sha_file(_caminho_plano(pid))
@@ -503,9 +567,7 @@ def relatorio_plano(pid: str, formato: str = "html"):
         }],
         "hashes": hashes, "avisos": avisos, "checklist": checklist,
     }
-    if str(formato).lower() == "pdf":
-        return pdf_relatorio(ctx, preview), "application/pdf", f"relatorio_{str(pid)[:8]}.pdf"
-    return html_relatorio(ctx, preview), "text/html; charset=utf-8", f"relatorio_{str(pid)[:8]}.html"
+    return renderizar_relatorio(ctx, preview, formato, f"relatorio_{str(pid)[:8]}")
 
 
 # ---- presets de trabalho, lote, comparação, IA controlada e migração ------
@@ -517,21 +579,85 @@ def _caminho_presets_trabalho() -> Path:
     return dados_dir() / "presets_trabalho.json"
 
 
-def listar_presets_trabalho() -> list[dict]:
+def _ler_documento_presets() -> dict:
     p = _caminho_presets_trabalho()
-    try:
-        obj = json.loads(p.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return []
-    lista = obj.get("presets") if isinstance(obj, dict) else None
-    if not isinstance(lista, list):
-        return []
-    return [x for x in lista if isinstance(x, dict) and x.get("id") and x.get("nome")]
+    obj = ler_json_ficheiro(p, AUSENTE, codigo="presets-corrompidos",
+                            descricao="ficheiro de presets de trabalho (presets_trabalho.json)")
+    if obj is AUSENTE:
+        return {"schema": 1, "revisao": 0, "presets": []}
+    if not isinstance(obj, dict) or not isinstance(obj.get("presets"), list):
+        raise ErroPreparacao(
+            "presets-corrompidos",
+            "O ficheiro de presets de trabalho existe mas não tem a forma esperada "
+            "(objeto com a lista 'presets'); não foi substituído por valores por omissão.",
+        )
+    revisao = obj.get("revisao", 0)
+    if isinstance(revisao, bool) or not isinstance(revisao, int) or revisao < 0:
+        raise ErroPreparacao(
+            "presets-corrompidos",
+            "O ficheiro de presets de trabalho tem um número de revisão inválido; não foi substituído por valores por omissão.",
+        )
+    lista = obj["presets"]
+    if any(not isinstance(x, dict) or not x.get("id") or not x.get("nome") for x in lista):
+        raise ErroPreparacao(
+            "presets-corrompidos",
+            "O ficheiro de presets de trabalho contém uma entrada sem id/nome; não foi substituído por valores por omissão.",
+        )
+    return {"schema": 1, "revisao": revisao, "presets": lista}
 
 
-def _gravar_presets_trabalho(lista: list[dict]) -> None:
+def _sha_presets(revisao: int, lista: list[dict]) -> str:
+    return hashlib.sha256(
+        json.dumps({"revisao": revisao, "presets": lista}, ensure_ascii=False, sort_keys=True,
+                   separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def estado_presets_trabalho() -> dict:
+    """Lista os presets com a revisão/SHA canónicos para CAS pelo cliente."""
+    doc = _ler_documento_presets()
+    return {"presets": doc["presets"], "revisao": doc["revisao"],
+            "sha256": _sha_presets(doc["revisao"], doc["presets"])}
+
+
+def listar_presets_trabalho() -> list[dict]:
+    return _ler_documento_presets()["presets"]
+
+
+def _gravar_presets_trabalho(lista: list[dict], revisao: int) -> None:
     _escrita_atomica(_caminho_presets_trabalho(),
-                     _json({"schema": 1, "presets": lista, "atualizado_em": _agora()}))
+                     _json({"schema": 1, "revisao": int(revisao), "presets": lista,
+                            "atualizado_em": _agora()}))
+
+
+def _bloqueio_presets():
+    return bloquear(f"presets:{_caminho_presets_trabalho().resolve()}", timeout=30.0,
+                    descricao="presets de trabalho")
+
+
+def _verificar_cas_presets(dados: dict, revisao: int, lista: list[dict]) -> None:
+    cas_revisao = dados.get("revisao")
+    cas_sha = dados.get("sha256")
+    if cas_revisao is None and cas_sha is None:
+        return
+    atual_sha = _sha_presets(revisao, lista)
+    ok = True
+    if cas_revisao is not None:
+        if isinstance(cas_revisao, bool):
+            ok = False
+        else:
+            try:
+                ok = ok and int(cas_revisao) == revisao
+            except (TypeError, ValueError):
+                ok = False
+    if cas_sha is not None:
+        ok = ok and str(cas_sha).strip().lower() == atual_sha
+    if not ok:
+        raise ErroPreparacao(
+            "preset-conflito",
+            "Os presets de trabalho mudaram entretanto; atualiza a lista antes de gravares. Nada foi alterado.",
+            {"revisao": revisao, "sha256": atual_sha},
+        )
 
 
 def guardar_preset_trabalho(dados: dict) -> dict:
@@ -559,35 +685,51 @@ def guardar_preset_trabalho(dados: dict) -> dict:
         limpo[k] = v
     if not limpo:
         raise ErroPreparacao("preset-invalido", "O preset não tem opções de trabalho válidas.")
-    lista = listar_presets_trabalho()
     pid = str(dados.get("id") or "").strip()
     if pid and len(pid) > 64:
         raise ErroPreparacao("preset-invalido", "Identificador de preset inválido.")
-    existente = next((p for p in lista if p.get("id") == pid), None) if pid else None
-    if existente is None:
-        if any(str(p.get("nome") or "").casefold() == nome.casefold() for p in lista):
-            raise ErroPreparacao("preset-duplicado", "Já existe um preset de trabalho com esse nome.")
-        pid = pid or uuid.uuid4().hex[:12]
-    agora = _agora()
-    item = {
-        "id": pid, "nome": nome, "opcoes": limpo,
-        "criado_em": (existente or {}).get("criado_em") or agora, "atualizado_em": agora,
-    }
-    if existente is not None:
-        lista[lista.index(existente)] = item
-    else:
-        lista.append(item)
-    _gravar_presets_trabalho(lista)
-    return {"preset": item, "presets": lista}
+    with _bloqueio_presets():
+        doc = _ler_documento_presets()
+        lista = list(doc["presets"])
+        revisao = doc["revisao"]
+        _verificar_cas_presets(dados, revisao, lista)
+        existente = next((p for p in lista if p.get("id") == pid), None) if pid else None
+        if existente is None:
+            if any(str(p.get("nome") or "").casefold() == nome.casefold() for p in lista):
+                raise ErroPreparacao("preset-duplicado", "Já existe um preset de trabalho com esse nome.")
+            pid = pid or uuid.uuid4().hex[:12]
+        agora = _agora()
+        item = {
+            "id": pid, "nome": nome, "opcoes": limpo,
+            "criado_em": (existente or {}).get("criado_em") or agora, "atualizado_em": agora,
+        }
+        if existente is not None:
+            lista[lista.index(existente)] = item
+        else:
+            lista.append(item)
+        nova_revisao = revisao + 1
+        _gravar_presets_trabalho(lista, nova_revisao)
+    return {"preset": item, "presets": lista, "revisao": nova_revisao,
+            "sha256": _sha_presets(nova_revisao, lista)}
 
 
-def remover_preset_trabalho(pid: str) -> dict:
-    lista = listar_presets_trabalho()
-    novos = [p for p in lista if p.get("id") != str(pid or "")]
-    if len(novos) == len(lista):
-        raise ErroPreparacao("preset-inexistente", "O preset de trabalho indicado não existe.")
-    _gravar_presets_trabalho(novos)
-    return {"removidos": len(lista) - len(novos), "presets": novos}
+def remover_preset_trabalho(pid: str, revisao=None, sha256=None) -> dict:
+    dados = {}
+    if revisao is not None:
+        dados["revisao"] = revisao
+    if sha256 is not None:
+        dados["sha256"] = sha256
+    with _bloqueio_presets():
+        doc = _ler_documento_presets()
+        lista = doc["presets"]
+        _verificar_cas_presets(dados, doc["revisao"], lista)
+        novos = [p for p in lista if p.get("id") != str(pid or "")]
+        if len(novos) == len(lista):
+            raise ErroPreparacao("preset-inexistente", "O preset de trabalho indicado não existe.")
+        nova_revisao = doc["revisao"] + 1
+        _gravar_presets_trabalho(novos, nova_revisao)
+    return {"removidos": len(lista) - len(novos), "presets": novos, "revisao": nova_revisao,
+            "sha256": _sha_presets(nova_revisao, novos)}
 
 
 def propor_lote(trabalho_ids, bico: str = "0.4", objetivo: str = "equilibrado",
@@ -602,12 +744,14 @@ def propor_lote(trabalho_ids, bico: str = "0.4", objetivo: str = "equilibrado",
         raise ErroPreparacao("lote-invalido", "Indica pelo menos um trabalho para o modo lote.")
     if len(trabalho_ids) > 20:
         raise ErroPreparacao("lote-invalido", "O modo lote aceita no máximo 20 trabalhos por pedido.")
+    impressora_validada = _validar_impressora(impressora)
     itens: list[dict] = []
     for tid in trabalho_ids:
         tid_s = str(tid or "")
         try:
             t = obter_trabalho(tid_s)
-            plano = propor_trabalho(tid_s, str(bico or "0.4"), str(objetivo or "equilibrado"), bool(usar_ia))
+            plano = propor_trabalho(tid_s, str(bico or "0.4"), str(objetivo or "equilibrado"), bool(usar_ia),
+                                    impressora=impressora_validada, _validada=True)
             itens.append({
                 "trabalho_id": tid_s, "nome": t["nome"], "ok": True,
                 "plano_id": plano.get("plano_id"), "pode_aplicar": bool(plano.get("pode_aplicar")),
@@ -738,11 +882,14 @@ def _ia_fallback(codigo: str, mensagem: str) -> dict:
             "consumo": None, "fornecedor": cfg.get("provider"), "modelo": cfg.get("model"), "obtido_em": _agora()}
 
 
-def propor_trabalho(tid: str, bico: str, objetivo: str, usar_ia: bool = True) -> dict:
+def propor_trabalho(tid: str, bico: str, objetivo: str, usar_ia: bool = True,
+                    impressora: str | None = None, _validada: bool = False) -> dict:
     t = obter_trabalho(tid)
     slots = ler_slots()
+    impressora_validada = impressora if _validada else _validar_impressora(impressora)
+    imp = impressora_validada or _impressora_atual()
     base = propor(t["caminho"], slots, str(bico or "0.4"), str(objetivo or "equilibrado"),
-                  impressora=_impressora_atual())
+                  impressora=imp)
     usar_ia = bool(usar_ia)
     if usar_ia and base.get("pode_aplicar"):
         try:
@@ -778,8 +925,15 @@ def propor_trabalho(tid: str, bico: str, objetivo: str, usar_ia: bool = True) ->
 
 
 def aplicar_plano(pid: str, confirmado: bool, sha256_plano: str) -> dict:
+    with bloquear(f"plano:{_caminho_plano(pid).resolve()}", timeout=120.0, descricao="aplicação do plano"):
+        return _aplicar_plano_sem_lock(pid, confirmado, sha256_plano)
+
+
+def _aplicar_plano_sem_lock(pid: str, confirmado: bool, sha256_plano: str) -> dict:
     plano = carregar_plano(pid)
     p = _caminho_plano(pid)
+    if plano.get("aplicado_em"):
+        raise ErroPreparacao("plano-ja-aplicado", "Este plano já foi aplicado. Pede um novo plano para criar outra saída; nada foi alterado.")
     sha_atual = _sha_file(p)
     if confirmado is not True:
         raise ErroPreparacao("confirmacao-em-falta", "Marca a confirmação depois de reveres o plano. Nada foi alterado.")
@@ -794,43 +948,80 @@ def aplicar_plano(pid: str, confirmado: bool, sha256_plano: str) -> dict:
         _escrever_json(saida_dir / "plano_confirmado.json", plano_publico(plano))
     except OSError:
         pass
-    plano["aplicado_em"] = _agora()
-    plano["saida_3mf"] = res["arquivo_saida"]
-    plano["saida_3mf_sha256"] = res["arquivo_saida_sha256"]
-    plano["pasta_saida"] = res["pasta_saida"]
-    plano["perfis_dir"] = res.get("perfis_dir")
-    plano["relatorio"] = res.get("relatorio")
-    plano["aplicacoes"] = list(plano.get("aplicacoes") or []) + [{
-        "aplicado_em": plano["aplicado_em"], "saida_3mf": res["arquivo_saida"], "pasta_saida": res["pasta_saida"],
-        "sha256": res["arquivo_saida_sha256"],
-    }]
-    for k in ("validacao", "validado_em", "aberto_em"):
-        plano.pop(k, None)
-    p, _ = salvar_plano(plano)
+    try:
+        # Se o plano foi alterado por fora durante o trabalho longo, não
+        # sobrescrever esse estado e reconciliar a saída recém-publicada.
+        if _sha_file(p) != sha_atual:
+            raise ErroPreparacao(
+                "confirmacao-desatualizada",
+                "O plano mudou enquanto estava a ser aplicado. A saída nova foi removida e nada foi confirmado; revê o plano atual.",
+            )
+        plano["aplicado_em"] = _agora()
+        plano["saida_3mf"] = res["arquivo_saida"]
+        plano["saida_3mf_sha256"] = res["arquivo_saida_sha256"]
+        plano["pasta_saida"] = res["pasta_saida"]
+        plano["perfis_dir"] = res.get("perfis_dir")
+        plano["relatorio"] = res.get("relatorio")
+        plano["aplicacoes"] = list(plano.get("aplicacoes") or []) + [{
+            "aplicado_em": plano["aplicado_em"], "saida_3mf": res["arquivo_saida"], "pasta_saida": res["pasta_saida"],
+            "sha256": res["arquivo_saida_sha256"],
+        }]
+        for k in ("validacao", "validado_em", "aberto_em"):
+            plano.pop(k, None)
+        p, _ = salvar_plano(plano)
+    except Exception:
+        shutil.rmtree(saida_dir, ignore_errors=True)
+        raise
     pub = _anexar_sha(plano, p)
     return {"resultado": res, "plano": pub}
 
 
 def validar_plano(pid: str) -> dict:
+    with bloquear(f"plano:{_caminho_plano(pid).resolve()}", timeout=180.0, descricao="validação do plano"):
+        return _validar_plano_sem_lock(pid)
+
+
+def _validar_plano_sem_lock(pid: str) -> dict:
     plano = carregar_plano(pid)
     p = _caminho_plano(pid)
+    sha_inicial = _sha_file(p)
     saida = plano.get("saida_3mf")
     if not saida or not Path(saida).is_file():
         raise ErroPreparacao("nao-aplicado", "Aplica primeiro o plano; ainda não há um ficheiro preparado para validar.")
     vdir = (dados_dir() / "validacoes" / pid / (datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])).resolve()
     vdir.parent.mkdir(parents=True, exist_ok=True)
     res = validar(str(p), saida, str(vdir))
-    plano["validacao"] = res
-    plano["validado_em"] = _agora()
-    plano.pop("aberto_em", None)
-    p, _ = salvar_plano(plano)
+    try:
+        if _sha_file(p) != sha_inicial:
+            raise ErroPreparacao(
+                "confirmacao-desatualizada",
+                "O plano mudou durante a validação. O resultado novo foi removido; volta a validar o plano atual.",
+            )
+        plano["validacao"] = res
+        plano["validado_em"] = _agora()
+        plano.pop("aberto_em", None)
+        p, _ = salvar_plano(plano)
+    except Exception:
+        shutil.rmtree(vdir, ignore_errors=True)
+        raise
     return {"validacao": res, "plano": _anexar_sha(plano, p)}
 
 
 def abrir_plano_api(pid: str) -> dict:
+    with bloquear(f"plano:{_caminho_plano(pid).resolve()}", timeout=180.0, descricao="abertura do plano"):
+        return _abrir_plano_api_sem_lock(pid)
+
+
+def _abrir_plano_api_sem_lock(pid: str) -> dict:
     plano = carregar_plano(pid)
     p = _caminho_plano(pid)
+    sha_inicial = _sha_file(p)
     res = abrir_plano(str(p))
+    if _sha_file(p) != sha_inicial:
+        raise ErroPreparacao(
+            "confirmacao-desatualizada",
+            "O plano mudou durante a abertura. O ficheiro foi aberto no slicer, mas o estado do plano não foi sobrescrito; revê o plano atual.",
+        )
     plano["aberto_em"] = res.get("aberto_em") or _agora()
     plano["abertura"] = res
     p, _ = salvar_plano(plano)

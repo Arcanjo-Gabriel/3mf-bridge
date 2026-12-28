@@ -150,11 +150,15 @@ def acordar_app(timeout_s: float = 60.0, reabrir_timeout_s: float = 30.0) -> dic
         except subprocess.TimeoutExpired:
             codigo = None
         if codigo is not None and codigo != 0:
-            if sessao.viva() is not None:
-                return {"ok": True, "reaberta": True, "mensagem": "A janela do Preparar 3MF já estava aberta; o pedido de confirmação está pendente."}
-            return {"ok": False, "mensagem": MSG_APP_INDISPONIVEL}
+            # Mesmo que a sessão antiga continue viva, o processo de reabertura
+            # falhou (o principal devolve 1 quando não consegue abrir a janela).
+            return {"ok": False, "reaberta": False, "estado": "reabertura-falhou",
+                    "codigo": codigo,
+                    "motivo": f"o processo de reabertura terminou com código {codigo}",
+                    "mensagem": MSG_APP_INDISPONIVEL}
         if _sessao_pronta():
-            return {"ok": True, "reaberta": True, "mensagem": "Janela do Preparar 3MF reaberta para a confirmação."}
+            return {"ok": True, "reaberta": True, "estado": "reaberta",
+                    "mensagem": "Janela do Preparar 3MF reaberta para a confirmação."}
         # A sessão antiga caiu; continua à espera de uma nova.
 
     # Sem sessão viva: esperar que a app arranque e registe a sessão local.
@@ -169,9 +173,14 @@ def acordar_app(timeout_s: float = 60.0, reabrir_timeout_s: float = 30.0) -> dic
             codigo = None
         if codigo is not None and codigo != 0:
             if _sessao_pronta():
-                return {"ok": True, "reaberta": False, "mensagem": "Preparar 3MF aberto para a confirmação."}
-            return {"ok": False, "mensagem": MSG_APP_INDISPONIVEL}
+                return {"ok": True, "reaberta": False, "estado": "aberta",
+                        "mensagem": "Preparar 3MF aberto para a confirmação."}
+            return {"ok": False, "estado": "arranque-falhou",
+                    "motivo": f"o processo terminou com código {codigo}",
+                    "mensagem": MSG_APP_INDISPONIVEL}
         if codigo == 0 and (time.monotonic() - inicio) > 2.0 and not _sessao_pronta():
-            return {"ok": False, "mensagem": MSG_APP_INDISPONIVEL}
+            return {"ok": False, "estado": "arranque-falhou",
+                    "motivo": "o processo terminou com código 0 sem registar sessão",
+                    "mensagem": MSG_APP_INDISPONIVEL}
         time.sleep(0.25)
-    return {"ok": False, "mensagem": MSG_APP_INDISPONIVEL}
+    return {"ok": False, "estado": "tempo-esgotado", "mensagem": MSG_APP_INDISPONIVEL}

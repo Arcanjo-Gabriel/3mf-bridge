@@ -28,7 +28,6 @@ MIN_PECA_MM = 0.5
 MAX_CORTES = 6
 MAX_PARTES = 12
 _SEGMENTOS_CONECTOR = 24
-_EPS = 1e-4
 CONECTORES_PADRAO = {
     "ativo": True,
     "tipo": "pino",
@@ -127,7 +126,7 @@ def _frame_de(normal, offset: float) -> dict:
     n = _norm(normal)
     axis = _eixo_de_normal(n)
     if axis is not None:
-        base = _frame_axis(axis, offset if n[axis] > 0 else offset)
+        base = _frame_axis(axis, offset)
         if n[axis] > 0:
             return base
         # Normal negativa: mantém base destra (u × v = n).
@@ -644,8 +643,8 @@ def normalizar_conectores(opcoes) -> dict:
         raise ErroPreparacao("conectores-invalidos", "O diâmetro do pino tem de estar entre 1 e 30 mm.")
     if not (0.0 <= folga <= 1.0):
         raise ErroPreparacao("conectores-invalidos", "A folga radial tem de estar entre 0 e 1 mm.")
-    if not (0.5 <= profundidade <= 100.0):
-        raise ErroPreparacao("conectores-invalidos", "A profundidade do pino tem de estar entre 0.5 e 100 mm.")
+    if not (0.8 <= profundidade <= 100.0):
+        raise ErroPreparacao("conectores-invalidos", "A profundidade do conector tem de estar entre 0.8 e 100 mm.")
     if not (0.0 <= angulo <= 35.0):
         raise ErroPreparacao("conectores-invalidos", "O ângulo da cauda de andorinha tem de estar entre 0 e 35 graus.")
     if not (1.0 <= comprimento <= 100.0):
@@ -934,16 +933,13 @@ def _poligono_para_ponto(t_dir, s_dir, cu: float, cv: float, t: float, s: float)
     return (cu + t * t_dir[0] + s * s_dir[0], cv + t * t_dir[1] + s * s_dir[1])
 
 
-def _perfil_buraco_abertura(tipo: str, ops: dict, t_dir, s_dir, cu: float, cv: float, h: float, ff: float):
+def _perfil_buraco_abertura(tipo: str, ops: dict, t_dir, s_dir, cu: float, cv: float):
     """Contorno da abertura do buraco na tampa (polígono 2D em u,v)."""
     a = ops["diametro_mm"]
     f = ops["folga_mm"]
     W = ops["comprimento_mm"]
     ws = W + 2.0 * f
-    if tipo == "cauda_andorinha":
-        t0, t1 = -(a / 2.0 + f), (a / 2.0 + f)
-    else:
-        t0, t1 = -(a / 2.0 + f), (a / 2.0 + f)
+    t0, t1 = -(a / 2.0 + f), (a / 2.0 + f)
     cantos = [(t0, -ws / 2.0), (t1, -ws / 2.0), (t1, ws / 2.0), (t0, ws / 2.0)]
     return [_poligono_para_ponto(t_dir, s_dir, cu, cv, t, s) for t, s in cantos]
 
@@ -1005,11 +1001,14 @@ def _aplicar_conectores(frame: dict, bruto: dict, base_neg: Malha, base_pos: Mal
                 "Reduz a profundidade, usa outra posição de corte ou desliga os conectores.",
             )
         pedida = ops["profundidade_mm"]
-        altura = min(pedida, max_prof)
-        altura = math.floor(altura * 10.0) / 10.0
-        if altura < min_altura:
-            altura = max_prof
-        ajustada = altura + 1e-9 < pedida
+        if pedida < min_altura:
+            raise ErroPreparacao(
+                "conectores-profundidade-invalida",
+                f"A profundidade pedida ({pedida:.2f} mm) é inferior ao mínimo geométrico de {min_altura:.2f} mm "
+                f"para um bico de {float(bico):.2f} mm. Aumenta a profundidade ou desliga os conectores.",
+            )
+        ajustada = pedida > max_prof + 1e-9
+        altura = max_prof if ajustada else pedida
         avisos = []
         if ajustada:
             avisos.append({
@@ -1083,6 +1082,15 @@ def _aplicar_conectores(frame: dict, bruto: dict, base_neg: Malha, base_pos: Mal
         pedida = ops["profundidade_mm"]
         W = ops["comprimento_mm"]
         ff = max(folga, 0.2)
+        min_h = min_altura
+        if tipo == "encaixe_L":
+            min_h = max(min_h, ops["espessura_mm"] + folga + 0.4)
+        if pedida < min_h:
+            raise ErroPreparacao(
+                "conectores-profundidade-invalida",
+                f"A profundidade pedida ({pedida:.2f} mm) é inferior ao mínimo geométrico de {min_h:.2f} mm "
+                f"para o conector {tipo!r}. Aumenta a profundidade ou desliga os conectores.",
+            )
         if tipo == "cauda_andorinha":
             tan = math.tan(math.radians(ops["angulo_graus"]))
             half_t = ops["diametro_mm"] / 2.0 + folga + (pedida + ff) * tan
@@ -1107,9 +1115,6 @@ def _aplicar_conectores(frame: dict, bruto: dict, base_neg: Malha, base_pos: Mal
                 espessuras.append(tt + 0.0001)
         espessura_min = min(espessuras)
         max_h = math.floor((espessura_min - ff - margem) * 10.0) / 10.0
-        min_h = min_altura
-        if tipo == "encaixe_L":
-            min_h = max(min_h, ops["espessura_mm"] + folga + 0.4)
         if max_h < min_h:
             raise ErroPreparacao(
                 "conectores-parede-fina",
@@ -1117,11 +1122,8 @@ def _aplicar_conectores(frame: dict, bruto: dict, base_neg: Malha, base_pos: Mal
                 f"máximo de profundidade seguro: {max(0.0, max_h):.1f} mm; mínimo aceitável: {min_h:.1f} mm. "
                 "Reduz a profundidade, usa outra posição de corte ou desliga os conectores.",
             )
-        h = min(pedida, max_h)
-        h = math.floor(h * 10.0) / 10.0
-        if h < min_h:
-            h = max_h
-        ajustada = h + 1e-9 < pedida
+        ajustada = pedida > max_h + 1e-9
+        h = max_h if ajustada else pedida
         perfil_tenon, perfil_buraco, ff, ws = _perfis_poligono(tipo, ops, h)
         avisos = []
         if ajustada:
@@ -1136,7 +1138,7 @@ def _aplicar_conectores(frame: dict, bruto: dict, base_neg: Malha, base_pos: Mal
         tenon_tris = _prisma_perfil(frame, centros, perfil_tenon, W, t_dir, s_dir, "pino")
         buraco_tris = _prisma_perfil(frame, centros, perfil_buraco, ws, t_dir, s_dir, "buraco")
         furos_tenon = [_retangulo_abertura(ops["diametro_mm"], W, t_dir, s_dir, u, v) for u, v in centros]
-        furos_poligonos = [_perfil_buraco_abertura(tipo, ops, t_dir, s_dir, u, v, h, ff) for u, v in centros]
+        furos_poligonos = [_perfil_buraco_abertura(tipo, ops, t_dir, s_dir, u, v) for u, v in centros]
         neg = _montar_malha(bruto["tris_neg"], bruto["loops_neg"], frame,
                             furos_poligonos=furos_tenon, extras=tenon_tris,
                             attrs_brutos=bruto.get("attrs_neg"))
@@ -1209,6 +1211,13 @@ def _aplicar_conectores(frame: dict, bruto: dict, base_neg: Malha, base_pos: Mal
             espessuras.append(t + 0.0001)
     espessura_min = min(espessuras)
     max_pino = math.floor((espessura_min - folga_fundo - margem) * 10.0) / 10.0
+    pedida = ops["profundidade_mm"]
+    if pedida < min_altura:
+        raise ErroPreparacao(
+            "conectores-profundidade-invalida",
+            f"A profundidade pedida ({pedida:.2f} mm) é inferior ao mínimo geométrico de {min_altura:.2f} mm "
+            f"para um bico de {float(bico):.2f} mm. Aumenta a profundidade ou desliga os conectores.",
+        )
     if max_pino < min_altura:
         raise ErroPreparacao(
             "conectores-parede-fina",
@@ -1216,14 +1225,10 @@ def _aplicar_conectores(frame: dict, bruto: dict, base_neg: Malha, base_pos: Mal
             f"e margem de parede segura precisaria de mais material. Máximo de profundidade de pino: {max(0.0, max_pino):.1f} mm; "
             f"mínimo aceitável: {min_altura:.1f} mm. Reduz a profundidade, usa outra posição de corte ou desliga os conectores.",
         )
-    pedida = ops["profundidade_mm"]
-    altura_pino = min(pedida, max_pino)
-    altura_pino = math.floor(altura_pino * 10.0) / 10.0
-    if altura_pino < min_altura:
-        altura_pino = max_pino
+    ajustada = pedida > max_pino + 1e-9
+    altura_pino = max_pino if ajustada else pedida
     profundidade_buraco = altura_pino + folga_fundo
     avisos = []
-    ajustada = altura_pino + 1e-9 < pedida
     if ajustada:
         avisos.append({
             "codigo": "conector-profundidade-ajustada",

@@ -12,6 +12,7 @@ import copy
 import math
 
 from motor.regras import obter_regras
+from motor.numeros import num_percentual
 from motor.impressoras import IMPRESSORA_PADRAO, base_slicer, rotulo, tem_ace_2_pro, marca_id as _marca_id, info_marca as _info_marca
 
 # nome da IA -> chave no projeto Slicer / rótulo / unidade
@@ -44,12 +45,7 @@ PADROES_ENCHEMENTO = ("grid", "gyroid")
 
 
 def _num(v, padrao=None):
-    if isinstance(v, list):
-        v = v[0] if v else None
-    try:
-        return float(str(v).strip().rstrip("%"))
-    except (TypeError, ValueError):
-        return padrao
+    return num_percentual(v, padrao)
 
 
 def _bool(v) -> bool:

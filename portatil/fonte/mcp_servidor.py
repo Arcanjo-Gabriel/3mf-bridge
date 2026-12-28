@@ -1,4 +1,4 @@
-"""Servidor MCP por stdio do Preparar 3MF 0.7.1.
+"""Servidor MCP por stdio do Preparar 3MF 0.7.2.
 
 O MCP é uma consola separada sobre o MESMO motor e a MESMA pasta de dados da
 app. Não confirma nem aplica nada por conta própria: ``alterar_slots`` e
@@ -28,13 +28,14 @@ configurar_temporarios()
 
 from mcp.server.mcpserver import MCPServer  # noqa: E402
 
-from ia.cliente import ler_config as ler_config_ia  # noqa: E402
+from ia.cliente import PROVEDORES as IA_PROVEDORES, ler_config as ler_config_ia  # noqa: E402
 from ia.seguranca_chave import tem_chave  # noqa: E402
 from motor import VERSAO  # noqa: E402
 from motor.analisar import analisar as analisar_ficheiro  # noqa: E402
 from motor.caminhos import dados_dir, logs_dir  # noqa: E402
 from motor.cores import normalizar_cor  # noqa: E402
 from motor.erros import ErroPreparacao  # noqa: E402
+from motor.hashing import sha256_ficheiro  # noqa: E402
 from motor.limites import MAX_FICHEIRO  # noqa: E402
 from motor.regras import obter_regras  # noqa: E402
 from ponte_slicer import cli as slicer_cli  # noqa: E402
@@ -181,13 +182,7 @@ def _protegido(nome: str, fn, *args, **kwargs) -> dict[str, Any]:
 
 
 def _sha256(caminho: Path) -> str:
-    import hashlib
-
-    h = hashlib.sha256()
-    with caminho.open("rb") as f:
-        for bloco in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(bloco)
-    return h.hexdigest()
+    return sha256_ficheiro(caminho)
 
 
 # ---- estado ----------------------------------------------------------------
@@ -201,7 +196,9 @@ def _estado() -> dict[str, Any]:
     impressora = _impressora_atual()
     slots = mcp_vista.vista_slots(servico.ler_slots(), bico, impressora=impressora)
     cfg_ia = ler_config_ia()
-    ia_ok = bool(tem_chave() and cfg_ia.get("enabled", True) and str(cfg_ia.get("model") or "").strip())
+    info_ia = IA_PROVEDORES.get(str(cfg_ia.get("provider") or ""), {})
+    chave_ok = bool(tem_chave()) if info_ia.get("chave_obrigatoria", True) else True
+    ia_ok = bool(chave_ok and cfg_ia.get("enabled", True) and str(cfg_ia.get("model") or "").strip())
     if not isinstance(slicer, dict):
         slicer = {}
     return {
@@ -335,11 +332,11 @@ def _avisos_alterar_slots(atuais: list[dict], propostos: dict[int, dict], mudanc
     return avisos
 
 
-def _validar_alteracoes(alteracoes) -> tuple[list[dict], dict[int, dict], list[dict]]:
+def _validar_alteracoes(alteracoes, atuais: list[dict] | None = None) -> tuple[list[dict], dict[int, dict], list[dict]]:
     """Valida as alterações e devolve (lista final, propostos por slot, mudanças)."""
     if not isinstance(alteracoes, list) or not alteracoes:
         raise ErroPreparacao("alteracoes-em-falta", "Indica pelo menos uma alteração de slot.")
-    atuais = servico.ler_slots()
+    atuais = servico.ler_slots() if atuais is None else atuais
     propostos: dict[int, dict] = {int(s["indice"]): dict(s) for s in atuais}
     mudancas: list[dict] = []
     for n, alt in enumerate(alteracoes, 1):
@@ -408,7 +405,7 @@ def _validar_alteracoes(alteracoes) -> tuple[list[dict], dict[int, dict], list[d
 
 def _alterar_slots(alteracoes: list[dict]) -> dict[str, Any]:
     atuais = servico.ler_slots()
-    lista, propostos, mudancas = _validar_alteracoes(alteracoes)
+    lista, propostos, mudancas = _validar_alteracoes(alteracoes, atuais=atuais)
     if not mudancas:
         return {
             "ok": True,
@@ -418,7 +415,8 @@ def _alterar_slots(alteracoes: list[dict]) -> dict[str, Any]:
             "slots": mcp_vista.vista_slots(lista, _bico_padrao(), impressora=_impressora_atual()),
         }
     avisos = _avisos_alterar_slots(atuais, propostos, mudancas)
-    dados = {"slots": lista, "alteracoes": mudancas, "avisos": avisos}
+    dados = {"slots": lista, "slots_sha256": servico.hash_slots(atuais),
+             "alteracoes": mudancas, "avisos": avisos}
     pedido = pendentes.novo("alterar_slots", dados, origem="MCP")
     janela = _garantir_janela(pedido["id"])
     if not janela.get("ok"):
@@ -658,7 +656,7 @@ DESCRICOES = {
 }
 
 INSTRUCTIONS = (
-    "Servidor MCP do Preparar 3MF 0.7.1 para impressoras Anycubic, Bambu Lab, Creality, Prusa, Elegoo e Voron compatíveis (por omissão: Anycubic Kobra S1 Max Combo + ACE 2 Pro; a Bambu Lab lê os perfis do Bambu Studio e a Creality, Prusa, Elegoo e Voron leem os perfis do OrcaSlicer instalado).\n\n"
+    "Servidor MCP do Preparar 3MF 0.7.2 para impressoras Anycubic, Bambu Lab, Creality, Prusa, Elegoo e Voron compatíveis (por omissão: Anycubic Kobra S1 Max Combo + ACE 2 Pro; a Bambu Lab lê os perfis do Bambu Studio e a Creality, Prusa, Elegoo e Voron leem os perfis do OrcaSlicer instalado).\n\n"
     "ORDEM DE USO: 1) estado(); 2) propor_slots() e/ou alterar_slots() se for preciso comparar ou acertar "
     "slots; 3) analisar(caminho) para copiar o ficheiro e obter o trabalho_id; 4) propor_definicoes(trabalho_id) "
     "para gerar o plano; 5) mostra ao utilizador o diff atual→proposto→motivo, os bloqueios e os avisos; "

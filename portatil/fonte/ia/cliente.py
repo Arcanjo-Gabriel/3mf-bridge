@@ -1,27 +1,43 @@
-"""Cliente de IA por API, com fornecedor/modelo/chave configuráveis na UI.
+"""Cliente de IA (API na nuvem ou LLM local), com fornecedor/modelo/chave configuráveis na UI.
 
 A documentação usada está registada em DOCS (URLs oficiais consultadas em
 2026-12-27). A chave fica só no cofre local (ia.seguranca_chave); nunca é
 escrita em logs, planos, relatórios ou configuração. O pedido leva apenas o
 resumo da análise e dos valores atuais, nunca o ficheiro.
+
+O fornecedor ``local`` fala com um servidor compatível com OpenAI (Ollama,
+LM Studio, llama.cpp, vLLM) num endereço de loopback ou da rede privada. Não
+exige chave e nunca usa a chave guardada para fornecedores na nuvem.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 
 from motor.caminhos import dados_dir
 from motor.erros import ErroPreparacao
+from motor.ficheiro import escrever_json_atomico
+from motor.tempo import agora_iso
 from .esquema import contexto_ia, esquema_gemini, esquema_resposta, resumo_para_ia, validar_resposta
 from .seguranca_chave import apagar_chave, descricao_protecao, guardar_chave, ler_chave, tem_chave
+
+URL_LOCAL_PADRAO = "http://127.0.0.1:11434/v1"
+TIMEOUT_PADRAO = 90
+TIMEOUT_LOCAL = 300
+TIMEOUT_TESTE_PADRAO = 30
+TIMEOUT_TESTE_LOCAL = 120
+_REDES_LOCAIS_V4 = tuple(ipaddress.ip_network(n) for n in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+))
+_REDES_LOCAIS_V6 = tuple(ipaddress.ip_network(n) for n in ("::1/128", "fc00::/7"))
+_INVALIDO = object()
 
 DOCS = {
     "openai": {"url": "https://developers.openai.com/api/docs/guides/structured-outputs", "consultado": "2026-12-27",
@@ -34,6 +50,8 @@ DOCS = {
                  "usado": "Chat Completions; response_format={type:json_object}; esquema indicado no prompt"},
     "openrouter": {"url": "https://openrouter.ai/docs/api-reference/overview", "consultado": "2026-12-27",
                    "usado": "API compatível com OpenAI: POST /chat/completions; response_format={type:json_object}; modelo no formato fornecedor/modelo"},
+    "local": {"url": "https://platform.openai.com/docs/api-reference/chat/create", "consultado": "2026-12-28",
+              "usado": "LLM local compatível com OpenAI (Ollama, LM Studio, llama.cpp, vLLM): POST /chat/completions; response_format={type:json_object}; sem chave"},
 }
 
 PROVEDORES = {
@@ -42,6 +60,8 @@ PROVEDORES = {
     "gemini": {"rotulo": "Google Gemini", "base": "https://generativelanguage.googleapis.com/v1beta", "modelo": "gemini-3.6-flash", "chave_obrigatoria": True},
     "deepseek": {"rotulo": "DeepSeek", "base": "https://api.deepseek.com", "modelo": "deepseek-flash", "chave_obrigatoria": True},
     "openrouter": {"rotulo": "OpenRouter", "base": "https://openrouter.ai/api/v1", "modelo": "openai/gpt-4o-mini", "chave_obrigatoria": True},
+    "local": {"rotulo": "LLM local (Ollama, LM Studio, llama.cpp)", "base": URL_LOCAL_PADRAO, "modelo": "",
+              "chave_obrigatoria": False, "local": True},
 }
 
 SISTEMA = (
@@ -62,11 +82,92 @@ SISTEMA = (
 
 
 def _agora() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return agora_iso()
+
+
+def normalizar_base_local(valor) -> str:
+    """Valida a URL de um LLM local e devolve-a normalizada.
+
+    Só são aceites http/https para ``localhost`` ou IPs de loopback/rede
+    privada. Não são aceites nomes de domínio, credenciais na URL, link-local,
+    query nem fragmento: o resumo da análise não pode sair para a internet.
+    """
+    if not isinstance(valor, str) or not valor.strip():
+        raise ErroPreparacao("ia-url-invalida", "Indica a URL do servidor local (ex.: http://127.0.0.1:11434/v1).")
+    texto = valor.strip()
+    if len(texto) > 500:
+        raise ErroPreparacao("ia-url-invalida", "A URL do servidor local é demasiado longa.")
+    try:
+        u = urllib.parse.urlsplit(texto)
+        porta = u.port
+    except ValueError as e:
+        raise ErroPreparacao("ia-url-invalida", "A URL do servidor local não é válida.") from e
+    if u.scheme.lower() not in ("http", "https") or not u.hostname:
+        raise ErroPreparacao(
+            "ia-url-invalida",
+            "A URL do servidor local tem de começar por http:// ou https:// e indicar o servidor (ex.: http://127.0.0.1:11434/v1).",
+        )
+    if u.username is not None or u.password is not None:
+        raise ErroPreparacao("ia-url-invalida", "A URL do servidor local não pode incluir utilizador ou palavra-passe.")
+    if u.query or u.fragment:
+        raise ErroPreparacao("ia-url-invalida", "A URL do servidor local não pode incluir parâmetros (?) nem fragmentos (#).")
+    host = u.hostname.lower().strip("[]")
+    permitido = host == "localhost"
+    if not permitido:
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            ip = None
+        if ip is not None:
+            redes = _REDES_LOCAIS_V4 if ip.version == 4 else _REDES_LOCAIS_V6
+            permitido = any(ip in rede for rede in redes)
+    if not permitido:
+        raise ErroPreparacao(
+            "ia-url-invalida",
+            "A URL do LLM local só pode apontar para localhost ou para um endereço IP da tua rede privada "
+            "(127.x, 10.x, 172.16–31.x, 192.168.x, ::1 ou fc00::/7). Endereços públicos não são aceites.",
+        )
+    caminho = u.path.rstrip("/") or "/v1"
+    anfitriao = f"[{host}]" if ":" in host else host
+    netloc = f"{anfitriao}:{porta}" if porta is not None else anfitriao
+    return f"{u.scheme.lower()}://{netloc}{caminho}"
 
 
 def caminho_config() -> Path:
     return dados_dir() / "ia_config.json"
+
+
+AUSENTE = object()
+
+
+def ler_json_ficheiro(caminho, padrao=AUSENTE, *, codigo: str = "config-corrompida",
+                      descricao: str = "ficheiro de configuração"):
+    """Lê JSON distinguindo ausência legítima de ficheiro corrompido/ilegível.
+
+    - Ficheiro inexistente: devolve ``padrao`` (por omissão ``AUSENTE``).
+    - Ficheiro existente mas ilegível (permissões, I/O, diretório) ou com JSON
+      inválido: falha fechado com ``ErroPreparacao``; nunca substitui por
+      valores por omissão nem apaga/reescreve o ficheiro.
+    """
+    p = Path(caminho)
+    try:
+        texto = p.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return padrao
+    except (OSError, UnicodeError) as e:
+        raise ErroPreparacao(
+            codigo,
+            f"O {descricao} existe mas não foi possível lê-lo ({type(e).__name__}); "
+            "não foi substituído por valores por omissão. Corrige as permissões ou restaura o ficheiro.",
+        ) from e
+    try:
+        return json.loads(texto)
+    except ValueError as e:
+        raise ErroPreparacao(
+            codigo,
+            f"O {descricao} existe mas não contém JSON válido ({type(e).__name__}); "
+            "não foi substituído por valores por omissão. Corrige ou restaura o ficheiro antes de tentar outra vez.",
+        ) from e
 
 
 def _config_padrao() -> dict:
@@ -77,21 +178,36 @@ def _config_padrao() -> dict:
 def ler_config() -> dict:
     cfg = _config_padrao()
     p = caminho_config()
-    if p.is_file():
-        try:
-            obj = json.loads(p.read_text(encoding="utf-8-sig"))
-            if isinstance(obj, dict):
-                for k in ("provider", "model", "enabled"):
-                    if k in obj:
-                        cfg[k] = obj[k]
-        except (OSError, ValueError):
-            pass
+    obj = ler_json_ficheiro(p, AUSENTE, codigo="ia-config-corrompida",
+                            descricao="ficheiro de configuração da IA (ia_config.json)")
+    if obj is not AUSENTE:
+        if not isinstance(obj, dict):
+            raise ErroPreparacao(
+                "ia-config-corrompida",
+                "O ficheiro ia_config.json existe mas não contém um objeto JSON; "
+                "não foi substituído por valores por omissão.",
+            )
+        for k in ("provider", "model", "enabled"):
+            if k in obj:
+                cfg[k] = obj[k]
     if cfg.get("provider") not in PROVEDORES:
         cfg["provider"] = "openai"
     cfg["model"] = str(cfg.get("model") or "")[:200]
-    # A 0.5.0 só usa os endpoints oficiais. Qualquer base_url antiga (incluindo
-    # um serviço público sem chave) é ignorada.
-    cfg["base_url"] = PROVEDORES[cfg["provider"]]["base"]
+    if cfg["provider"] == "local":
+        # O LLM local tem URL própria (validada antes de cada pedido). Um valor
+        # inválido guardado no ficheiro mantém-se visível para o utilizador o
+        # corrigir, mas pedir_ia/testar_conexao recusam-no sem chamar a rede.
+        base = obj.get("base_url") if isinstance(obj, dict) else None
+        if isinstance(base, str) and base.strip():
+            try:
+                cfg["base_url"] = normalizar_base_local(base)
+            except ErroPreparacao:
+                cfg["base_url"] = base.strip()[:500]
+        else:
+            cfg["base_url"] = URL_LOCAL_PADRAO
+    else:
+        # Nos fornecedores na nuvem só são usados os endpoints oficiais.
+        cfg["base_url"] = PROVEDORES[cfg["provider"]]["base"]
     cfg["enabled"] = bool(cfg.get("enabled", True))
     return cfg
 
@@ -101,24 +217,26 @@ def config_publica() -> dict:
     return {
         **cfg, "chave_guardada": tem_chave(), "protecao_chave": descricao_protecao(),
         "provedores": {k: {"rotulo": v["rotulo"], "base": v["base"], "modelo": v["modelo"],
-                           "chave_obrigatoria": v["chave_obrigatoria"], "docs": DOCS[k]} for k, v in PROVEDORES.items()},
+                           "chave_obrigatoria": v["chave_obrigatoria"], "local": bool(v.get("local")),
+                           "docs": DOCS[k]} for k, v in PROVEDORES.items()},
         "documentacao": DOCS,
-        "nota": "A chave nunca é devolvida pela API nem guardada em ia_config.json; fica protegida no cofre local.",
+        "nota": "A chave nunca é devolvida pela API nem guardada em ia_config.json; fica protegida no cofre local. "
+                "O LLM local não usa nem recebe essa chave.",
     }
 
 
 def guardar_config(dados: dict) -> dict:
     """Guarda fornecedor/modelo e, se enviada, a chave no cofre protegido.
 
-    Não existe URL personalizada nem fornecedor sem chave. O campo
-    ``base_url`` é sempre o endpoint oficial do fornecedor escolhido; se um
-    pedido antigo tentar enviar outro, é ignorado.
+    Nos fornecedores na nuvem o campo ``base_url`` é sempre o endpoint
+    oficial. No fornecedor ``local`` aceita-se uma URL http/https para
+    localhost ou rede privada, sem chave obrigatória.
     """
     if not isinstance(dados, dict):
         raise ErroPreparacao("ia-config-invalida", "Configuração de IA inválida.")
     cfg = ler_config()
+    anterior = cfg["provider"]
     if "provider" in dados:
-        anterior = cfg["provider"]
         prov = str(dados.get("provider") or "").strip()
         if prov not in PROVEDORES:
             raise ErroPreparacao("ia-fornecedor-invalido", "Fornecedor de IA desconhecido.")
@@ -129,17 +247,24 @@ def guardar_config(dados: dict) -> dict:
         cfg["model"] = str(dados.get("model") or "").strip()[:200]
     if "enabled" in dados:
         cfg["enabled"] = bool(dados.get("enabled"))
-    cfg["base_url"] = PROVEDORES[cfg["provider"]]["base"]
+    if cfg["provider"] == "local":
+        if "base_url" in dados and str(dados.get("base_url") or "").strip():
+            cfg["base_url"] = normalizar_base_local(str(dados.get("base_url")))
+        elif anterior == "local":
+            cfg["base_url"] = normalizar_base_local(str(cfg.get("base_url") or URL_LOCAL_PADRAO))
+        else:
+            cfg["base_url"] = URL_LOCAL_PADRAO
+    else:
+        cfg["base_url"] = PROVEDORES[cfg["provider"]]["base"]
     cfg["atualizado_em"] = _agora()
     p = caminho_config()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(p)
+    escrever_json_atomico(p, cfg, indent=2)
     if dados.get("apagar_chave") is True:
         apagar_chave()
     chave = dados.get("api_key")
-    if isinstance(chave, str) and chave.strip():
+    # O LLM local não usa chaves: uma chave enviada com este fornecedor é
+    # ignorada para nunca misturar a chave da nuvem com um servidor local.
+    if isinstance(chave, str) and chave.strip() and cfg["provider"] != "local":
         guardar_chave(chave)
     return config_publica()
 
@@ -295,13 +420,18 @@ def _pedir_gemini(cfg, chave, sistema, utilizador, esquema, transporte, timeout)
 
 
 def _pedir_chat(cfg, chave, sistema, utilizador, esquema, transporte, timeout, provedor):
-    base = PROVEDORES[provedor]["base"].rstrip("/")
+    if provedor == "local":
+        base = str(cfg.get("base_url") or URL_LOCAL_PADRAO).rstrip("/")
+    else:
+        base = PROVEDORES[provedor]["base"].rstrip("/")
     payload = {
         "model": cfg["model"],
         "messages": [{"role": "system", "content": sistema}, {"role": "user", "content": utilizador}],
         "response_format": {"type": "json_object"}, "max_tokens": 2500,
     }
-    headers = {"Authorization": f"Bearer {chave}"}
+    headers = {}
+    if chave:
+        headers["Authorization"] = f"Bearer {chave}"
     if provedor == "openrouter":
         headers["X-Title"] = "Preparar 3MF"
     st, corpo = transporte(base + "/chat/completions", headers, payload, timeout)
@@ -334,9 +464,19 @@ def _teste_pedido(cfg: dict, chave: str, transporte, timeout: int) -> tuple[bool
     """Ping mínimo a cada fornecedor, sem esquema de proposta nem ficheiro."""
     prov = cfg["provider"]
     modelo = str(cfg.get("model") or "").strip()
-    base = PROVEDORES[prov]["base"].rstrip("/")
     texto_pedido = "Responde apenas com a palavra OK."
     uso = _uso_de({}, prov)
+    if prov == "local":
+        base = str(cfg.get("base_url") or URL_LOCAL_PADRAO).rstrip("/")
+        payload = {"model": modelo, "messages": [{"role": "user", "content": texto_pedido}], "max_tokens": 64}
+        st, corpo = transporte(base + "/chat/completions", {}, payload, timeout)
+        if st != 200 or not isinstance(corpo, dict):
+            return False, _erro_api(st, corpo), uso
+        escolhas = corpo.get("choices") or []
+        if not escolhas or not isinstance(escolhas[0], dict):
+            return False, "O servidor local respondeu mas não devolveu escolhas.", uso
+        return True, "", _uso_de(corpo, prov)
+    base = PROVEDORES[prov]["base"].rstrip("/")
     if prov == "openai":
         payload = {"model": modelo, "input": [{"role": "user", "content": texto_pedido}], "max_output_tokens": 16}
         st, corpo = transporte(base + "/responses", {"Authorization": f"Bearer {chave}"}, payload, timeout)
@@ -397,10 +537,12 @@ def _teste_pedido(cfg: dict, chave: str, transporte, timeout: int) -> tuple[bool
 
 
 def testar_conexao(provedor: str | None = None, modelo: str | None = None, chave: str | None = None,
-                   transporte=None, timeout: int = 30) -> dict:
-    """Testa a ligação à API com um pedido mínimo.
+                   transporte=None, timeout: int = 30, base_url: str | None = None) -> dict:
+    """Testa a ligação à API ou ao LLM local com um pedido mínimo.
 
-    - Sem chave não há rede: devolve ``ia-sem-chave`` sem chamar o transporte.
+    - Nos fornecedores na nuvem, sem chave não há rede: devolve
+      ``ia-sem-chave`` sem chamar o transporte.
+    - O LLM local não exige chave e nunca usa a chave guardada da nuvem.
     - A chave nunca é guardada nem devolvida por esta função.
     - Serve o botão «Testar» do assistente e de Avançado > IA.
     """
@@ -412,9 +554,25 @@ def testar_conexao(provedor: str | None = None, modelo: str | None = None, chave
     cfg["provider"] = prov
     modelo_efetivo = modelo if modelo is not None else (cfg.get("model") if prov == provedor_atual else PROVEDORES[prov]["modelo"])
     cfg["model"] = str(modelo_efetivo or "").strip()[:200]
-    chave = chave if chave is not None else ler_chave()
-    if not chave:
-        return {"ok": False, "codigo": "ia-sem-chave", "mensagem": "Falta a chave da API. Cola a chave e tenta outra vez."}
+    if prov == "local":
+        if base_url is not None and str(base_url).strip():
+            base_pedida = str(base_url)
+        elif provedor_atual == "local" and cfg.get("base_url"):
+            base_pedida = str(cfg.get("base_url"))
+        else:
+            base_pedida = URL_LOCAL_PADRAO
+        try:
+            cfg["base_url"] = normalizar_base_local(base_pedida)
+        except ErroPreparacao as e:
+            return {"ok": False, "codigo": e.codigo, "mensagem": e.mensagem}
+        chave = ""
+        if timeout == TIMEOUT_TESTE_PADRAO:
+            timeout = TIMEOUT_TESTE_LOCAL
+    else:
+        cfg["base_url"] = PROVEDORES[prov]["base"]
+        chave = chave if chave is not None else ler_chave()
+        if not chave:
+            return {"ok": False, "codigo": "ia-sem-chave", "mensagem": "Falta a chave da API. Cola a chave e tenta outra vez."}
     if not cfg["model"]:
         return {"ok": False, "codigo": "ia-sem-modelo", "mensagem": "Falta o modelo de IA. Escolhe um modelo ou usa o valor por omissão."}
     transporte = transporte or _http_post
@@ -431,18 +589,47 @@ def testar_conexao(provedor: str | None = None, modelo: str | None = None, chave
             "modelo": cfg["model"], "latencia_ms": latencia, "consumo": uso}
 
 
+def _json_de_texto(texto):
+    """Aceita JSON puro ou um bloco markdown ```json ... ``` (comum em LLMs locais)."""
+    try:
+        return json.loads(texto)
+    except (ValueError, TypeError):
+        pass
+    if isinstance(texto, str):
+        bloco = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", texto, flags=re.IGNORECASE)
+        if bloco:
+            try:
+                return json.loads(bloco.group(1))
+            except (ValueError, TypeError):
+                pass
+    return _INVALIDO
+
+
 def pedir_ia(plano: dict, ctx: dict | None = None, cfg: dict | None = None, chave: str | None = None,
-             transporte=None, timeout: int = 90) -> dict:
-    """Pede uma proposta à IA e devolve resultado validado ou fallback com motivo."""
+             transporte=None, timeout: int = TIMEOUT_PADRAO) -> dict:
+    """Pede uma proposta à IA (API ou LLM local) e devolve resultado validado ou fallback com motivo."""
     cfg = cfg or ler_config()
     provedor = cfg.get("provider")
     if provedor not in PROVEDORES:
         return _falha("ia-fornecedor-invalido", "Fornecedor de IA inválido; continuo só com as regras.", cfg, {})
     if not cfg.get("enabled", True):
         return _falha("ia-desativada", "A IA está desativada; continuo só com as regras.", cfg, {})
-    chave = chave if chave is not None else ler_chave()
-    if not chave:
-        return _falha("ia-sem-chave", "Não há chave de API guardada; continuo só com as regras.", cfg, {})
+    info = PROVEDORES[provedor]
+    if info["chave_obrigatoria"]:
+        chave = chave if chave is not None else ler_chave()
+        if not chave:
+            return _falha("ia-sem-chave", "Não há chave de API guardada; continuo só com as regras.", cfg, {})
+        cfg = {**cfg, "base_url": info["base"]}
+    else:
+        # O LLM local nunca recebe a chave guardada (que pode ser de um
+        # fornecedor na nuvem) nem uma chave explícita.
+        chave = ""
+        try:
+            cfg = {**cfg, "base_url": normalizar_base_local(cfg.get("base_url") or URL_LOCAL_PADRAO)}
+        except ErroPreparacao as e:
+            return _falha("ia-url-invalida", e.mensagem + " Continuo só com as regras.", cfg, {})
+        if timeout == TIMEOUT_PADRAO:
+            timeout = TIMEOUT_LOCAL
     if not cfg.get("model"):
         return _falha("ia-sem-modelo", "Não há modelo de IA configurado; continuo só com as regras.", cfg, {})
     try:
@@ -473,9 +660,8 @@ def pedir_ia(plano: dict, ctx: dict | None = None, cfg: dict | None = None, chav
     if erro or texto is None:
         r = _falha("ia-erro", "A chamada à IA falhou; continuo só com as regras. " + (erro or ""), cfg, base_meta)
         return r
-    try:
-        obj = json.loads(texto)
-    except (ValueError, TypeError):
+    obj = _json_de_texto(texto)
+    if obj is _INVALIDO:
         return _falha("ia-resposta-invalida", "A IA devolveu texto que não é JSON válido; a proposta foi recusada e continuo só com as regras.", cfg, {**base_meta, "resposta_rejeitada": True})
     validacao = validar_resposta(obj, ctx)
     if not validacao.get("ok"):

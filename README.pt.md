@@ -2,7 +2,7 @@
 
 [English](README.md) | **Português**
 
-O Preparar 3MF **0.7.1 (revisão 8)** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
+O Preparar 3MF **0.7.2 (revisão 9)** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
 para impressoras 3D. Suporta **Anycubic** através dos perfis oficiais do Anycubic Slicer Next (as
 cópias incluídas são usadas como alternativa; por omissão, a Kobra S1 Max Combo com ACE 2 Pro) e
 **Bambu Lab** através dos perfis oficiais de uma instalação local do Bambu Studio. Também suporta
@@ -26,12 +26,12 @@ ações que tomas no slicer.
 
 ## Download
 
-Os pacotes pré-compilados **publicados** mais recentes são os da v0.7.1 (revisão 8), disponíveis na
-[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.1):
+Os pacotes pré-compilados **publicados** mais recentes são os da v0.7.2 (revisão 9), disponíveis na
+[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.2):
 um ZIP para Windows x64, um AppImage e um tar para Linux x64, e `SHA256SUMS.txt`. As notas da release
-listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.7.0
-(revisão 7), v0.6.0 (revisão 6) e v0.5.0 (revisão 5) continuam disponíveis nas suas próprias páginas
-de release.
+listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.7.1
+(revisão 8), v0.7.0 (revisão 7), v0.6.0 (revisão 6) e v0.5.0 (revisão 5) continuam disponíveis nas
+suas próprias páginas de release.
 
 ## Idiomas da documentação
 
@@ -100,10 +100,13 @@ em português.
   guarda os metadados do perfil. A referência oficial tem de estar completa: se o perfil não definir
   algum campo, o botão avisa e não inventa valores. Depois de confirmada, uma referência oficial pode
   ser aplicada nas propostas e fica distinguível de uma medição tua na lista e no plano.
-- **IA opcional.** São suportados OpenAI, Anthropic, Google Gemini, DeepSeek e OpenRouter. Sem chave,
-  a aplicação usa apenas regras locais e não faz pedidos de rede. Com chave, o fornecedor recebe um
-  resumo compacto, não o ficheiro do modelo nem o seu caminho, e as respostas têm de passar por
-  verificações estritas de esquema e de limites antes de serem usadas.
+- **IA opcional, na nuvem ou local.** São suportados OpenAI, Anthropic, Google Gemini, DeepSeek e
+  OpenRouter com a tua chave de API. Em alternativa, escolhe uma LLM local compatível com OpenAI
+  (por exemplo Ollama, LM Studio ou llama.cpp) sem chave: seleciona **LLM local**, indica a URL base e
+  o modelo, testa e guarda. Para a URL local só são aceites localhost ou IPs da rede privada, e a
+  chave da nuvem guardada nunca é usada nem enviada para lá. Sem IA pronta, a aplicação usa apenas
+  regras locais. A IA recebe um resumo compacto, não o ficheiro do modelo nem o seu caminho, e as
+  respostas têm de passar por verificações estritas de esquema e de limites antes de serem usadas.
 - **Validação.** Um 3MF é fatiado numa cópia temporária local com o CLI do slicer da sua marca
   (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer) e depois verificado quanto a estrutura, geometria, pintura,
   G-code personalizado e SHA-256. A aplicação só abre um ficheiro no slicer correspondente depois de
@@ -247,12 +250,25 @@ união com o teu bico, filamento e calibração antes de usares a peça final.
 Abre **Avançado > IA**, escolhe um fornecedor, introduz um modelo e uma chave de API válida, e clica
 em **Testar** e **Guardar**. Os modelos OpenRouter usam `provider/model` (por omissão
 `openai/gpt-4o-mini`); os pedidos vão para `https://openrouter.ai/api/v1/chat/completions`, sem opção
-de URL base personalizado.
+de URL base personalizado para fornecedores na nuvem.
+
+Para um servidor local compatível com OpenAI (Ollama, LM Studio, llama.cpp ou vLLM), escolhe **LLM
+local (Ollama, LM Studio, llama.cpp)**, indica a URL base (por omissão
+`http://127.0.0.1:11434/v1`; LM Studio `http://127.0.0.1:1234/v1`; llama.cpp
+`http://127.0.0.1:8080/v1`) e o nome do modelo indicado por esse servidor, e clica em **Testar** e
+**Guardar**. O uso local não precisa de chave de API. Só são aceites URLs `http://` ou `https://`
+para `localhost` ou IPs de loopback/rede privada (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`,
+`192.168.0.0/16`, `::1`, `fc00::/7`); utilizador, palavra-passe, query e fragmentos são rejeitados.
+O servidor local recebe o mesmo resumo JSON compacto de um fornecedor na nuvem; a chave guardada da
+nuvem nunca é lida nem enviada para lá. Prefere um modelo com contexto suficiente (idealmente 8k
+tokens ou mais) que siga instruções em JSON; caso contrário, a aplicação rejeita a resposta e volta
+às regras.
 
 As chaves de API ficam apenas no cofre local: DPAPI no Windows; no Linux, encriptação derivada do ID
 da máquina e do ID do utilizador, não de um chaveiro gráfico. As chaves nunca são devolvidas pela API,
 mostradas na UI, escritas em planos ou registos, nem enviadas para um harness. Sem chave, o
-planeamento baseado em regras funciona normalmente.
+LLM local não lê nem usa o cofre. Sem chave na nuvem (ou com a IA desligada), o planeamento baseado em
+regras funciona normalmente.
 Cada sugestão da IA fica guardada no plano com o motivo; o histórico lista-as e permite rejeitar uma
 sugestão individual ou todas, recalculando o mesmo plano sem os valores rejeitados. Chamadas reais
 aos fornecedores só acontecem depois de guardares uma chave; os testes automáticos usam respostas
@@ -314,7 +330,7 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-A suite completa (245 testes) passou no Windows com Python 3.12.10, Anycubic Slicer Next 2.0.0.7,
+A suite completa (426 testes) passou no Windows com Python 3.12.10, Anycubic Slicer Next 2.0.0.7,
 Bambu Studio 02.09.02.65 e OrcaSlicer 2.5.5. Os testes de integração sem interface exigem o CLI e os
 perfis oficiais do slicer correspondente; `test_marcas.py` e `test_orca.py` saltam os testes reais
 quando a instalação correspondente não está presente e usam fixtures sintéticas para a lógica dos
@@ -323,36 +339,32 @@ adaptadores na execução sem slicer.
 Para uma execução rápida, sem slicer:
 
 ```bash
-cd portatil/fonte
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_ia.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_motor.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_mcp.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_portatil.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_idiomas.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_marcas.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_orca.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_divisao_suportes.py
-PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_fase5.py
+make test-noslicer
 ```
 
-O GitHub Actions corre as verificações estáticas e este subconjunto sem slicer em Ubuntu e Windows
-através de uma matriz. Os testes de integração de fatiamento não fazem parte da CI porque os runners
-alojados no GitHub não têm o Anycubic Slicer Next, o Bambu Studio nem o OrcaSlicer instalados.
+Este alvo corre os 20 módulos sem slicer também listados em `.github/workflows/ci.yml`. Os quatro
+módulos `test_http.py`, `test_novos.py`, `test_preparar.py` e `test_regras_calibracoes.py` ainda têm
+asserções de fatiamento real e correm localmente com um slicer instalado. O GitHub Actions corre as
+verificações estáticas e o subconjunto sem slicer em Ubuntu e Windows através de uma matriz. Os
+testes de integração de fatiamento não fazem parte da CI porque os runners alojados no GitHub não têm
+o Anycubic Slicer Next, o Bambu Studio nem o OrcaSlicer instalados.
 
 Verificações estáticas:
 
 ```bash
 python -m compileall -q portatil/fonte/motor portatil/fonte/servidor portatil/fonte/ia portatil/fonte/ponte_slicer portatil/fonte/ferramentas portatil/fonte/testes portatil/fonte/principal.py portatil/fonte/mcp_principal.py portatil/fonte/mcp_servidor.py portatil/fonte/mcp_janela.py
 node --check portatil/fonte/recursos/web/idiomas.js
+node --check portatil/fonte/recursos/web/divisao_numeros.js
 node --check portatil/fonte/recursos/web/app.js
 ```
 
 ## Privacidade e segurança
 
-O Preparar 3MF corre na tua máquina. Nunca carrega geometria 3MF ou STL; com a IA ativada, o
-fornecedor recebe apenas um resumo JSON compacto de medições e regras selecionadas. Os nomes e
-metadados dos ficheiros são tratados como dados não fiáveis, e as respostas da IA são validadas
-antes de poderem afetar um plano.
+O Preparar 3MF corre na tua máquina. Nunca carrega geometria 3MF ou STL; com a IA na nuvem ativada, o
+fornecedor recebe apenas um resumo JSON compacto de medições e regras selecionadas. Uma LLM local
+configurada recebe esse resumo no endereço local ou da rede privada que indicaste; nenhum fornecedor
+na nuvem é contactado por esse pedido. Os nomes e metadados dos ficheiros são tratados como dados não
+fiáveis, e as respostas da IA são validadas antes de poderem afetar um plano.
 
 O Preparar 3MF não está afiliado nem é apoiado pela Anycubic ou pela Bambu Lab. O Anycubic Slicer
 Next, o Bambu Studio, os respetivos perfis e nomes relacionados são propriedade dos seus donos; consulta
@@ -360,8 +372,10 @@ Next, o Bambu Studio, os respetivos perfis e nomes relacionados são propriedade
 
 ## Limitações conhecidas
 
-A integração com IA só foi exercitada com respostas HTTP simuladas e credenciais deliberadamente
-inválidas. Para a experimentar a sério, adiciona a tua própria chave de fornecedor em
+A integração com IA foi exercitada com respostas HTTP simuladas, credenciais deliberadamente
+inválidas e um servidor local mock compatível com OpenAI; ainda não foi testada com uma chave real
+na nuvem nem com um modelo local real como Ollama, LM Studio ou llama.cpp. Para a experimentar a
+sério, adiciona a tua própria chave de fornecedor (ou aponta **LLM local** ao teu servidor) em
 **Avançado > IA** e revê o resultado antes de aplicares um plano.
 
 A última verificação acontece no slicer. Antes de imprimir, revê pessoalmente a impressora, o bico, a

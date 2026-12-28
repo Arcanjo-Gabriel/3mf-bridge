@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
-import shutil
 import sys
 import tempfile
 import unittest
@@ -16,7 +14,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ambiente import confirmar, preparar_ambiente  # noqa: E402
+from ambiente import confirmar, copiar_dados_base, preparar_ambiente  # noqa: E402
 
 preparar_ambiente("p3mf-marcas-")
 
@@ -166,7 +164,7 @@ class MigracaoMultiMarca(unittest.TestCase):
     def test_dados_antigos_sem_marca_continuam_anycubic_s1_max(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-migra-marca-") as d:
             d = Path(d)
-            (d / "regras.yaml").write_bytes((RAIZ / "dados-base" / "regras.yaml").read_bytes())
+            copiar_dados_base(d, ("regras.yaml",))
             (d / "slots.json").write_text(json.dumps([
                 {"nome": "preto", "marca": "Anycubic", "cor": "#000000", "material": "PLA"}, {}, {}, {},
             ]), encoding="utf-8")
@@ -212,9 +210,7 @@ class BambuStudioReal(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory(prefix="p3mf-bambu-real-")
         cls.dir = Path(cls.tmp.name)
         cls.dados = cls.dir / "dados"
-        cls.dados.mkdir()
-        for n in ("slots.json", "regras.yaml", "calibracoes.json"):
-            shutil.copy2(RAIZ / "dados-base" / n, cls.dados / n)
+        copiar_dados_base(cls.dados)
         cls.env = patch.dict(os.environ, {"PREPARAR3MF_DADOS": str(cls.dados)})
         cls.env.start()
         cls.amostra3mf = RAIZ / "amostras" / "bambu-multicor-pintado.3mf"
@@ -264,8 +260,7 @@ class BambuStudioReal(unittest.TestCase):
     def test_assistente_guarda_marca_bambu(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-bambu-assist-") as d:
             d = Path(d)
-            for n in ("slots.json", "regras.yaml", "calibracoes.json"):
-                shutil.copy2(RAIZ / "dados-base" / n, d / n)
+            copiar_dados_base(d)
             with patch.dict(os.environ, {"PREPARAR3MF_DADOS": str(d)}):
                 from servidor import assistente
 

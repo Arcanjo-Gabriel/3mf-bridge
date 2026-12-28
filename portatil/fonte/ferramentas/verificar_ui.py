@@ -20,7 +20,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.parse
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -112,7 +111,18 @@ def main(argv=None) -> int:
         drv.get(url)
         w.until(lambda d: d.find_element(By.ID, "btn-wizard-passo1"))
         body = drv.find_element(By.TAG_NAME, "body").text
-        assert "[object" not in body and "Slicer Next 2.0.0.7" in body, body[:600]
+        estilo = drv.execute_script("""
+          const el = h('span', {style: {background: 'rgb(12, 34, 56)', fontSize: '17px'}}, 'x');
+          document.body.appendChild(el);
+          const cs = getComputedStyle(el);
+          const r = {bg: cs.backgroundColor, fs: cs.fontSize, attr: el.getAttribute('style')};
+          el.remove();
+          r.mal = Array.from(document.querySelectorAll('[style]'))
+            .filter((n) => String(n.getAttribute('style')).includes('[object')).length;
+          return r;
+        """)
+        assert "Slicer Next 2.0.0.7" in body, body[:600]
+        assert not estilo["mal"] and estilo["bg"] == "rgb(12, 34, 56)" and estilo["fs"] == "17px", estilo
         screenshot("ui-01-assistente.png"); ev["passos"].append("assistente 1/4: Slicer, impressora e bico detetados")
         jsclick(drv.find_element(By.ID, "btn-wizard-passo1")); time.sleep(0.7)
         w.until(lambda d: d.find_element(By.ID, "btn-wizard-passo2")); jsclick(drv.find_element(By.ID, "btn-wizard-passo2")); time.sleep(0.7)

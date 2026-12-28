@@ -9,17 +9,18 @@ envia nada para a impressora e o ficheiro original não é alterado.
 from __future__ import annotations
 
 import math
-import os
 import re
 import shutil
 import tempfile
 import time
-import zipfile
 from pathlib import Path
-from xml.etree import ElementTree as ET
 
+from . import leitura
 from .erros import ErroPreparacao
-from .malha import Malha, caixa, ler_malha, normalizar, transformar, validar_malha, escrever_stl
+from .malha import (
+    Malha, caixa, fator_unidade_3mf, ler_malha, normalizar, transformar, volume_assinado,
+    escrever_stl,
+)
 
 ANGULO_PADRAO = 45.0
 TOL_CONTACTO = 0.3
@@ -128,38 +129,31 @@ def triangulos_3mf(caminho: str | Path) -> list[tuple[tuple[float, float, float]
     from .analisar import _det3, _mat_mul, _matriz_3mf, _ponto_mat
 
     path = Path(caminho)
-    try:
-        z = zipfile.ZipFile(path)
-    except (OSError, zipfile.BadZipFile) as e:
-        raise ErroPreparacao("3mf-invalido", "O ficheiro não é um 3MF válido.") from e
+    z, membros = leitura.ler_zip(path)
     with z:
-        nomes = z.namelist()
+        nomes = list(membros)
         modelos = sorted(n for n in nomes if n.lower().startswith("3d/") and n.lower().endswith(".model"))
         if not modelos:
             raise ErroPreparacao("3mf-sem-modelo", "O 3MF não contém modelos 3D.")
         principal = "3D/3dmodel.model" if "3D/3dmodel.model" in nomes else modelos[0]
         if "_rels/.rels" in nomes:
-            try:
-                rels = ET.fromstring(z.read("_rels/.rels"))
-                for rel in rels:
-                    if _tag_local(rel.tag) == "Relationship" and str(rel.attrib.get("Type", "")).endswith("/3dmodel"):
-                        alvo = str(rel.attrib.get("Target", "")).lstrip("/")
-                        if alvo in nomes:
-                            principal = alvo
-                            break
-            except ET.ParseError:
-                pass
+            rels = leitura.ler_xml_membro(z, "_rels/.rels")
+            for rel in rels:
+                if _tag_local(rel.tag) == "Relationship" and str(rel.attrib.get("Type", "")).endswith("/3dmodel"):
+                    alvo = str(rel.attrib.get("Target", "")).lstrip("/")
+                    if alvo in nomes:
+                        principal = alvo
+                        break
         objetos: dict[tuple[str, str], dict] = {}
         builds: list[tuple[str, str, tuple]] = []
+        fatores: dict[str, float] = {}
         vistos: set[str] = set()
         for membro in modelos:
             if membro in vistos:
                 continue
             vistos.add(membro)
-            try:
-                raiz = ET.fromstring(z.read(membro))
-            except (ET.ParseError, KeyError):
-                continue
+            raiz = leitura.ler_xml_membro(z, membro)
+            _unidade, fatores[membro] = fator_unidade_3mf(raiz)
             for obj in (e for e in raiz.iter() if _tag_local(e.tag) == "object"):
                 oid = str(obj.attrib.get("id", ""))
                 if not oid:
@@ -222,7 +216,7 @@ def triangulos_3mf(caminho: str | Path) -> list[tuple[tuple[float, float, float]
                     return cand
             return None
 
-        def expandir(membro: str, oid: str, matriz, nivel: int, pilha: tuple) -> None:
+        def expandir(membro: str, oid: str, matriz, nivel: int, pilha: tuple, fator_raiz: float) -> None:
             if nivel > 32 or len(tris) >= limite:
                 return
             chave = (membro, oid)
@@ -236,7 +230,10 @@ def triangulos_3mf(caminho: str | Path) -> list[tuple[tuple[float, float, float]
                     if i < 0 or j < 0 or k < 0 or i >= len(vs) or j >= len(vs) or k >= len(vs):
                         continue
                     a, b, c = vs[i], vs[j], vs[k]
-                    pa, pb, pc = _ponto_mat(a, matriz), _ponto_mat(b, matriz), _ponto_mat(c, matriz)
+                    pa0, pb0, pc0 = _ponto_mat(a, matriz), _ponto_mat(b, matriz), _ponto_mat(c, matriz)
+                    pa = (pa0[0] * fator_raiz, pa0[1] * fator_raiz, pa0[2] * fator_raiz)
+                    pb = (pb0[0] * fator_raiz, pb0[1] * fator_raiz, pb0[2] * fator_raiz)
+                    pc = (pc0[0] * fator_raiz, pc0[1] * fator_raiz, pc0[2] * fator_raiz)
                     if invertido:
                         pb, pc = pc, pb
                     if all(math.isfinite(x) for p in (pa, pb, pc) for x in p):
@@ -247,10 +244,17 @@ def triangulos_3mf(caminho: str | Path) -> list[tuple[tuple[float, float, float]
                 alvo = resolver(membro, pref) if pref else membro
                 if alvo is None:
                     continue
-                expandir(alvo, oid_filho, _mat_mul(mt, matriz), nivel + 1, (*pilha, chave))
+                if fatores.get(alvo) != fator_raiz:
+                    raise ErroPreparacao(
+                        "3mf-unidades-incompativeis",
+                        f"O 3MF usa unidades diferentes no modelo principal e no submodelo "
+                        f"{alvo!r}; o diagnóstico não converte unidades entre submodelos. "
+                        "Exporta o projeto com uma única unidade.",
+                    )
+                expandir(alvo, oid_filho, _mat_mul(mt, matriz), nivel + 1, (*pilha, chave), fator_raiz)
 
         for membro, oid, mt in sockets:
-            expandir(membro, oid, mt, 0, ())
+            expandir(membro, oid, mt, 0, (), fatores.get(membro, 1.0))
         if not tris:
             raise ErroPreparacao("3mf-sem-malha", "O 3MF não tem malhas utilizáveis nos itens de build.")
         return tris
@@ -351,7 +355,29 @@ def volume_impressao(impressora: str | None = None, bico: str = "0.4", marca=Non
 
 # ---- medição geométrica por orientação ------------------------------------
 
+def _volume_assinado_tris(tris) -> float:
+    total = 0.0
+    for (a, b, c) in tris:
+        total += (
+            a[0] * (b[1] * c[2] - b[2] * c[1])
+            - a[1] * (b[0] * c[2] - b[2] * c[0])
+            + a[2] * (b[0] * c[1] - b[1] * c[0])
+        ) / 6.0
+    return total
+
+
+def _corrigir_orientacao(tris):
+    """Política MOT-05: volume assinado negativo → inverter normais em memória.
+
+    O ficheiro original nunca é alterado. Devolve (triângulos, invertida).
+    """
+    if _volume_assinado_tris(tris) < -1e-6:
+        return [(a, c, b) for (a, b, c) in tris], True
+    return list(tris), False
+
+
 def _medir_orientacao(tris, rot: dict, angulo: float) -> dict:
+    tris, normais_invertidas = _corrigir_orientacao(tris)
     m = rot["matriz"]
     cos_lim = math.cos(math.radians(float(angulo)))
     pts = []
@@ -395,12 +421,13 @@ def _medir_orientacao(tris, rot: dict, angulo: float) -> dict:
         nz /= comp
         total_area += area
         cz = (a[2] + b[2] + c[2]) / 3.0
-        if nz < -0.5:
+        if nz <= -cos_lim:
             frente_baixo += area
-            eh_contacto = cz <= zmin + TOL_CONTACTO and abs(nz) >= 0.5
+            # Contacto com a mesa: face quase horizontal apoiada na base.
+            eh_contacto = cz <= zmin + TOL_CONTACTO and nz <= -0.5
             if eh_contacto:
                 contacto += area
-            elif nz <= -cos_lim:
+            else:
                 saliencia += area
                 h = max(0.0, cz - zmin)
                 vol_sup += area * h
@@ -420,6 +447,7 @@ def _medir_orientacao(tris, rot: dict, angulo: float) -> dict:
         "altura_media_suporte_mm": round(altura_media, 2),
         "volume_suporte_estimado_cm3": round(vol_sup / 1000.0, 2),
         "angulo_limite_graus": float(angulo),
+        "normais_invertidas_corrigidas": normais_invertidas,
         "metodo": "geometria: faces viradas para baixo mais horizontais que o ângulo limite, excluindo a mesa; estimativa, não é garantia",
     }
 
@@ -449,6 +477,7 @@ def avaliar_orientacoes(tris, volume: dict, angulo: float = ANGULO_PADRAO) -> li
 
 
 def _distribuicao_saliencia(tris, rot: dict, angulo: float, faixas: int = 12) -> list[dict]:
+    tris, _ = _corrigir_orientacao(tris)
     m = rot["matriz"]
     med = _medir_orientacao(tris, rot, angulo)
     if not med.get("disponivel"):
@@ -571,6 +600,7 @@ def diagnosticar_suportes(caminho: str, bico: str = "0.4", objetivo: str = "func
         alternativa_util = min(alternativas, key=lambda a: (a["medicoes"]["percentagem_saliencia"],
                                                             a["medicoes"]["volume_suporte_estimado_cm3"]))
     pct = med.get("percentagem_saliencia", 0.0)
+    normais_invertidas = bool(med.get("normais_invertidas_corrigidas"))
     suporte_excessivo = pct >= 8.0 or (med.get("area_saliencia_mm2", 0.0) >= 800.0 and pct >= 4.0)
     motivos: list[str] = []
     acoes: list[dict] = []
@@ -650,6 +680,7 @@ def diagnosticar_suportes(caminho: str, bico: str = "0.4", objetivo: str = "func
         "cabe": cabe_atual, "cabe_em_alguma_orientacao": cabe_alguma,
         "eixos_excedidos": excessos,
         "medicoes_atuais": med,
+        "normais_invertidas_corrigidas": normais_invertidas,
         "suporte_excessivo": bool(suporte_excessivo),
         "criterio_suporte_excessivo": "saliência ≥ 8% da superfície, ou ≥ 800 mm² e ≥ 4% (heurística geométrica; o fatiamento real tem prioridade)",
         "orientacao_recomendada": melhor["id"] if melhor else None,
@@ -668,7 +699,9 @@ def diagnosticar_suportes(caminho: str, bico: str = "0.4", objetivo: str = "func
         "avisos": [
             {"codigo": "sugestao-nao-garantia", "nivel": "info",
              "mensagem": "A recomendação é uma sugestão de engenharia; confirma sempre a orientação, os suportes e a primeira camada no slicer."},
-        ],
+        ] + ([{"codigo": "malha-invertida-corrigida", "nivel": "info",
+               "mensagem": "A malha tem volume assinado negativo (normais invertidas). O diagnóstico usa a orientação corrigida em memória; o ficheiro original não foi alterado."}]
+             if normais_invertidas else []),
     }
 
 
@@ -685,12 +718,6 @@ def _variante(pid: str) -> dict:
     raise ErroPreparacao("variante-invalida", f"Variante de suporte desconhecida: {pid!r}.")
 
 
-def _gcode_suporte(path: Path | str) -> dict:
-    """Soma a extrusão marcada como suporte no G-code (estimativa de material)."""
-    from ponte_slicer.cli import gcode_suporte_stats
-    return gcode_suporte_stats(path)
-
-
 def _orientar_stl(malha: Malha, rot: dict, destino: Path) -> None:
     rotada = transformar(malha, rot["matriz"])
     (x0, y0, z0), _ = caixa(rotada)
@@ -705,7 +732,7 @@ def comparar_suportes(caminho: str, slots: list | None = None, bico: str = "0.4"
                        timeout_s: int = 240) -> dict:
     """Compara orientações e variantes de suporte com fatiamento real."""
     from .preparar import propor, _sha_file
-    from .comparacao import _segundos, _gramas, _texto_tempo
+    from .comparacao import _segundos, _gramas
     from ponte_slicer import cli as slicer_cli
 
     path = Path(caminho)
@@ -739,7 +766,6 @@ def comparar_suportes(caminho: str, slots: list | None = None, bico: str = "0.4"
         return {"disponivel": False, "executado": False, "motivo": "O slicer da marca não está instalado.",
                 "diagnostico": diag, "resultados": [], "garantia": False}
     # Orientações a avaliar.
-    rotlist = _rotacoes()
     if orientacoes:
         rots = [_obter_rotacao(x) for x in orientacoes]
     else:
@@ -750,13 +776,10 @@ def comparar_suportes(caminho: str, slots: list | None = None, bico: str = "0.4"
     # Variantes pedidas.
     ids_var = list(variantes) if variantes else [v["id"] for v in _VARIANTES]
     ids_var = [x for x in ids_var if any(v["id"] == x for v in _VARIANTES)]
-    if "tree_30" not in ids_var:
-        ids_var_ref = "tree_30"
-    else:
-        ids_var_ref = "tree_30"
+    ids_var_ref = "tree_30"
     # Malha para escrever STL orientados (geometria; cores/pintura não entram na comparação).
     try:
-        malha, meta_malha = ler_malha(path)
+        malha, _ = ler_malha(path)
         geometria_simples = True
     except ErroPreparacao:
         geometria_simples = False
@@ -768,6 +791,10 @@ def comparar_suportes(caminho: str, slots: list | None = None, bico: str = "0.4"
             verts.extend(tri)
             faces.append((i, i + 1, i + 2))
         malha = normalizar(verts, faces)
+    if volume_assinado(malha) < -1e-6:
+        # Mesma política do diagnóstico: inverter as normais em memória para o
+        # fatiamento de comparação (o original permanece intacto).
+        malha = Malha(malha.vertices, [(a, c, b) for a, b, c in malha.triangulos], malha.atributos)
     tmp = Path(tempfile.mkdtemp(prefix="p3mf-suportes-"))
     resultados: list[dict] = []
     avisos: list[str] = []

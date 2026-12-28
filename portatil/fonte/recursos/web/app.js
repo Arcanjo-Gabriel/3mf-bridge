@@ -1,6 +1,6 @@
 'use strict';
 
-/* Preparar 3MF 0.7.1 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
+/* Preparar 3MF 0.7.2 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => Array.from(raiz.querySelectorAll(sel));
@@ -24,13 +24,17 @@ const ABAS = [
   { id: 'dados', rotulo: 'Dados' },
 ];
 const PROVEDORES_FALLBACK = {
-  openai: { rotulo: 'OpenAI', modelo: 'gpt-6.3-astra' },
-  anthropic: { rotulo: 'Anthropic (Claude)', modelo: 'claude-sonnet-5-6' },
-  gemini: { rotulo: 'Google Gemini', modelo: 'gemini-3.6-flash' },
-  deepseek: { rotulo: 'DeepSeek', modelo: 'deepseek-flash' },
-  openrouter: { rotulo: 'OpenRouter', modelo: 'openai/gpt-4o-mini' },
+  openai: { rotulo: 'OpenAI', modelo: 'gpt-6.3-astra', chave_obrigatoria: true, local: false },
+  anthropic: { rotulo: 'Anthropic (Claude)', modelo: 'claude-sonnet-5-6', chave_obrigatoria: true, local: false },
+  gemini: { rotulo: 'Google Gemini', modelo: 'gemini-3.6-flash', chave_obrigatoria: true, local: false },
+  deepseek: { rotulo: 'DeepSeek', modelo: 'deepseek-flash', chave_obrigatoria: true, local: false },
+  openrouter: { rotulo: 'OpenRouter', modelo: 'openai/gpt-4o-mini', chave_obrigatoria: true, local: false },
+  local: {
+    rotulo: 'LLM local (Ollama, LM Studio, llama.cpp)', modelo: '',
+    base: 'http://127.0.0.1:11434/v1', chave_obrigatoria: false, local: true,
+  },
 };
-const PROVEDORES_ORDEM = ['openai', 'anthropic', 'gemini', 'deepseek', 'openrouter'];
+const PROVEDORES_ORDEM = ['openai', 'anthropic', 'gemini', 'deepseek', 'openrouter', 'local'];
 const MARCAS_SUGERIDAS = ['Anycubic', 'eSUN', 'Sunlu', 'Bambu Lab', 'Prusament', 'Overture', 'Polymaker', 'Creality', 'Prusa'];
 const MAX_FICHEIRO = 512 * 1024 * 1024;
 
@@ -54,7 +58,7 @@ const estado = {
     slotsDraft: null, slotsSujo: false, regrasSujo: false, iaSujo: false, maquinaSujo: false,
     calibDirty: false, precisaAtualizarCalib: false,
     historico: { planos: [], selecionado: null, plano: null, carregando: false, erro: null,
-      busca: '', presets: [], trabalhos: [], comparacaoLado: null },
+      busca: '', presets: [], trabalhos: [], comparacaoLado: null, comparacaoA: '', comparacaoB: '' },
     ligacoes: null, ligacoesErro: null, ligacoesTestando: null, ligacoesResultados: {},
     ligacoesMensagem: null, ligacoesTrabalhando: null,
     dados: null, dadosErro: null,
@@ -85,6 +89,13 @@ function h(tag, attrs, ...filhos) {
       if (k === 'class') n.className = v;
       else if (k === 'text') n.textContent = String(v);
       else if (k === 'dataset') { for (const [dk, dv] of Object.entries(v)) n.dataset[dk] = String(dv); }
+      else if (k === 'style' && v && typeof v === 'object' && !Array.isArray(v)) {
+        for (const [prop, val] of Object.entries(v)) {
+          if (val === null || val === undefined) continue;
+          if (prop.includes('-')) n.style.setProperty(prop, String(val));
+          else n.style[prop] = String(val);
+        }
+      }
       else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2).toLowerCase(), v);
       else if (k === 'checked' || k === 'selected' || k === 'disabled' || k === 'readOnly' || k === 'multiple' || k === 'required' || k === 'hidden') n[k] = Boolean(v);
       else if (k === 'value') n.value = v === null || v === undefined ? '' : String(v);
@@ -104,6 +115,9 @@ function h(tag, attrs, ...filhos) {
 function limpar(n) { while (n && n.firstChild) n.removeChild(n.firstChild); }
 function badge(texto, tipo = 'info') { return h('span', { class: `badge badge-${tipo}` }, texto); }
 function plural(n, singular, pluralForma) { return `${n} ${n === 1 ? singular : pluralForma}`; }
+function regiaoRolavel(tabela, rotulo, extra = '') {
+  return h('div', { class: `tabela-rolagem${extra ? ' ' + extra : ''}`, tabindex: '0', role: 'region', 'aria-label': rotulo }, tabela);
+}
 
 function localeAtual() {
   const api = window.Preparar3MFIdioma;
@@ -238,23 +252,34 @@ function normalizarMensagens(lista, nivelPadrao = 'info') {
   return saida;
 }
 
-function listaMensagens(lista, nivelPadrao = 'info') {
-  const itens = normalizarMensagens(lista, nivelPadrao);
-  if (!itens.length) return [];
-  return itens.map((m) => h('li', {},
-    badge(m.nivel === 'erro' ? 'erro' : (m.nivel === 'aviso' ? 'aviso' : 'info'), m.nivel === 'info' ? 'info' : (m.nivel === 'erro' ? 'erro' : 'aviso')),
-    h('span', {}, m.texto)));
-}
-
 /* ---------- Estado derivado ---------- */
 
 function iaAtiva() {
-  return Boolean(estado.ia && estado.ia.chave_guardada && estado.ia.enabled !== false);
+  if (!estado.ia || estado.ia.enabled === false) return false;
+  const prov = String(estado.ia.provider || '');
+  if (provedorLocal(prov)) return Boolean(estado.ia.model);
+  return Boolean(estado.ia.chave_guardada);
 }
 
 function provedoresIA() {
   const p = estado.ia && estado.ia.provedores;
   return p && typeof p === 'object' && Object.keys(p).length ? p : PROVEDORES_FALLBACK;
+}
+
+function provedorLocal(id) {
+  if (id === 'local') return true;
+  const p = provedoresIA()[id];
+  return Boolean(p && p.local === true);
+}
+
+function provedorExigeChave(id) {
+  const p = provedoresIA()[id];
+  return !(p && p.chave_obrigatoria === false);
+}
+
+function baseLocalPadrao() {
+  const p = provedoresIA().local;
+  return (p && p.base) || 'http://127.0.0.1:11434/v1';
 }
 
 function rotuloProvedor(id) {
@@ -322,12 +347,6 @@ function marcaAtualId() {
   return String(d.marca_id || 'anycubic');
 }
 
-function nomeSlicerAtual() {
-  const d = (estado.assistente && estado.assistente.deteccao) || {};
-  const m = marcasDeteccao(d).find((x) => x.marca_id === marcaAtualId());
-  return String((m && m.slicer_nome) || d.slicer_nome || 'Slicer');
-}
-
 function gruposImpressoras(det) {
   const grupos = [];
   for (const item of impressorasDeteccao(det)) {
@@ -339,11 +358,14 @@ function gruposImpressoras(det) {
   return grupos;
 }
 
-function opcoesImpressoras(det, selecionada) {
-  return gruposImpressoras(det).map((g) => h('optgroup', { label: g.nome },
+function opcoesImpressoras(det, selecionada, marcaFiltro = null) {
+  return gruposImpressoras(det).map((g) => ({
+    ...g,
+    itens: marcaFiltro ? g.itens.filter((x) => (x.marca_id || 'anycubic') === marcaFiltro) : g.itens,
+  })).filter((g) => g.itens.length).map((g) => h('optgroup', { label: g.nome },
     g.itens.map((x) => h('option', {
       value: x.id,
-      selected: x.id === selecionada && (!x.marca_id || x.marca_id === ((det && det.marca_id) || x.marca_id)),
+      selected: x.id === selecionada,
     }, x.rotulo || x.id))));
 }
 
@@ -460,6 +482,7 @@ function toast(mensagem, tipo = 'ok', ms = 4800) {
   if (!t) return;
   t.textContent = String(mensagem || '');
   t.classList.toggle('erro', tipo === 'erro');
+  t.classList.toggle('aviso', tipo === 'aviso');
   t.classList.remove('oculto');
   clearTimeout(temporizadorToast);
   temporizadorToast = setTimeout(() => t.classList.add('oculto'), ms);
@@ -470,14 +493,35 @@ function ocupadoVisivel() {
   return Boolean(o && !o.classList.contains('oculto'));
 }
 
+let focoAntesOcupado = null;
+
 function ocupado(mostrar, texto = 'A trabalhar…') {
   const o = $('#ocupado');
   if (!o) return;
   const t = $('#ocupado-texto');
   if (t) t.textContent = texto || 'A trabalhar…';
-  o.classList.toggle('oculto', !mostrar);
+  const jaVisivel = ocupadoVisivel();
+  if (mostrar && !jaVisivel) {
+    focoAntesOcupado = capturarFoco();
+    o.classList.remove('oculto');
+    if (!o.hasAttribute('tabindex')) o.setAttribute('tabindex', '-1');
+    atualizarInert();
+    try { o.focus({ preventScroll: true }); } catch (e) { /* foco opcional */ }
+    return;
+  }
+  if (!mostrar) o.classList.add('oculto');
   atualizarInert();
-  if (!mostrar) setTimeout(() => { talvezAbrirPendente(); }, 0);
+  if (!mostrar) {
+    if (jaVisivel) {
+      const anterior = focoAntesOcupado;
+      focoAntesOcupado = null;
+      if (!restaurarFoco(anterior) && modalAtual) {
+        const dentro = focaveis(modalAtual)[0] || (modalAtual.hasAttribute('tabindex') ? modalAtual : null);
+        if (dentro) { try { dentro.focus({ preventScroll: true }); } catch (e) { /* opcional */ } }
+      }
+    }
+    setTimeout(() => { talvezAbrirPendente(); }, 0);
+  }
 }
 
 /* ---------- Diálogos e foco ---------- */
@@ -499,6 +543,80 @@ function atualizarInert() {
 function focaveis(el) {
   return $$('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])', el)
     .filter((n) => !n.classList.contains('oculto') && !n.closest('.oculto') && n.getClientRects().length > 0);
+}
+
+function capturarFoco(raiz = document) {
+  const ativo = document.activeElement;
+  if (!(ativo instanceof HTMLElement)) return null;
+  if (raiz && raiz !== document && !raiz.contains(ativo)) return null;
+  return { id: ativo.id || '', chave: (ativo.dataset && ativo.dataset.focoRender) || '' };
+}
+
+function localizarFoco(foco) {
+  if (!foco) return null;
+  const valido = (n) => Boolean(n && n.isConnected && !n.disabled && !n.closest('.oculto') && !n.closest('[inert]'));
+  if (foco.id) {
+    const porId = document.getElementById(foco.id);
+    if (valido(porId)) return porId;
+  }
+  if (foco.chave) {
+    const porChave = $$('[data-foco-render]').find((n) => n.dataset.focoRender === foco.chave);
+    if (valido(porChave)) return porChave;
+  }
+  return null;
+}
+
+function restaurarFoco(foco, alternativa = null) {
+  let alvo = localizarFoco(foco);
+  if (!alvo && alternativa) {
+    alvo = typeof alternativa === 'string' ? document.querySelector(alternativa) : alternativa;
+    const valido = Boolean(alvo && alvo.isConnected && !alvo.disabled && !alvo.closest('.oculto') && !alvo.closest('[inert]'));
+    if (!valido) alvo = null;
+  }
+  if (!alvo) return false;
+  if (!alvo.matches('a[href], button, input, select, textarea, [tabindex]')) alvo.setAttribute('tabindex', '-1');
+  try {
+    alvo.focus({ preventScroll: true });
+    return document.activeElement === alvo;
+  } catch (e) {
+    return false;
+  }
+}
+
+function focarTituloTela(raiz, seletor = '.titulo-tela, .titulo-secao, h2, h3') {
+  if (!raiz) return false;
+  const titulo = raiz.querySelector(seletor) || raiz.querySelector('h2, h3');
+  if (!titulo) return false;
+  if (!titulo.hasAttribute('tabindex')) titulo.setAttribute('tabindex', '-1');
+  try {
+    titulo.focus({ preventScroll: true });
+    return document.activeElement === titulo;
+  } catch (e) {
+    return false;
+  }
+}
+
+function bloquearEdicao(el, bloquear) {
+  if (!el) return;
+  if ('inert' in el) el.inert = Boolean(bloquear);
+  if (bloquear) el.setAttribute('aria-busy', 'true');
+  else el.removeAttribute('aria-busy');
+  if (el.tagName === 'TEXTAREA') {
+    if (bloquear) {
+      el.dataset.leituraAntes = el.readOnly ? '1' : '0';
+      el.readOnly = true;
+    } else if (el.dataset.leituraAntes !== undefined) {
+      el.readOnly = el.dataset.leituraAntes === '1';
+      delete el.dataset.leituraAntes;
+    }
+  }
+}
+
+function retratoCampos(el) {
+  if (!el) return '';
+  return JSON.stringify($$('input, textarea, select', el).map((c) => [
+    c.id || c.name || '', (c.type === 'checkbox' || c.type === 'radio') ? Boolean(c.checked) : String(c.value),
+  ]));
 }
 
 function abrirModal(el, opcoes = {}) {
@@ -710,12 +828,17 @@ function diagnosticarErro(erro, opcoes) {
     retry = null;
   } else if (codigo === 'ia-fornecedor-invalido') {
     titulo = 'Fornecedor de IA não suportado';
-    texto = 'Escolhe OpenAI, Anthropic, Gemini ou DeepSeek em Avançado > IA.';
+    texto = 'Escolhe um fornecedor suportado em Avançado > IA (API ou LLM local).';
+    icone = 'aviso';
+    retry = null;
+  } else if (codigo === 'ia-url-invalida') {
+    titulo = 'URL do servidor local inválida';
+    texto = servidor || 'Usa uma URL http:// ou https:// para localhost ou um endereço IP da rede privada, sem parâmetros. Ex.: http://127.0.0.1:11434/v1.';
     icone = 'aviso';
     retry = null;
   } else if (codigo === 'ia-teste-falhou') {
     titulo = 'Não consegui confirmar a ligação à IA';
-    texto = servidor || 'Confirma a chave, o fornecedor e a ligação à internet e tenta outra vez.';
+    texto = servidor || 'Confirma a chave (se for necessária), o fornecedor, o endereço e a ligação e tenta outra vez.';
     icone = 'aviso';
     retry = null;
   } else if (codigo === 'confirmar-mudanca-bobina') {
@@ -888,6 +1011,7 @@ const TITULOS_ECRA = {
 
 function mostrarTela(nome) {
   ocultarToast();
+  const telaAnterior = estado.tela;
   estado.tela = nome;
   for (const secao of $$('.tela')) {
     secao.classList.toggle('oculto', secao.id !== `tela-${nome}`);
@@ -898,6 +1022,10 @@ function mostrarTela(nome) {
   const anuncio = $('#anuncio');
   if (anuncio && TITULOS_ECRA[nome]) anuncio.textContent = `Ecrã: ${TITULOS_ECRA[nome]}`;
   atualizarTituloDocumento();
+  if (nome !== 'carregando' && telaAnterior !== nome && !interfaceBloqueada()) {
+    const secao = document.getElementById(`tela-${nome}`);
+    if (secao && !secao.classList.contains('oculto')) focarTituloTela(secao);
+  }
 }
 
 function atualizarTituloDocumento() {
@@ -1068,7 +1196,7 @@ async function carregarInicial() {
       estado.migracao = (mig && mig.migracao) || {};
     } catch (e) { /* a nota de migração é acessória */ }
     const versao = $('#rodape-versao');
-    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.7.1'}`;
+    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.7.2'}`;
     ajustarObjetivoSeNecessario();
     estado.wizard = { iniciado: false, passo: 1 };
     if (!assistenteConcluido()) iniciarWizard(1);
@@ -1276,11 +1404,6 @@ function renderInicio() {
   }
 }
 
-function irParaInicioLimpo() {
-  limparAvisoInicio();
-  irParaInicio();
-}
-
 async function reverResumo() {
   if (estado.aPreparar) return;
   if (!estado.arquivo) {
@@ -1348,8 +1471,10 @@ function iniciarWizard(passo = 1) {
       bico: bicoAssistente(),
       impressora: impressoraAssistenteId(),
       slots: clonarSlots(estado.slots).map((s) => (s.material ? s : slotVazio(s.indice))),
-      iaModo: ia.chave_guardada && ia.enabled !== false ? 'ia' : 'regras',
+      iaModo: iaAtiva() ? 'ia' : 'regras',
       iaProvider: ia.provider && PROVEDORES_ORDEM.includes(ia.provider) ? ia.provider : 'openai',
+      iaModelo: ia.provider === 'local' ? String(ia.model || '') : '',
+      iaBaseUrl: ia.provider === 'local' && ia.base_url ? String(ia.base_url) : baseLocalPadrao(),
       iaChave: '',
       iaTeste: null,
       iaTestando: false,
@@ -1365,12 +1490,13 @@ function iniciarWizard(passo = 1) {
 
 function molduraWizard(passo, titulo, intro, corpo, acoes) {
   const raiz = $('#assistente-conteudo');
+  const foco = capturarFoco(raiz);
   limpar(raiz);
   const segs = h('div', { class: 'passos-barra', 'aria-hidden': 'true' },
     [1, 2, 3, 4].map((n) => h('span', { class: `passo-seg${n < passo ? ' feito' : (n === passo ? ' atual' : '')}` })));
   const cartao = h('div', { class: 'cartao assistente-cartao' },
     h('div', { class: 'wizard-cabeca' },
-      h('h2', { class: 'titulo-secao', id: 'wizard-titulo' }, titulo),
+      h('h2', { class: 'titulo-secao', id: 'wizard-titulo', tabindex: '-1' }, titulo),
       h('p', { class: 'intro' }, intro)),
     h('div', { class: 'wizard-erro painel-aviso oculto', id: 'wizard-erro', role: 'alert' }),
     h('div', { class: 'wizard-corpo' }, corpo),
@@ -1381,6 +1507,8 @@ function molduraWizard(passo, titulo, intro, corpo, acoes) {
       h('span', { class: 'passo-contagem', 'aria-label': `Passo ${passo} de 4` }, `${passo} de 4`)),
     segs,
     cartao));
+  if (foco && restaurarFoco(foco)) return;
+  focarTituloTela(raiz, '#wizard-titulo');
 }
 
 function erroWizardInline(titulo, texto) {
@@ -1426,8 +1554,6 @@ function renderWizardPasso1() {
   if (!bicos.includes(String(estado.wizard.bico))) estado.wizard.bico = bicos.includes('0.4') ? '0.4' : bicos[0];
   const marcas = marcasDeteccao(det);
   const itemSel = impressoras.find((x) => x.id === impressoraId) || {};
-  const slicerAtual = marcas.find((x) => x.marca_id === (itemSel.marca_id || det.marca_id)) || marcas[0] || {};
-
   const btnProcurar = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', id: 'btn-procurar-slicer' }, 'Procurar de novo');
   btnProcurar.addEventListener('click', procurarSlicerNovamente);
 
@@ -1483,7 +1609,6 @@ function renderWizardPasso1() {
     h('div', { class: 'deteccao-lista' }, ...itensSlicer, itemImpressora, itemBico),
     h('p', { class: 'nota', style: { marginTop: '16px' } }, 'A impressão só é iniciada por ti no slicer. Eu só preparo e abro o ficheiro validado.'));
 
-  const estadoLinha = h('span', { class: 'estado-inline', id: 'wizard-estado-passos', 'aria-live': 'polite' });
   const btnContinuar = h('button', { class: 'btn btn-primario', type: 'button', id: 'btn-wizard-passo1' }, 'Confirmar e continuar');
   btnContinuar.addEventListener('click', confirmarDeteccao);
 
@@ -1684,12 +1809,24 @@ async function salvarSlotsWizard() {
     return;
   }
   const slots = slotsParaGuardarWizard();
+  const telaWizard = $('#tela-assistente');
+  const retratoSlots = JSON.stringify(estado.wizard.slots || []);
   estado.wizard.salvando = true;
   limparErroWizard();
   const btn = $('#btn-wizard-passo2');
   if (btn) { btn.disabled = true; btn.textContent = 'A guardar…'; }
+  bloquearEdicao(telaWizard, true);
   try {
     const resposta = await api('POST', '/api/slots', { slots });
+    bloquearEdicao(telaWizard, false);
+    if (JSON.stringify(estado.wizard.slots || []) !== retratoSlots) {
+      estado.slots = normalizarSlotsLocais(resposta.slots);
+      estado.wizard.salvando = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Continuar'; }
+      erroWizardInline('As bobinas mudaram durante a gravação',
+        'Os valores enviados foram guardados, mas as alterações feitas entretanto não foram confirmadas. Confirma e guarda outra vez.');
+      return;
+    }
     estado.slots = normalizarSlotsLocais(resposta.slots);
     estado.wizard.slots = clonarSlots(estado.slots);
     estado.avancado.precisaAtualizarSlots = true;
@@ -1704,6 +1841,7 @@ async function salvarSlotsWizard() {
   } catch (e) {
     estado.wizard.salvando = false;
     if (btn) { btn.disabled = false; btn.textContent = 'Continuar'; }
+    bloquearEdicao(telaWizard, false);
     if (e && (e.codigo === 'sem-servidor' || e.status >= 500)) {
       mostrarErro(e, { contexto: 'slots', tentar: salvarSlotsWizard });
     } else {
@@ -1717,14 +1855,44 @@ function provedorEfetivoWizard() {
   return PROVEDORES_ORDEM.includes(p) ? p : 'openai';
 }
 
+function modeloEfetivoWizard() {
+  if (provedorLocal(provedorEfetivoWizard())) return String(estado.wizard.iaModelo || '').trim();
+  const ia = estado.ia || {};
+  return String(ia.provider === provedorEfetivoWizard() ? (ia.model || '') : '');
+}
+
+function baseUrlEfetivaWizard() {
+  const b = String(estado.wizard.iaBaseUrl || '').trim();
+  return b || baseLocalPadrao();
+}
+
+function testeIAWizardConfirmado() {
+  const teste = estado.wizard.iaTeste;
+  if (!teste || typeof teste !== 'object' || teste.ok !== true) return false;
+  const prov = provedorEfetivoWizard();
+  if (teste.provider !== prov) return false;
+  if (provedorLocal(prov)) {
+    return teste.model === modeloEfetivoWizard() && teste.base_url === baseUrlEfetivaWizard();
+  }
+  return true;
+}
+
+function localGuardadoWizard() {
+  const ia = estado.ia || {};
+  const prov = provedorEfetivoWizard();
+  return Boolean(provedorLocal(prov) && ia.provider === prov && ia.enabled !== false
+    && ia.model === modeloEfetivoWizard() && ia.base_url === baseUrlEfetivaWizard());
+}
+
 function podeContinuarComIAWizard() {
   if (estado.wizard.iaTestando) return false;
   const prov = provedorEfetivoWizard();
   const chave = String(estado.wizard.iaChave || '');
-  const teste = estado.wizard.iaTeste;
-  if (teste && typeof teste === 'object' && teste.ok === true && teste.provider === prov) return true;
-  if (!chave.trim() && estado.ia && estado.ia.chave_guardada && prov === estado.ia.provider) return true;
-  return false;
+  if (testeIAWizardConfirmado()) return true;
+  if (provedorExigeChave(prov)) {
+    return !chave.trim() && Boolean(estado.ia && estado.ia.chave_guardada && estado.ia.provider === prov);
+  }
+  return localGuardadoWizard();
 }
 
 function textoEstadoIAWizard() {
@@ -1732,9 +1900,13 @@ function textoEstadoIAWizard() {
   const teste = estado.wizard.iaTeste;
   if (teste && typeof teste === 'object') {
     if (teste.ok === true) return { classe: 'ok', texto: 'Ligação à IA pronta.' };
-    return { classe: 'erro', texto: limparMensagem(teste.mensagem) || 'Não consegui confirmar a ligação à IA. Confirma a chave e tenta outra vez.' };
+    return { classe: 'erro', texto: limparMensagem(teste.mensagem) || 'Não consegui confirmar a ligação à IA. Confirma os dados e tenta outra vez.' };
   }
   const prov = provedorEfetivoWizard();
+  if (provedorLocal(prov)) {
+    if (localGuardadoWizard()) return { classe: 'ok', texto: 'Há um LLM local já configurado com estes dados. Podes testar ou continuar.' };
+    return { classe: '', texto: 'Indica a URL e o modelo do LLM local e clica «Testar» para confirmar a ligação.' };
+  }
   const temChave = Boolean(estado.ia && estado.ia.chave_guardada);
   if (String(estado.wizard.iaChave || '').trim()) return { classe: '', texto: 'Chave por testar. Clica «Testar» para confirmar a ligação antes de continuares.' };
   if (temChave && estado.ia.provider === prov) return { classe: 'ok', texto: 'Há uma chave guardada neste computador. Podes testar ou continuar.' };
@@ -1767,7 +1939,7 @@ function atualizarControlosIAWizard() {
 function renderWizardPasso3() {
   const ia = estado.ia || {};
   const provs = provedoresIA();
-  const datalist = h('datalist', { id: 'marcas-wizard-ia' }, []);
+  const localInicial = provedorLocal(provedorEfetivoWizard());
 
   function opcaoModo(valor, titulo, descricao) {
     const input = h('input', { type: 'radio', name: 'wizard-ia-modo', value: valor, checked: estado.wizard.iaModo === valor });
@@ -1784,7 +1956,7 @@ function renderWizardPasso3() {
 
   const opcoes = h('div', { class: 'opcoes-ia', role: 'radiogroup', 'aria-label': 'Como preparar a proposta' },
     opcaoModo('regras', 'Só regras — sem rede, sem chave', 'Uso as regras e as calibrações guardadas. A IA não é contactada e o ficheiro nunca sai deste computador.'),
-    opcaoModo('ia', 'Usar IA', 'Envio só o resumo da análise a um fornecedor. O ficheiro nunca sai deste computador e a resposta é validada pelo código.'));
+    opcaoModo('ia', 'Usar IA', 'Envio só o resumo da análise ao fornecedor que escolheres (API ou LLM local). O ficheiro nunca sai deste computador e a resposta é validada pelo código.'));
 
   const selectProv = h('select', { id: 'ia-wizard-provider' },
     PROVEDORES_ORDEM.map((id) => h('option', { value: id, selected: provedorEfetivoWizard() === id }, (provs[id] && provs[id].rotulo) || (PROVEDORES_FALLBACK[id] && PROVEDORES_FALLBACK[id].rotulo) || id)));
@@ -1793,6 +1965,14 @@ function renderWizardPasso3() {
     placeholder: (ia.chave_guardada && (ia.provider === provedorEfetivoWizard())) ? 'Chave guardada — deixa vazio para manter' : (ia.chave_guardada ? 'Chave guardada — cola a nova, se mudaste de fornecedor' : 'Cola a chave da API'),
     value: estado.wizard.iaChave || '',
   });
+  const modeloLocal = h('input', {
+    type: 'text', id: 'ia-wizard-model', maxlength: '200', autocomplete: 'off', spellcheck: 'false',
+    placeholder: 'Ex.: qwen2.5:7b, llama3.1:8b', value: estado.wizard.iaModelo || '',
+  });
+  const baseLocal = h('input', {
+    type: 'text', id: 'ia-wizard-base-url', maxlength: '500', autocomplete: 'off', spellcheck: 'false',
+    placeholder: baseLocalPadrao(), value: estado.wizard.iaBaseUrl || baseLocalPadrao(),
+  });
   const btnTestar = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-ia-testar' }, 'Testar');
   btnTestar.addEventListener('click', testarIAWizard);
   const status = h('div', { class: 'estado-teste', id: 'ia-wizard-estado', 'aria-live': 'polite' });
@@ -1800,6 +1980,12 @@ function renderWizardPasso3() {
   selectProv.addEventListener('change', () => {
     estado.wizard.iaProvider = selectProv.value;
     estado.wizard.iaTeste = null;
+    if (provedorLocal(selectProv.value)) {
+      if (!estado.wizard.iaBaseUrl) estado.wizard.iaBaseUrl = (ia.provider === 'local' && ia.base_url) ? String(ia.base_url) : baseLocalPadrao();
+      if (!estado.wizard.iaModelo) estado.wizard.iaModelo = ia.provider === 'local' ? String(ia.model || '') : '';
+    } else {
+      estado.wizard.iaModelo = '';
+    }
     renderWizardPasso3();
   });
   chave.addEventListener('input', () => {
@@ -1807,21 +1993,35 @@ function renderWizardPasso3() {
     estado.wizard.iaTeste = null;
     atualizarControlosIAWizard();
   });
+  modeloLocal.addEventListener('input', () => {
+    estado.wizard.iaModelo = modeloLocal.value;
+    estado.wizard.iaTeste = null;
+    atualizarControlosIAWizard();
+  });
+  baseLocal.addEventListener('input', () => {
+    estado.wizard.iaBaseUrl = baseLocal.value;
+    estado.wizard.iaTeste = null;
+    atualizarControlosIAWizard();
+  });
 
   const camposIA = h('div', { class: `campos-ia${estado.wizard.iaModo === 'ia' ? '' : ' oculto'}`, id: 'campos-ia-wizard' },
     h('div', { class: 'form-grelha dois' },
       h('div', { class: 'campo' }, h('label', { for: 'ia-wizard-provider' }, 'Fornecedor'), selectProv),
-      h('div', { class: 'campo' }, h('label', { for: 'ia-wizard-key' }, 'Chave da API'), chave)),
+      h('div', { class: `campo${localInicial ? ' oculto' : ''}` }, h('label', { for: 'ia-wizard-key' }, 'Chave da API'), chave),
+      h('div', { class: `campo${localInicial ? '' : ' oculto'}` }, h('label', { for: 'ia-wizard-model' }, 'Modelo'), modeloLocal),
+      h('div', { class: `campo campo-span2${localInicial ? '' : ' oculto'}` }, h('label', { for: 'ia-wizard-base-url' }, 'URL do servidor local'), baseLocal,
+        h('p', { class: 'ajuda' }, 'Endereço compatível com OpenAI. Exemplos: Ollama http://127.0.0.1:11434/v1 · LM Studio http://127.0.0.1:1234/v1 · llama.cpp http://127.0.0.1:8080/v1. Só são aceites endereços locais ou da rede privada.'))),
     h('div', { class: 'deteccao-acoes', style: { marginTop: '12px' } },
       btnTestar,
-      h('span', { class: 'ajuda', style: { margin: '0', alignSelf: 'center' } }, 'A chave fica protegida neste computador e nunca é mostrada de volta.')),
+      h('span', { class: `ajuda${localInicial ? ' oculto' : ''}`, style: { margin: '0', alignSelf: 'center' } }, 'A chave fica protegida neste computador e nunca é mostrada de volta.')),
     status,
-    h('p', { class: 'ajuda' }, ia.chave_guardada
+    h('p', { class: `ajuda${localInicial ? ' oculto' : ''}` }, ia.chave_guardada
       ? 'Já existe uma chave guardada. Podes trocá-la aqui; ela nunca é devolvida à página.'
-      : 'Ainda não há chave guardada. Podes configurar o modelo e o resto mais tarde em Avançado > IA.'));
+      : 'Ainda não há chave guardada. Podes configurar o modelo e o resto mais tarde em Avançado > IA.'),
+    h('p', { class: `ajuda${localInicial ? '' : ' oculto'}` }, 'O LLM local não precisa de chave de API. Só o teu computador ou a tua rede privada recebem o resumo da análise; nada é enviado para a internet pelo Preparar 3MF.'));
 
-  const corpo = h('div', {}, datalist, opcoes, camposIA,
-    h('p', { class: 'nota', style: { marginTop: '16px' } }, 'A IA é opcional. Sem chave ou com falha, a proposta continua a ser feita com as regras e as calibrações aceites.'));
+  const corpo = h('div', {}, opcoes, camposIA,
+    h('p', { class: 'nota', style: { marginTop: '16px' } }, 'A IA é opcional. Sem ligação ou com falha, a proposta continua a ser feita com as regras e as calibrações aceites.'));
 
   const btnVoltar = h('button', { class: 'btn btn-secundario', type: 'button' }, 'Voltar');
   btnVoltar.addEventListener('click', () => {
@@ -1849,9 +2049,17 @@ function renderWizardPasso3() {
 async function testarIAWizard() {
   if (estado.wizard.iaTestando) return;
   const prov = provedorEfetivoWizard();
+  const local = provedorLocal(prov);
+  const modelo = local ? modeloEfetivoWizard() : '';
+  const baseUrl = local ? baseUrlEfetivaWizard() : '';
   const chave = String(estado.wizard.iaChave || '');
-  const temGuardada = Boolean(estado.ia && estado.ia.chave_guardada);
-  if (!chave.trim() && !temGuardada) {
+  const temGuardada = Boolean(estado.ia && estado.ia.chave_guardada && estado.ia.provider === prov);
+  if (local && !modelo) {
+    estado.wizard.iaTeste = { ok: false, provider: prov, codigo: 'ia-sem-modelo', mensagem: 'Falta o modelo de IA. Escreve o nome do modelo do fornecedor.' };
+    atualizarControlosIAWizard();
+    return;
+  }
+  if (!local && !chave.trim() && !temGuardada) {
     estado.wizard.iaTeste = { ok: false, provider: prov, codigo: 'ia-sem-chave', mensagem: 'Falta a chave da API. Cola a chave e tenta outra vez.' };
     atualizarControlosIAWizard();
     return;
@@ -1860,13 +2068,20 @@ async function testarIAWizard() {
   estado.wizard.iaTeste = null;
   atualizarControlosIAWizard();
   const payload = { provider: prov };
-  if (chave.trim()) payload.api_key = chave;
+  if (local) {
+    payload.model = modelo;
+    payload.base_url = baseUrl;
+  } else if (chave.trim()) {
+    payload.api_key = chave;
+  }
   try {
     const resposta = await api('POST', '/api/ia/testar', payload);
     const r = (resposta && resposta.resultado) || {};
     estado.wizard.iaTeste = {
       ok: r.ok === true,
       provider: prov,
+      model: modelo,
+      base_url: baseUrl,
       codigo: r.codigo || (r.ok === true ? 'ia-teste-ok' : 'ia-teste-falhou'),
       mensagem: limparMensagem(r.mensagem || (r.ok === true ? 'Ligação à IA pronta.' : 'Não consegui confirmar a ligação à IA.')),
     };
@@ -1889,7 +2104,7 @@ async function guardarIAWizard() {
   const modo = estado.wizard.iaModo === 'ia' ? 'ia' : 'regras';
   if (modo === 'ia' && !podeContinuarComIAWizard()) {
     atualizarControlosIAWizard();
-    erroWizardInline('Ainda falta confirmar a IA', 'Testa a ligação com a chave indicada ou continua só com as regras. Se já houver uma chave guardada para este fornecedor, podes continuar sem testar.');
+    erroWizardInline('Ainda falta confirmar a IA', 'Testa a ligação com os dados indicados ou continua só com as regras. Se já houver uma chave guardada para este fornecedor, podes continuar sem testar.');
     const btnTestar = $('#btn-ia-testar');
     if (btnTestar) { try { btnTestar.focus(); } catch (e) { /* opcional */ } }
     return;
@@ -1899,11 +2114,17 @@ async function guardarIAWizard() {
   limparErroWizard();
   atualizarControlosIAWizard();
   const prov = provedorEfetivoWizard();
+  const local = provedorLocal(prov);
   const chave = String(estado.wizard.iaChave || '');
   let payload;
   if (modo === 'ia') {
     payload = { provider: prov, enabled: true };
-    if (chave.trim()) payload.api_key = chave;
+    if (local) {
+      payload.model = modeloEfetivoWizard();
+      payload.base_url = baseUrlEfetivaWizard();
+    } else if (chave.trim()) {
+      payload.api_key = chave;
+    }
   } else {
     payload = { enabled: false };
   }
@@ -1932,7 +2153,10 @@ function resumoSlotsHTML(slots) {
   return h('div', { class: 'resumo-slots' }, preenchidos.map((s) => h('span', { class: 'slot-resumo' },
     corChip(s.cor),
     h('strong', {}, `Slot ${s.indice}`),
-    ` ${s.material}${s.marca ? ' · ' + s.marca : ''}${hexValido(s.cor) ? ' · ' + s.cor : (s.cor ? ' · ' + s.cor : '')}${s.nome ? ' · ' + s.nome : ''}`)));
+    ` ${s.material}`,
+    s.marca ? h('span', { 'data-i18n-ignore': '' }, ` · ${s.marca}`) : '',
+    hexValido(s.cor) || s.cor ? h('span', { 'data-i18n-ignore': '' }, ` · ${s.cor}`) : '',
+    s.nome ? h('span', { 'data-i18n-ignore': '' }, ` · ${s.nome}`) : '')));
 }
 
 function renderWizardPasso4() {
@@ -1947,7 +2171,7 @@ function renderWizardPasso4() {
   const iaLigada = iaAtiva();
   const iaTexto = iaLigada
     ? `Usar IA · ${rotuloProvedor(ia.provider)}${ia.model ? ' · ' + ia.model : ''}`
-    : (ia.chave_guardada && ia.enabled === false ? 'Só regras (IA desligada).' : 'Só regras (sem rede, sem chave).');
+    : (ia.enabled === false && (ia.chave_guardada || provedorLocal(ia.provider)) ? 'Só regras (IA desligada).' : 'Só regras (sem rede, sem chave).');
   const bicoTxt = `${fmtNum(Number(estado.wizard.bico || bicoAssistente()), 2)} mm`;
   const migracao = migracaoIndicaImportacao() ? textoSobreMigracao() : '';
 
@@ -2201,7 +2425,7 @@ function blocoMapeamento(plano) {
     linhas.push(h('tr', {},
       h('td', {}, h('strong', {}, 'STL sem paleta'), h('div', { class: 'ajuda' }, stl.material ? `material ${stl.material}` : 'material pelo slot')),
       h('td', {}, s ? h('strong', {}, `Slot ${s.indice}`) : '—'),
-      h('td', {}, s ? h('span', {}, h('span', { class: 'quebrado' }, s.nome || 'sem nome'), ' · ', corChip(s.cor), ' ', h('span', { class: 'quebrado' }, s.cor || 'sem cor'), ' · ', h('span', { class: 'quebrado' }, s.material || 'sem material')) : 'Sem slot preenchido'),
+      h('td', {}, s ? h('span', {}, s.nome ? h('span', { class: 'quebrado', 'data-i18n-ignore': '' }, s.nome) : 'sem nome', ' · ', corChip(s.cor), ' ', s.cor ? h('span', { class: 'quebrado', 'data-i18n-ignore': '' }, s.cor) : 'sem cor', ' · ', h('span', { class: 'quebrado' }, s.material || 'sem material')) : 'Sem slot preenchido'),
       h('td', {}, h('span', { class: 'ajuda' }, s ? 'A peça sai com a cor do slot.' : 'Preenche um slot.'))));
     raiz.append(h('p', { class: 'ajuda', style: { marginBottom: '8px' } }, 'Um STL não traz cores: o material e a cor vêm do slot indicado.'));
   } else {
@@ -2267,6 +2491,9 @@ function blocoIARevisao(plano) {
 function renderRevisao() {
   const raiz = $('#revisao-conteudo');
   if (!raiz) return;
+  const ativoAntes = document.activeElement instanceof HTMLElement && raiz.contains(document.activeElement) ? document.activeElement : null;
+  const foco = capturarFoco(raiz);
+  const eraDivisao = Boolean(ativoAntes && ativoAntes.closest('#bloco-divisao'));
   limpar(raiz);
   const plano = estado.plano;
   if (!plano) {
@@ -2276,6 +2503,7 @@ function renderRevisao() {
         h('p', { class: 'nota' }, 'Escolhe um ficheiro no Início e clica «Rever resumo».'),
         h('button', { class: 'btn btn-primario', type: 'button', onclick: irParaInicio }, 'Voltar ao início')));
     raiz.append(vazio);
+    if (foco) restaurarFoco(foco, '#revisao-titulo');
     return;
   }
   const analise = plano.analise || {};
@@ -2365,6 +2593,11 @@ function renderRevisao() {
     h('p', { class: 'nota-confirmacao' }, nota),
     h('div', { class: 'acoes-revisao' }, btnCancelar, btnConfirmar)));
   raiz.append(wrapp);
+  if (foco) {
+    const alternativa = (foco.chave === 'divisao-remover-corte' || String(foco.id || '').startsWith('div-extra-'))
+      ? '#div-add-corte' : (eraDivisao ? '#divisao-titulo' : '#revisao-titulo');
+    restaurarFoco(foco, alternativa);
+  }
 }
 
 function cancelarRevisao() {
@@ -2379,7 +2612,7 @@ function confirmarRevisao() {
   if (estado.fluxoAtivo) return;
   const plano = estado.plano;
   if (!plano) return;
-  if (plano.aplicado_em) { validarEAbrirExistente(); return; }
+  if (plano.aplicado_em) { validarResultado(); return; }
   if (!plano.pode_aplicar || (Array.isArray(plano.bloqueios) && plano.bloqueios.length)) return;
   confirmarEAbrir();
 }
@@ -2601,26 +2834,6 @@ async function confirmarEAbrir() {
   }
 }
 
-async function validarEAbrirExistente() {
-  if (estado.fluxoAtivo) return;
-  const plano = estado.plano;
-  if (!plano || !plano.aplicado_em) return;
-  estado.fluxoAtivo = true;
-  estado.erroValidacaoMensagem = null;
-  abrirProgresso({ aplicar: false });
-  try {
-    const resultado = await executarValidacaoEAbertura(plano);
-    tratarResultadoFluxo(resultado);
-  } catch (e) {
-    estado.fluxoAtivo = false;
-    fecharProgresso();
-    estado.erroValidacaoMensagem = limparMensagem(e && e.message) || 'A validação não foi concluída.';
-    renderResultado();
-    mostrarTela('resultado');
-    mostrarErro(e, { contexto: 'validar', tentar: validarResultado, origemAvancado: 'resultado' });
-  }
-}
-
 async function validarResultado() {
   if (estado.fluxoAtivo) return;
   const plano = estado.plano;
@@ -2744,6 +2957,7 @@ function cartaoFicheiroResultado(plano) {
 function renderResultado() {
   const raiz = $('#resultado-conteudo');
   if (!raiz) return;
+  const foco = capturarFoco(raiz);
   limpar(raiz);
   const plano = estado.plano;
   if (!plano || !plano.aplicado_em) {
@@ -2754,6 +2968,7 @@ function renderResultado() {
       h('div', { class: 'cartao-destaque revisao-vazia' },
         h('p', { class: 'nota' }, 'Escolhe um ficheiro no Início e confirma a revisão para criares um ficheiro novo.'),
         h('button', { class: 'btn btn-primario', type: 'button', onclick: irParaInicio }, 'Voltar ao início'))));
+    if (foco) restaurarFoco(foco, '#resultado-titulo');
     return;
   }
   const validacao = plano.validacao || null;
@@ -2857,6 +3072,7 @@ function renderResultado() {
     wrapp.append(h('p', { class: 'resultado-nota' }, 'Nunca imprimi nem enviei nada para a impressora. O ficheiro novo está guardado e o original ficou intacto.'));
   }
   raiz.append(wrapp);
+  if (foco) restaurarFoco(foco, '#resultado-titulo');
 }
 
 /* ---------- Avançado: estrutura e separadores ---------- */
@@ -3226,13 +3442,29 @@ async function guardarSlotsAvancado() {
   });
   const cals = (estado.calib && estado.calib.calibracoes) || [];
   const antes = idsCalibAtivas(estado.slots, cals);
+  const painel = estado.avancado.paineis.slots;
+  const retratoDraft = JSON.stringify(estado.avancado.slotsDraft || []);
   estado.avancado.slotsSalvando = true;
   const btn = $('#btn-guardar-slots-av');
   const btnRepor = $('#btn-repor-slots-av');
   if (btn) { btn.disabled = true; btn.textContent = 'A guardar…'; btn.setAttribute('aria-busy', 'true'); }
   if (btnRepor) btnRepor.disabled = true;
+  bloquearEdicao(painel, true);
   try {
     const resp = await api('POST', '/api/slots', { slots: payload });
+    bloquearEdicao(painel, false);
+    if (JSON.stringify(estado.avancado.slotsDraft || []) !== retratoDraft) {
+      estado.slots = normalizarSlotsLocais(resp.slots);
+      estado.avancado.slotsSalvando = false;
+      estado.avancado.slotsSujo = true;
+      estado.avancado.precisaAtualizarCalib = true;
+      estado.avancado.carregados.calibracoes = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Guardar slots'; btn.removeAttribute('aria-busy'); }
+      if (btnRepor) btnRepor.disabled = false;
+      mostrarMensagemSlots('aviso', 'Os slots mudaram durante a gravação',
+        'O servidor guardou os valores enviados, mas as alterações feitas entretanto ficaram por guardar neste ecrã. Volta a guardar para as confirmar.');
+      return;
+    }
     estado.slots = normalizarSlotsLocais(resp.slots);
     const depois = idsCalibAtivas(estado.slots, cals);
     const perdem = cals.filter((c) => antes.has(c.id) && !depois.has(c.id));
@@ -3241,7 +3473,6 @@ async function guardarSlotsAvancado() {
     estado.avancado.slotsSalvando = false;
     estado.avancado.precisaAtualizarCalib = true;
     estado.avancado.carregados.calibracoes = false;
-    const painel = estado.avancado.paineis.slots;
     renderPainelSlots(painel);
     if (perdem.length) {
       mostrarMensagemSlots('aviso', 'Slots guardados, mas há calibrações inativas',
@@ -3256,6 +3487,7 @@ async function guardarSlotsAvancado() {
     estado.avancado.slotsSalvando = false;
     if (btn) { btn.disabled = false; btn.textContent = 'Guardar slots'; btn.removeAttribute('aria-busy'); }
     if (btnRepor) btnRepor.disabled = !estado.avancado.slotsSujo;
+    bloquearEdicao(painel, false);
     if (e && (e.codigo === 'sem-servidor' || e.status >= 500)) {
       mostrarErro(e, { contexto: 'slots', tentar: guardarSlotsAvancado });
     } else {
@@ -3344,12 +3576,40 @@ function origemCalibracaoAtual() {
   return el && el.value === 'referencia_oficial' ? 'referencia_oficial' : 'medicao';
 }
 
+function definirCamposChaveCalibracao(bloqueados) {
+  for (const id of ['cal-slot', 'cal-material', 'cal-bico']) {
+    const el = document.getElementById(id);
+    if (el) el.disabled = Boolean(bloqueados);
+  }
+}
+
 function definirOrigemCalibracao(origem, perfil) {
-  const referencia = origem === 'referencia_oficial';
+  let referencia = origem === 'referencia_oficial';
+  let perfilRef = perfil;
+  if (referencia && perfil) {
+    const matAtual = String(($('#cal-material') && $('#cal-material').value) || '').trim().toUpperCase();
+    const bicoAtual = String(($('#cal-bico') && $('#cal-bico').value) || '').replace(',', '.').trim();
+    const matPerfil = String(perfil.material || '').trim().toUpperCase();
+    const bicoPerfil = String(perfil.bico_mm || '').replace(',', '.').trim();
+    if ((matPerfil && matPerfil !== matAtual) || (bicoPerfil && bicoPerfil !== bicoAtual)) {
+      referencia = false;
+      perfilRef = null;
+      const estadoRef = $('#cal-referencia-estado');
+      if (estadoRef) {
+        estadoRef.classList.remove('oculto');
+        estadoRef.textContent = 'O material ou o bico não corresponde ao perfil oficial indicado; a referência oficial foi descartada. Usa «Usar perfil oficial como referência» novamente.';
+      }
+    }
+  }
   const campoOrigem = $('#cal-origem');
   if (campoOrigem) campoOrigem.value = referencia ? 'referencia_oficial' : 'medicao';
   const campoPerfil = $('#cal-perfil-oficial');
-  if (campoPerfil) campoPerfil.value = referencia && perfil ? JSON.stringify(perfil) : '';
+  if (campoPerfil) campoPerfil.value = referencia && perfilRef ? JSON.stringify(perfilRef) : '';
+  const formRef = $('#calib-form');
+  if (formRef && formRef.dataset) {
+    formRef.dataset.refMaterial = referencia ? String(($('#cal-material') && $('#cal-material').value) || '') : '';
+    formRef.dataset.refBico = referencia ? String(($('#cal-bico') && $('#cal-bico').value) || '') : '';
+  }
   const rotulo = $('#cal-origem-rotulo');
   if (rotulo) {
     rotulo.textContent = referencia
@@ -3373,6 +3633,7 @@ function limparFormCalibracao(manterSlot = true) {
   if (!form) return;
   const selecionado = manterSlot ? Number($('#cal-slot') && $('#cal-slot').value) || 1 : 1;
   $('#cal-id').value = '';
+  definirCamposChaveCalibracao(false);
   preencherSelectSlotsCalib(selecionado);
   $('#cal-material').value = 'PLA';
   $('#cal-bico').value = '0.4';
@@ -3403,6 +3664,7 @@ function carregarCalibracaoNoFormulario(cal, confirmarBobina) {
   $('#cal-slot').value = String(cal.slot);
   $('#cal-material').value = cal.material || 'PLA';
   $('#cal-bico').value = cal.bico_mm || '0.4';
+  definirCamposChaveCalibracao(true);
   $('#cal-nome').value = cal.nome || '';
   if (confirmarBobina) {
     const s = slotDoIndice(cal.slot, estado.slots);
@@ -3440,7 +3702,13 @@ function carregarCalibracaoNoFormulario(cal, confirmarBobina) {
       : 'A editar a calibração existente.';
   }
   try { form.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { /* opcional */ }
-  setTimeout(() => { try { $('#cal-slot').focus({ preventScroll: true }); } catch (e) { /* opcional */ } }, 60);
+  setTimeout(() => {
+    try {
+      const alvo = confirmarBobina ? $('#cal-confirmar') : ($('#cal-id').value ? $('#cal-nome') : $('#cal-slot'));
+      const focavel = alvo && !alvo.disabled ? alvo : $('#calib-form-titulo');
+      if (focavel) focavel.focus({ preventScroll: true });
+    } catch (e) { /* opcional */ }
+  }, 60);
 }
 
 /* Ajuda contextual das calibrações: informativa, nunca altera valores nem o payload. */
@@ -3597,7 +3865,7 @@ function renderPainelCalibracoes(painel) {
       const card = h('article', { class: `cartao-calib${info.ativa ? '' : ' alerta'}` });
       const referencia = c.origem === 'referencia_oficial';
       const titulo = h('div', { class: 'calib-titulo' },
-        h('strong', {}, c.nome || 'Calibração'),
+        h('strong', {}, c.nome ? h('span', { 'data-i18n-ignore': '' }, c.nome) : 'Calibração'),
         badge(`Slot ${c.slot} · ${c.material} · ${c.bico_mm} mm`, 'info'),
         badge(referencia ? 'Referência oficial' : 'Medição', referencia ? 'info' : 'ok'),
         badge(info.ativa ? 'Ativa' : 'Inativa', info.ativa ? 'ok' : 'aviso'));
@@ -3615,9 +3883,11 @@ function renderPainelCalibracoes(painel) {
       card.append(h('div', { class: 'calib-cabeca' }, titulo, acoes));
       card.append(h('p', { class: 'calib-detalhe' }, h('strong', {}, 'Impressora: '), c.impressora || IMPRESSORA_BASE_PADRAO));
       card.append(h('p', { class: 'calib-detalhe' },
-        h('strong', {}, 'Bobina: '), `${c.bobina_marca || 'sem marca'} · ${c.bobina_cor || 'sem cor'}${c.bobina_nome ? ' · ' + c.bobina_nome : ''} · `,
+        h('strong', {}, 'Bobina: '),
+        h('span', { 'data-i18n-ignore': '' }, `${c.bobina_marca || 'sem marca'} · ${c.bobina_cor || 'sem cor'}${c.bobina_nome ? ' · ' + c.bobina_nome : ''} · `),
         `T ${fmtNum(c.temperatura_c, 1)}/${fmtNum(c.temperatura_primeira_camada_c, 1)} °C · flow ${fmtNum(c.flow_ratio, 3)} · fluxo máx. ${fmtNum(c.fluxo_maximo_mm3_s, 1)} mm³/s · PA ${fmtNum(c.pressure_advance, 3)}`));
-      card.append(h('p', { class: 'calib-detalhe' }, h('strong', {}, 'Fonte: '), `${c.fonte || '—'} · data ${c.data || '—'}`));
+      card.append(h('p', { class: 'calib-detalhe' }, h('strong', {}, 'Fonte: '),
+        h('span', { 'data-i18n-ignore': '' }, `${c.fonte || '—'} · data ${c.data || '—'}`)));
       if (!info.ativa) card.append(h('p', { class: 'calib-detalhe' }, h('strong', {}, 'Porque não está a ser usada: '), motivoInatividadeCalib(c, estado.slots)));
       lista.append(card);
     }
@@ -3632,7 +3902,7 @@ function renderPainelCalibracoes(painel) {
   form.append(h('input', { type: 'hidden', id: 'cal-id' }));
   form.append(h('input', { type: 'hidden', id: 'cal-origem', value: 'medicao' }));
   form.append(h('input', { type: 'hidden', id: 'cal-perfil-oficial', value: '' }));
-  form.append(h('h4', { id: 'calib-form-titulo' }, 'Nova calibração'));
+  form.append(h('h4', { id: 'calib-form-titulo', tabindex: '-1' }, 'Nova calibração'));
   form.append(h('div', { class: 'calib-referencia' },
     h('div', { class: 'calib-referencia-acoes' },
       h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', id: 'btn-usar-perfil-oficial' },
@@ -3765,11 +4035,35 @@ function renderPainelCalibracoes(painel) {
   }
   form.append(h('div', { class: 'operacao-linha' }, btnSalvar, btnLimpar));
   form.addEventListener('submit', salvarCalibracaoPainel);
+  const invalidarReferenciaPorMudanca = () => {
+    if (origemCalibracaoAtual() !== 'referencia_oficial') return;
+    const formRef = $('#calib-form');
+    const refMat = formRef && formRef.dataset ? formRef.dataset.refMaterial : undefined;
+    const refBico = formRef && formRef.dataset ? formRef.dataset.refBico : undefined;
+    const materialAtual = String(($('#cal-material') && $('#cal-material').value) || '').trim().toUpperCase();
+    const bicoAtual = String(($('#cal-bico') && $('#cal-bico').value) || '').replace(',', '.').trim();
+    // Um evento "change" com o mesmo valor (por exemplo, ao preencher o
+    // formulário de referência) não é uma mudança de material/bico.
+    if (refMat !== undefined && refBico !== undefined
+        && String(refMat).trim().toUpperCase() === materialAtual
+        && String(refBico).replace(',', '.').trim() === bicoAtual) return;
+    definirOrigemCalibracao('medicao', null);
+    const estadoRef = $('#cal-referencia-estado');
+    if (estadoRef) {
+      estadoRef.classList.remove('oculto');
+      estadoRef.textContent = 'O material ou o bico mudou: a referência oficial anterior foi descartada. Usa «Usar perfil oficial como referência» novamente para o novo perfil.';
+    }
+  };
+  for (const campo of [form.querySelector('#cal-material'), form.querySelector('#cal-bico')]) {
+    if (campo) campo.addEventListener('change', invalidarReferenciaPorMudanca);
+  }
   selectSlot.addEventListener('change', () => {
     if (!$('#cal-id').value) {
       const nome = $('#cal-nome');
       if (nome) nome.value = '';
+      const materialAntes = $('#cal-material') ? $('#cal-material').value : '';
       preencherBobinaCalibComSlot(Number(selectSlot.value) || 1);
+      if ($('#cal-material') && $('#cal-material').value !== materialAntes) invalidarReferenciaPorMudanca();
     }
   });
   const picker = form.querySelector('#cal-cor-picker');
@@ -3784,8 +4078,7 @@ function renderPainelCalibracoes(painel) {
   limparFormCalibracao(true);
 }
 
-function mostrarEstadoCalib(tipo, titulo, texto) {
-  const box = $('#calib-estado');
+function mostrarEstadoInline(box, tipo, titulo, texto) {
   if (!box) return;
   limpar(box);
   box.className = `aviso-inline${tipo ? ' ' + tipo : ''}`;
@@ -3793,6 +4086,8 @@ function mostrarEstadoCalib(tipo, titulo, texto) {
   if (texto) box.append(h('p', {}, texto));
   try { box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { /* opcional */ }
 }
+
+function mostrarEstadoCalib(tipo, titulo, texto) { mostrarEstadoInline($('#calib-estado'), tipo, titulo, texto); }
 
 async function salvarCalibracaoPainel(ev) {
   if (ev) ev.preventDefault();
@@ -3815,7 +4110,8 @@ async function salvarCalibracaoPainel(ev) {
     if (checkAceite) { try { checkAceite.focus(); } catch (e) { /* opcional */ } }
     return;
   }
-  if (origem === 'referencia_oficial' && (!perfilOficial || !perfilOficial.nome)) {
+  const camposProveniencia = ['nome', 'material', 'bico_mm', 'impressora', 'marca', 'slicer', 'fonte_perfis'];
+  if (origem === 'referencia_oficial' && (!perfilOficial || camposProveniencia.some((campo) => !String(perfilOficial[campo] || '').trim()))) {
     mostrarEstadoCalib('erro', 'Falta o perfil oficial de referência',
       'Usa o botão «Usar perfil oficial como referência» novamente para carregar os metadados do perfil oficial.');
     return;
@@ -3853,15 +4149,18 @@ async function salvarCalibracaoPainel(ev) {
   const id = $('#cal-id').value;
   if (id) payload.id = id;
   else payload.impressora = impressoraBaseAtual();
+  const retratoCalib = retratoCampos(form);
   estado.avancado.calibSalvando = true;
   const btn = $('#btn-guardar-calib');
   if (btn) { btn.disabled = true; btn.textContent = 'A guardar…'; btn.setAttribute('aria-busy', 'true'); }
+  bloquearEdicao(form, true);
   let resposta;
   try {
     resposta = await api('POST', '/api/calibracoes', payload);
   } catch (e) {
     estado.avancado.calibSalvando = false;
     if (btn) { btn.disabled = false; btn.textContent = 'Guardar calibração aceite'; btn.removeAttribute('aria-busy'); }
+    bloquearEdicao(form, false);
     if (e && (e.codigo === 'sem-servidor' || e.status >= 500)) {
       mostrarErro(e, { contexto: 'calibracoes', tentar: () => salvarCalibracaoPainel() });
     } else if (e && e.codigo === 'confirmar-mudanca-bobina') {
@@ -3874,6 +4173,13 @@ async function salvarCalibracaoPainel(ev) {
     return;
   }
   estado.avancado.calibSalvando = false;
+  bloquearEdicao(form, false);
+  if (retratoCampos(form) !== retratoCalib) {
+    if (btn) { btn.disabled = false; btn.textContent = 'Guardar calibração aceite'; btn.removeAttribute('aria-busy'); }
+    mostrarEstadoCalib('aviso', 'A calibração mudou durante a gravação',
+      'Os valores enviados foram guardados, mas as alterações feitas entretanto não foram confirmadas. Guarda outra vez.');
+    return;
+  }
   try {
     const respCalib = await api('GET', '/api/calibracoes');
     estado.calib = respCalib;
@@ -3995,21 +4301,34 @@ async function guardarRegrasAvancado() {
   if (box) { limpar(box); box.className = 'aviso-inline oculto'; }
   estado.avancado.regrasSalvando = true;
   const btn = $('#btn-guardar-regras');
+  const btnRepor = $('#btn-repor-regras');
   if (btn) { btn.disabled = true; btn.textContent = 'A validar…'; btn.setAttribute('aria-busy', 'true'); }
+  if (btnRepor) btnRepor.disabled = true;
+  bloquearEdicao(area, true);
   try {
     const resp = await api('POST', '/api/regras', { texto });
+    bloquearEdicao(area, false);
+    if (area.value !== texto) {
+      estado.regras = resp;
+      estado.avancado.regrasSalvando = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Guardar regras'; btn.removeAttribute('aria-busy'); }
+      if (btnRepor) btnRepor.disabled = !estado.avancado.regrasSujo;
+      mostrarEstadoRegras('aviso', 'O texto mudou durante a gravação', 'O texto enviado foi validado, mas as alterações feitas entretanto não foram guardadas. Guarda outra vez.');
+      return;
+    }
     estado.regras = resp;
     estado.avancado.regrasSujo = false;
     estado.avancado.regrasSalvando = false;
     estado.avancado.carregados.regras = true;
     if (btn) { btn.disabled = false; btn.textContent = 'Guardar regras'; btn.removeAttribute('aria-busy'); }
-    const btnRepor = $('#btn-repor-regras');
     if (btnRepor) btnRepor.disabled = true;
     mostrarEstadoRegras('ok', '', 'Regras validadas e guardadas.');
     toast('Regras guardadas. As próximas propostas usam estas regras.');
   } catch (e) {
     estado.avancado.regrasSalvando = false;
     if (btn) { btn.disabled = false; btn.textContent = 'Guardar regras'; btn.removeAttribute('aria-busy'); }
+    if (btnRepor) btnRepor.disabled = !estado.avancado.regrasSujo;
+    bloquearEdicao(area, false);
     if (e && (e.codigo === 'sem-servidor' || e.status >= 500)) {
       mostrarErro(e, { contexto: 'regras', tentar: guardarRegrasAvancado });
     } else {
@@ -4018,15 +4337,7 @@ async function guardarRegrasAvancado() {
   }
 }
 
-function mostrarEstadoRegras(tipo, titulo, texto) {
-  const box = $('#regras-estado');
-  if (!box) return;
-  limpar(box);
-  box.className = `aviso-inline${tipo ? ' ' + tipo : ''}`;
-  if (titulo) box.append(h('strong', {}, titulo));
-  if (texto) box.append(h('p', {}, texto));
-  try { box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { /* opcional */ }
-}
+function mostrarEstadoRegras(tipo, titulo, texto) { mostrarEstadoInline($('#regras-estado'), tipo, titulo, texto); }
 
 /* ---------- Avançado: IA ---------- */
 
@@ -4084,18 +4395,20 @@ function atualizarControlosIA() {
 }
 
 function renderPainelIA(painel) {
+  const foco = capturarFoco(painel);
   limpar(painel);
   const cfg = estado.ia || {};
   const provs = provedoresIA();
   let prov = PROVEDORES_ORDEM.includes(String(cfg.provider || '')) ? String(cfg.provider) : 'openai';
   const modeloInicial = String(cfg.model || modeloPadraoProvedor(prov) || '');
+  const baseInicial = cfg.provider === 'local' && cfg.base_url ? String(cfg.base_url) : baseLocalPadrao();
 
   painel.append(
     h('div', { class: 'aba-cabeca' },
       h('div', {},
-        h('h3', {}, 'IA por API (opcional)'),
-        h('p', { class: 'aba-ajuda', style: { marginBottom: '0' } }, 'A IA recebe só o resumo da análise, nunca o ficheiro. Se não houver chave ou a chamada falhar, o plano segue só com as regras e as calibrações.'))));
-  painel.append(h('p', { class: 'aba-ajuda' }, 'A chave fica protegida neste computador e nunca é mostrada de volta, nem em planos ou relatórios. São usados apenas os cinco fornecedores suportados (OpenAI, Anthropic, Google Gemini, DeepSeek e OpenRouter) nos respetivos endpoints oficiais; não há URL personalizada.'));
+        h('h3', {}, 'IA por API ou LLM local (opcional)'),
+        h('p', { class: 'aba-ajuda', style: { marginBottom: '0' } }, 'A IA recebe só o resumo da análise, nunca o ficheiro. Se a IA não estiver pronta ou a chamada falhar, o plano segue só com as regras e as calibrações.'))));
+  painel.append(h('p', { class: 'aba-ajuda' }, 'A chave fica protegida neste computador e nunca é mostrada de volta, nem em planos ou relatórios. Na nuvem são usados apenas os fornecedores suportados (OpenAI, Anthropic, Google Gemini, DeepSeek e OpenRouter) nos respetivos endpoints oficiais. A opção LLM local aceita apenas endereços locais ou da rede privada e não precisa de chave.'));
 
   const boaChave = h('div', { class: 'campo' },
     h('label', {}, 'Chave guardada'),
@@ -4107,17 +4420,38 @@ function renderPainelIA(painel) {
   const selectProv = h('select', { id: 'ia-provider' },
     PROVEDORES_ORDEM.map((id) => h('option', { value: id, selected: prov === id }, (provs[id] && provs[id].rotulo) || (PROVEDORES_FALLBACK[id] && PROVEDORES_FALLBACK[id].rotulo) || id)));
   const campoModelo = h('input', { type: 'text', id: 'ia-model', maxlength: '200', value: modeloInicial, autocomplete: 'off', spellcheck: 'false' });
+  const campoBase = h('input', { type: 'text', id: 'ia-base-url', maxlength: '500', value: baseInicial, autocomplete: 'off', spellcheck: 'false', placeholder: baseLocalPadrao() });
   const campoChave = h('input', {
     type: 'password', id: 'ia-key', maxlength: '500', autocomplete: 'new-password', spellcheck: 'false',
     placeholder: cfg.chave_guardada ? 'Chave guardada — deixa vazio para manter' : 'Cola a chave da API',
   });
   const checkAtiva = h('input', { type: 'checkbox', id: 'ia-enabled', checked: cfg.enabled !== false });
+  const textoCheck = h('span', {}, 'Usar IA nas propostas quando houver uma chave guardada');
   const btnTestar = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-ia-testar' }, 'Testar');
   const btnGuardar = h('button', { class: 'btn btn-primario', type: 'button', id: 'btn-ia-guardar' }, 'Guardar');
   const btnApagar = h('button', { class: 'btn btn-perigo', type: 'button', id: 'btn-ia-apagar' }, 'Apagar chave');
   btnTestar.addEventListener('click', testarIAAvancado);
   btnGuardar.addEventListener('click', guardarIAAvancado);
   btnApagar.addEventListener('click', apagarChaveIA);
+
+  const ajudaModeloNuvem = h('p', { class: 'ajuda' }, 'OpenRouter: usa o id do modelo no formato fornecedor/modelo (por exemplo, openai/gpt-4o-mini).');
+  const ajudaModeloLocal = h('p', { class: 'ajuda' }, 'Modelo instalado no servidor local (ex.: qwen2.5:7b, llama3.1:8b).');
+  const campoChaveUI = h('div', { class: 'campo campo-span2' }, h('label', { for: 'ia-key' }, 'Chave da API'), campoChave,
+    h('p', { class: 'ajuda' }, 'Deixa vazio para manter a chave já guardada. A chave nunca é mostrada de volta.'));
+  const campoBaseUI = h('div', { class: 'campo campo-span2' }, h('label', { for: 'ia-base-url' }, 'URL do servidor local'), campoBase,
+    h('p', { class: 'ajuda' }, 'Endereço compatível com OpenAI. Exemplos: Ollama http://127.0.0.1:11434/v1 · LM Studio http://127.0.0.1:1234/v1 · llama.cpp http://127.0.0.1:8080/v1. Só são aceites endereços locais ou da rede privada.'));
+
+  function aplicarEstadoLocal() {
+    const local = provedorLocal(prov);
+    campoChaveUI.classList.toggle('oculto', local);
+    boaChave.classList.toggle('oculto', local);
+    campoBaseUI.classList.toggle('oculto', !local);
+    ajudaModeloNuvem.classList.toggle('oculto', local);
+    ajudaModeloLocal.classList.toggle('oculto', !local);
+    btnApagar.classList.toggle('oculto', local);
+    textoCheck.textContent = local ? 'Usar IA nas propostas quando o LLM local estiver disponível' : 'Usar IA nas propostas quando houver uma chave guardada';
+    campoModelo.setAttribute('placeholder', local ? 'Ex.: qwen2.5:7b, llama3.1:8b' : '');
+  }
 
   function marcarSujo() {
     estado.avancado.iaSujo = true;
@@ -4126,39 +4460,44 @@ function renderPainelIA(painel) {
   }
   selectProv.addEventListener('change', () => {
     prov = selectProv.value;
-    campoModelo.value = modeloPadraoProvedor(prov);
+    campoModelo.value = modeloPadraoProvedor(prov) || '';
+    aplicarEstadoLocal();
     marcarSujo();
   });
   campoModelo.addEventListener('input', marcarSujo);
+  campoBase.addEventListener('input', marcarSujo);
   campoChave.addEventListener('input', marcarSujo);
   checkAtiva.addEventListener('change', () => { estado.avancado.iaSujo = true; });
 
   const form = h('div', { class: 'form-grelha dois' },
     h('div', { class: 'campo' }, h('label', { for: 'ia-provider' }, 'Fornecedor'), selectProv),
-    h('div', { class: 'campo' }, h('label', { for: 'ia-model' }, 'Modelo'), campoModelo,
-      h('p', { class: 'ajuda' }, 'OpenRouter: usa o id do modelo no formato fornecedor/modelo (por exemplo, openai/gpt-4o-mini).')),
-    h('div', { class: 'campo campo-span2' }, h('label', { for: 'ia-key' }, 'Chave da API'), campoChave,
-      h('p', { class: 'ajuda' }, 'Deixa vazio para manter a chave já guardada. A chave nunca é mostrada de volta.')),
+    h('div', { class: 'campo' }, h('label', { for: 'ia-model' }, 'Modelo'), campoModelo, ajudaModeloNuvem, ajudaModeloLocal),
+    campoBaseUI,
+    campoChaveUI,
     boaChave,
     h('div', { class: 'campo' },
       h('label', {}, 'Estado'),
       h('label', { class: 'check', for: 'ia-enabled', style: { margin: '4px 0 0' } }, checkAtiva,
-        h('span', {}, 'Usar IA nas propostas quando houver uma chave guardada'))));
+        textoCheck)));
 
+  aplicarEstadoLocal();
   painel.append(form);
   painel.append(h('div', { class: 'estado-teste', id: 'ia-status', 'aria-live': 'polite' }, 'Ligação ainda não testada.'));
   painel.append(h('div', { class: 'operacao-linha' }, btnTestar, btnGuardar, btnApagar));
-  painel.append(h('p', { class: 'observacao' }, 'Testar usa o endpoint oficial do fornecedor e não grava a chave. Guardar é que a coloca no cofre local. A IA nunca recebe o ficheiro, apenas medidas, regras e calibrações resumidas.'));
+  painel.append(h('p', { class: 'observacao' }, 'Testar não grava a chave. Nos fornecedores na nuvem usa o endpoint oficial; no LLM local usa o endereço indicado (local ou rede privada). Guardar é que coloca a chave no cofre local, se existir. A IA nunca recebe o ficheiro, apenas medidas, regras e calibrações resumidas.'));
   atualizarControlosIA();
+  if (foco) restaurarFoco(foco, '#ia-provider');
 }
 
 async function testarIAAvancado() {
   if (estado.avancado.iaTestando || estado.avancado.iaSalvando) return;
   const prov = $('#ia-provider') ? $('#ia-provider').value : '';
   const modelo = $('#ia-model') ? $('#ia-model').value.trim() : '';
+  const baseUrl = $('#ia-base-url') ? $('#ia-base-url').value.trim() : '';
   const chave = $('#ia-key') ? $('#ia-key').value : '';
+  const local = provedorLocal(prov);
   if (!PROVEDORES_ORDEM.includes(prov)) {
-    definirStatusIA('erro', 'Fornecedor de IA inválido. Escolhe OpenAI, Anthropic, Gemini ou DeepSeek.');
+    definirStatusIA('erro', 'Fornecedor de IA inválido.');
     return;
   }
   if (!modelo) {
@@ -4167,7 +4506,13 @@ async function testarIAAvancado() {
     if (campo) { try { campo.focus(); } catch (e) { /* opcional */ } }
     return;
   }
-  if (!chave.trim() && !(estado.ia && estado.ia.chave_guardada)) {
+  if (local && !baseUrl) {
+    definirStatusIA('erro', 'Indica a URL do servidor local.');
+    const campo = $('#ia-base-url');
+    if (campo) { try { campo.focus(); } catch (e) { /* opcional */ } }
+    return;
+  }
+  if (!local && !chave.trim() && !(estado.ia && estado.ia.chave_guardada)) {
     definirStatusIA('erro', 'Falta a chave da API. Cola a chave e tenta outra vez.');
     const campo = $('#ia-key');
     if (campo) { try { campo.focus(); } catch (e) { /* opcional */ } }
@@ -4177,14 +4522,15 @@ async function testarIAAvancado() {
   estado.avancado.iaTeste = null;
   atualizarControlosIA();
   const payload = { provider: prov, model: modelo };
-  if (chave.trim()) payload.api_key = chave;
+  if (local) payload.base_url = baseUrl;
+  else if (chave.trim()) payload.api_key = chave;
   try {
     const resp = await api('POST', '/api/ia/testar', payload);
     const r = (resp && resp.resultado) || {};
     estado.avancado.iaTeste = {
       ok: r.ok === true,
       mensagem: limparMensagem(r.mensagem || (r.ok === true ? 'Ligação à IA pronta.' : 'Não consegui confirmar a ligação à IA.')),
-      provider: prov, model: modelo,
+      provider: prov, model: modelo, base_url: baseUrl,
     };
   } catch (e) {
     estado.avancado.iaTestando = false;
@@ -4199,12 +4545,15 @@ async function testarIAAvancado() {
 
 async function guardarIAAvancado() {
   if (estado.avancado.iaTestando || estado.avancado.iaSalvando) return;
+  const focoAntes = capturarFoco(estado.avancado.paineis.ia);
   const prov = $('#ia-provider') ? $('#ia-provider').value : '';
   const modelo = $('#ia-model') ? $('#ia-model').value.trim() : '';
+  const baseUrl = $('#ia-base-url') ? $('#ia-base-url').value.trim() : '';
   const chave = $('#ia-key') ? $('#ia-key').value : '';
   const ativa = Boolean($('#ia-enabled') && $('#ia-enabled').checked);
+  const local = provedorLocal(prov);
   if (!PROVEDORES_ORDEM.includes(prov)) {
-    definirStatusIA('erro', 'Fornecedor de IA inválido. Escolhe OpenAI, Anthropic, Gemini ou DeepSeek.');
+    definirStatusIA('erro', 'Fornecedor de IA inválido.');
     return;
   }
   if (!modelo) {
@@ -4213,17 +4562,29 @@ async function guardarIAAvancado() {
     if (campo) { try { campo.focus(); } catch (e) { /* opcional */ } }
     return;
   }
+  if (local && !baseUrl) {
+    definirStatusIA('erro', 'Indica a URL do servidor local.');
+    const campo = $('#ia-base-url');
+    if (campo) { try { campo.focus(); } catch (e) { /* opcional */ } }
+    return;
+  }
   estado.avancado.iaSalvando = true;
   estado.avancado.iaTeste = null;
   atualizarControlosIA();
+  const painelIA = estado.avancado.paineis.ia;
+  const retratoIA = retratoCampos(painelIA);
+  bloquearEdicao(painelIA, true);
   const payload = { provider: prov, model: modelo, enabled: ativa };
-  if (chave.trim()) payload.api_key = chave;
+  if (local) payload.base_url = baseUrl;
+  else if (chave.trim()) payload.api_key = chave;
   let resposta;
   try {
     resposta = await api('POST', '/api/ia/config', payload);
   } catch (e) {
     estado.avancado.iaSalvando = false;
+    bloquearEdicao(painelIA, false);
     atualizarControlosIA();
+    if (!interfaceBloqueada()) restaurarFoco(focoAntes, '#ia-provider');
     if (e && (e.codigo === 'sem-servidor' || e.status >= 500)) {
       mostrarErro(e, { contexto: 'ia', tentar: guardarIAAvancado });
     } else {
@@ -4232,12 +4593,24 @@ async function guardarIAAvancado() {
     return;
   }
   estado.avancado.iaSalvando = false;
+  bloquearEdicao(painelIA, false);
+  if (retratoCampos(painelIA) !== retratoIA) {
+    estado.ia = (resposta && resposta.config) || estado.ia || {};
+    atualizarControlosIA();
+    definirStatusIA('aviso', 'A configuração mudou durante a gravação; as alterações novas não foram guardadas. Guarda outra vez.');
+    if (!interfaceBloqueada()) restaurarFoco(focoAntes, '#ia-provider');
+    return;
+  }
   estado.avancado.iaSujo = false;
   estado.ia = (resposta && resposta.config) || estado.ia || {};
   const painel = estado.avancado.paineis.ia;
   renderPainelIA(painel);
+  restaurarFoco(focoAntes, '#ia-provider');
   const cfg = estado.ia;
-  if (chave.trim()) {
+  if (local) {
+    definirStatusIA('ok', 'Configuração guardada. O LLM local é usado nas propostas quando estiver disponível.');
+    toast('Configuração de IA guardada. O LLM local fica ativo.');
+  } else if (chave.trim()) {
     definirStatusIA('ok', 'Configuração e chave guardadas. A chave não é mostrada de volta.');
     toast('Configuração de IA guardada. A chave fica protegida neste computador.');
   } else if (ativa && !cfg.chave_guardada) {
@@ -4262,6 +4635,7 @@ async function apagarChaveIA() {
     confirmar: 'Apagar chave', cancelar: 'Manter chave', perigo: true, icone: 'aviso',
   });
   if (!ok) return;
+  const focoAntes = capturarFoco(estado.avancado.paineis.ia);
   estado.avancado.iaSalvando = true;
   atualizarControlosIA();
   try {
@@ -4271,11 +4645,13 @@ async function apagarChaveIA() {
     estado.avancado.iaSujo = false;
     estado.avancado.iaTeste = null;
     renderPainelIA(estado.avancado.paineis.ia);
+    restaurarFoco(focoAntes, '#ia-provider');
     definirStatusIA('aviso', 'Chave de IA apagada. A IA fica inativa até adicionares uma chave nova.');
     toast('Chave de IA apagada do cofre local.');
   } catch (e) {
     estado.avancado.iaSalvando = false;
     atualizarControlosIA();
+    if (!interfaceBloqueada()) restaurarFoco(focoAntes, '#ia-provider');
     mostrarErro(e, { contexto: 'ia', tentar: apagarChaveIA });
   }
 }
@@ -4298,18 +4674,8 @@ async function carregarPainelMaquina(painel) {
   }
 }
 
-function bicosDisponiveisDeteccao(det) {
-  let bicos = Array.isArray(det && det.bicos_disponiveis) && det.bicos_disponiveis.length
-    ? det.bicos_disponiveis.map(String)
-    : ['0.25', '0.4', '0.6'];
-  const atual = String((estado.assistente && estado.assistente.assistente && estado.assistente.assistente.bico_mm) || '0.4');
-  if (!bicos.includes(atual)) bicos = [atual, ...bicos];
-  bicos = bicos.filter((b) => ['0.25', '0.4', '0.6'].includes(b));
-  if (!bicos.length) bicos = ['0.25', '0.4', '0.6'];
-  return bicos.sort((a, b) => Number(a) - Number(b));
-}
-
 function renderPainelMaquina(painel) {
+  const foco = capturarFoco(painel);
   limpar(painel);
   const dados = estado.assistente || {};
   const det = dados.deteccao || {};
@@ -4365,7 +4731,7 @@ function renderPainelMaquina(painel) {
     bicos.map((b) => h('option', { value: b, selected: bicoAtual === b }, `${fmtNum(Number(b), 2)} mm`)));
   selectBico.value = bicoAtual;
   const selectImpressora = h('select', { id: 'maq-impressora' },
-    opcoesImpressoras({ ...det, marca_id: marcaId }, impressoraId));
+    opcoesImpressoras({ ...det, marca_id: marcaId }, impressoraId, marcaId));
   selectImpressora.value = impressoraId;
   const exeInput = h('input', {
     type: 'text', id: 'maq-exe', maxlength: '500', value: exeAtual, autocomplete: 'off', spellcheck: 'false',
@@ -4384,7 +4750,7 @@ function renderPainelMaquina(painel) {
     if (!listaM.length) {
       selectImpressora.append(h('option', { value: '' }, 'Sem impressoras disponíveis para esta marca'));
     } else {
-      selectImpressora.append(...opcoesImpressoras({ ...det, marca_id: mid }, listaM[0].id));
+      selectImpressora.append(...opcoesImpressoras({ ...det, marca_id: mid }, listaM[0].id, mid));
     }
     selectImpressora.value = listaM.length ? listaM[0].id : '';
     preencherBicos(mid);
@@ -4428,10 +4794,12 @@ function renderPainelMaquina(painel) {
   painel.append(status);
   painel.append(h('div', { class: 'operacao-linha' }, btnGuardar, btnProcurar));
   painel.append(h('p', { class: 'observacao' }, 'Guardar aqui não altera o assistente nem repõe a configuração inicial. Os perfis e as pastas dos slicers nunca são escritos por esta aplicação.'));
+  if (foco) restaurarFoco(foco, '#maq-marca');
 }
 
 async function salvarMaquinaAvancado() {
   if (estado.avancado.maquinaSalvando) return;
+  const focoAntes = capturarFoco(estado.avancado.paineis.maquina);
   const marca = $('#maq-marca') ? $('#maq-marca').value : marcaAtualId();
   const impressora = $('#maq-impressora') ? $('#maq-impressora').value : impressoraBaseAtual();
   const bico = $('#maq-bico') ? $('#maq-bico').value : '0.4';
@@ -4441,23 +4809,39 @@ async function salvarMaquinaAvancado() {
     return;
   }
   estado.avancado.maquinaSalvando = true;
+  const painelMaq = estado.avancado.paineis.maquina;
+  const retratoMaq = retratoCampos(painelMaq);
   const btn = $('#btn-guardar-maq');
   if (btn) { btn.disabled = true; btn.textContent = 'A guardar…'; btn.setAttribute('aria-busy', 'true'); }
+  bloquearEdicao(painelMaq, true);
   try {
     const payload = { marca, slicer_exe: exe };
     if (impressora) { payload.impressora = impressora; payload.bico_mm = bico; }
     const resp = await api('POST', '/api/assistente', payload);
+    bloquearEdicao(painelMaq, false);
+    if (retratoCampos(painelMaq) !== retratoMaq) {
+      estado.assistente = resp;
+      estado.avancado.maquinaSalvando = false;
+      estado.avancado.maquinaSujo = true;
+      if (btn) { btn.disabled = false; btn.textContent = 'Guardar'; btn.removeAttribute('aria-busy'); }
+      definirStatusMaquina('aviso', 'As definições mudaram durante a gravação; as alterações novas não foram guardadas. Guarda outra vez.');
+      if (!interfaceBloqueada()) restaurarFoco(focoAntes, '#maq-marca');
+      return;
+    }
     estado.assistente = resp;
     estado.avancado.maquinaSalvando = false;
     estado.avancado.maquinaSujo = false;
     estado.avancado.carregados.maquina = true;
     estado.wizard.bico = bicoAssistente();
     renderPainelMaquina(estado.avancado.paineis.maquina);
+    restaurarFoco(focoAntes, '#maq-marca');
     definirStatusMaquina('ok', 'Definições da máquina guardadas.');
     toast('Definições da máquina guardadas.');
   } catch (e) {
     estado.avancado.maquinaSalvando = false;
     if (btn) { btn.disabled = false; btn.textContent = 'Guardar'; btn.removeAttribute('aria-busy'); }
+    bloquearEdicao(painelMaq, false);
+    if (!interfaceBloqueada()) restaurarFoco(focoAntes, '#maq-marca');
     if (e && (e.codigo === 'sem-servidor' || e.status >= 500)) {
       mostrarErro(e, { contexto: 'maquina', tentar: salvarMaquinaAvancado });
     } else {
@@ -4480,6 +4864,8 @@ function definirStatusMaquina(tipo, texto) {
 
 async function procurarMaquinaNovamente() {
   if (estado.avancado.maquinaProcurando) return;
+  const focoAntes = capturarFoco(estado.avancado.paineis.maquina);
+  const marcaAntes = $('#maq-marca') ? $('#maq-marca').value : null;
   const impressoraAntes = $('#maq-impressora') ? $('#maq-impressora').value : null;
   const bicoAntes = $('#maq-bico') ? $('#maq-bico').value : null;
   const exeAntes = $('#maq-exe') ? $('#maq-exe').value : null;
@@ -4495,12 +4881,19 @@ async function procurarMaquinaNovamente() {
     estado.avancado.carregados.maquina = true;
     renderPainelMaquina(estado.avancado.paineis.maquina);
     if (sujoAntes) {
-      if (impressoraAntes && $('#maq-impressora')) {
-        $('#maq-impressora').value = impressoraAntes;
-        const ev = new Event('change');
-        $('#maq-impressora').dispatchEvent(ev);
+      const selMarca = $('#maq-marca');
+      const selImpressora = $('#maq-impressora');
+      if (marcaAntes && selMarca && Array.from(selMarca.options).some((o) => o.value === marcaAntes)) {
+        selMarca.value = marcaAntes;
+        selMarca.dispatchEvent(new Event('change'));
       }
-      if (bicoAntes && $('#maq-bico')) $('#maq-bico').value = bicoAntes;
+      if (impressoraAntes && selImpressora && Array.from(selImpressora.options).some((o) => o.value === impressoraAntes)) {
+        selImpressora.value = impressoraAntes;
+        selImpressora.dispatchEvent(new Event('change'));
+      }
+      if (bicoAntes && $('#maq-bico') && Array.from($('#maq-bico').options).some((o) => o.value === bicoAntes)) {
+        $('#maq-bico').value = bicoAntes;
+      }
       if (exeAntes !== null && $('#maq-exe')) $('#maq-exe').value = exeAntes;
       estado.avancado.maquinaSujo = true;
       definirStatusMaquina('aviso', 'Deteção atualizada. As tuas alterações por guardar mantêm-se.');
@@ -4522,6 +4915,7 @@ async function procurarMaquinaNovamente() {
     estado.avancado.maquinaProcurando = false;
     const b = $('#btn-procurar-maq');
     if (b) { b.disabled = false; b.textContent = 'Procurar de novo'; }
+    if (!interfaceBloqueada()) restaurarFoco(focoAntes, '#btn-procurar-maq');
   }
 }
 
@@ -5026,18 +5420,22 @@ function podeAbrirPlano(plano) {
   return true;
 }
 
+let temporizadorBuscaHistorico = null;
+
 async function carregarPainelHistorico(painel) {
   const token = iniciarCargaAba('historico');
+  const foco = capturarFoco(painel);
   mostrarCarregandoPainel(painel, 'A carregar o histórico…');
   try {
-    const busca = String((estado.avancado.historico && estado.avancado.historico.busca) || '').trim();
+    const historicoAnterior = estado.avancado.historico || {};
+    const busca = String(historicoAnterior.busca || '').trim();
     const resp = await api('GET', `/api/planos${busca ? `?q=${encodeURIComponent(busca)}` : ''}`);
     if (!cargaAbaValida('historico', token)) return;
     const planos = Array.isArray(resp.planos) ? resp.planos : [];
     const respPresets = await api('GET', '/api/presets').catch(() => ({ presets: [] }));
     const respTrabalhos = await api('GET', '/api/trabalhos').catch(() => ({ trabalhos: [] }));
     if (!cargaAbaValida('historico', token)) return;
-    let selecionado = estado.avancado.historico.selecionado;
+    let selecionado = historicoAnterior.selecionado;
     if (selecionado && !planos.some((p) => p.plano_id === selecionado)) selecionado = null;
     let plano = null;
     let erroDetalhe = null;
@@ -5055,12 +5453,16 @@ async function carregarPainelHistorico(painel) {
       planos, selecionado, plano, carregando: false, erro: erroDetalhe, busca,
       presets: Array.isArray(respPresets.presets) ? respPresets.presets : [],
       trabalhos: Array.isArray(respTrabalhos.trabalhos) ? respTrabalhos.trabalhos : [],
-      comparacaoLado: (estado.avancado.historico && estado.avancado.historico.comparacaoLado) || null,
+      comparacaoLado: historicoAnterior.comparacaoLado || null,
+      comparacaoA: historicoAnterior.comparacaoA || '',
+      comparacaoB: historicoAnterior.comparacaoB || '',
     };
     renderPainelHistorico(painel);
+    if (foco) restaurarFoco(foco, '#hist-busca');
   } catch (e) {
     if (!cargaAbaValida('historico', token)) return;
     mostrarErroNoPainel(painel, e, 'historico', () => carregarPainelHistorico(painel));
+    if (foco) restaurarFoco(foco, painel.querySelector('button'));
   }
 }
 
@@ -5168,11 +5570,12 @@ function blocoGestaoHistorico(hist, painel) {
   const inpBusca = h('input', { id: 'hist-busca', type: 'search',
     placeholder: 'Pesquisar por ficheiro, marca, objetivo…', value: String(hist.busca || ''),
     'aria-label': 'Pesquisar no histórico de planos' });
-  let temporizador = null;
   inpBusca.addEventListener('input', () => {
-    clearTimeout(temporizador);
-    temporizador = setTimeout(() => {
-      estado.avancado.historico.busca = inpBusca.value;
+    estado.avancado.historico.busca = inpBusca.value;
+    clearTimeout(temporizadorBuscaHistorico);
+    temporizadorBuscaHistorico = setTimeout(() => {
+      temporizadorBuscaHistorico = null;
+      if (!inpBusca.isConnected || document.getElementById('hist-busca') !== inpBusca) return;
       carregarPainelHistorico(painel);
     }, 350);
   });
@@ -5185,50 +5588,89 @@ function blocoGestaoHistorico(hist, painel) {
   }
   for (const pr of presets) {
     const op = pr.opcoes || {};
-    const btnUsar = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button' }, 'Usar');
+    const btnUsar = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button',
+      dataset: { focoRender: `historico-preset-usar-${pr.id}` } }, 'Usar');
+    let aplicandoPreset = false;
     btnUsar.addEventListener('click', async () => {
+      if (aplicandoPreset) return;
+      aplicandoPreset = true;
       ocupado(true, 'A aplicar o preset…');
       try {
         const payload = {};
         if (op.impressora) payload.impressora = op.impressora;
         if (op.bico_mm) payload.bico_mm = op.bico_mm;
-        if (typeof marcaAtualId === 'function') payload.marca = marcaAtualId();
-        if (op.objetivo) estado.objetivo = op.objetivo;
+        let marcaPreset = String(op.marca_id || '').trim();
+        if (!marcaPreset && op.impressora) {
+          const det = (estado.assistente && estado.assistente.deteccao) || {};
+          const alvo = impressorasDeteccao(det).find((x) => x.id === op.impressora);
+          marcaPreset = String((alvo && alvo.marca_id) || '').trim();
+        }
+        if (marcaPreset) payload.marca = marcaPreset;
         const resp = await api('POST', '/api/assistente', payload);
         estado.assistente = resp;
+        if (op.objetivo) estado.objetivo = op.objetivo;
+        if (op.suporte_variante && estado.divisao && estado.divisao.form) {
+          estado.divisao.form.suporte = op.suporte_variante;
+        }
         toast(`Preset «${pr.nome}» aplicado.`, 'ok', 4200);
         await carregarPainelHistorico(painel);
       } catch (e) {
         mostrarErro(e, { contexto: 'historico' });
       } finally {
+        aplicandoPreset = false;
         ocupado(false);
       }
     });
-    const btnRem = h('button', { class: 'btn btn-fantasma btn-pequeno', type: 'button' }, 'Remover');
+    const btnRem = h('button', { class: 'btn btn-fantasma btn-pequeno', type: 'button',
+      dataset: { focoRender: `historico-preset-remover-${pr.id}` } }, 'Remover');
+    let removendoPreset = false;
     btnRem.addEventListener('click', async () => {
+      if (removendoPreset) return;
+      removendoPreset = true;
       try {
+        const confirmado = await pedirConfirmacao({
+          titulo: 'Remover este preset?',
+          paragrafos: [`O preset «${pr.nome}» deixa de estar disponível para os próximos trabalhos. As propostas e os ficheiros já preparados não são alterados.`],
+          confirmar: 'Remover', cancelar: 'Manter', perigo: true, icone: 'aviso',
+        });
+        if (!confirmado) return;
+        btnRem.disabled = true;
+        btnRem.setAttribute('aria-busy', 'true');
         await api('POST', '/api/presets/remover', { id: pr.id });
         toast('Preset removido.', 'ok', 3000);
         await carregarPainelHistorico(painel);
+        if (document.activeElement === document.body) restaurarFoco(null, '#hist-busca');
       } catch (e) {
         mostrarErro(e, { contexto: 'historico' });
+      } finally {
+        removendoPreset = false;
+        if (btnRem.isConnected) {
+          btnRem.disabled = false;
+          btnRem.removeAttribute('aria-busy');
+        }
       }
     });
     blocoP.append(h('div', { class: 'linha-preset' },
-      h('span', {}, `${pr.nome} · ${op.impressora || 'impressora atual'} · ${op.bico_mm || '0.4'} mm · ${op.objetivo || '—'}`),
+      h('span', {}, h('span', { 'data-i18n-ignore': '' }, pr.nome),
+        ` · ${op.impressora || 'impressora atual'} · ${op.bico_mm || '0.4'} mm · ${op.objetivo || '—'}`),
       btnUsar, btnRem));
   }
   const inpNome = h('input', { id: 'hist-preset-nome', type: 'text', placeholder: 'Nome do preset', 'aria-label': 'Nome do novo preset' });
-  const btnGuardarPreset = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button' }, 'Guardar definições atuais');
+  const btnGuardarPreset = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button',
+    dataset: { focoRender: 'historico-preset-guardar' } }, 'Guardar definições atuais');
   btnGuardarPreset.addEventListener('click', async () => {
     const nome = inpNome.value.trim();
     if (!nome) { toast('Indica um nome para o preset.', 'aviso', 3200); inpNome.focus(); return; }
     const a = (estado.assistente && estado.assistente.assistente) || {};
     const d = (estado.assistente && estado.assistente.deteccao) || {};
+    const formDiv = estado.divisao && estado.divisao.form;
     try {
       await api('POST', '/api/presets', { nome, opcoes: {
         impressora: a.impressora_id || d.impressora_id || '',
         bico_mm: a.bico_mm || bicoAssistente(), objetivo: estado.objetivo || 'equilibrado',
+        marca_id: a.marca_id || d.marca_id || marcaAtualId(),
+        suporte_variante: (formDiv && formDiv.suporte) || a.suporte_variante || 'auto',
+        usar_ia: iaAtiva(),
       } });
       toast('Preset guardado.', 'ok', 3200);
       await carregarPainelHistorico(painel);
@@ -5240,12 +5682,21 @@ function blocoGestaoHistorico(hist, painel) {
   bloco.append(blocoP);
 
   const blocoC = h('div', { class: 'historico-comparar' }, h('h4', {}, 'Comparação lado a lado'));
-  const opts = (hist.planos || []).map((p) => h('option', { value: p.plano_id },
-    `${(p.nome_ficheiro || String(p.plano_id).slice(0, 8))} · ${p.objetivo || ''} · ${p.bico_mm || ''} mm`));
-  const selA = h('select', { id: 'hist-comp-a', 'aria-label': 'Plano A' }, h('option', { value: '' }, 'Plano A…'), ...opts);
-  const selB = h('select', { id: 'hist-comp-b', 'aria-label': 'Plano B' }, h('option', { value: '' }, 'Plano B…'), ...opts);
+  const opcoesPlanosHistorico = (dados, selecionado) => (dados.planos || []).map((p) => h('option', {
+    value: p.plano_id, selected: String(selecionado || '') === String(p.plano_id),
+  }, `${(p.nome_ficheiro || String(p.plano_id).slice(0, 8))} · ${p.objetivo || ''} · ${p.bico_mm || ''} mm`));
+  const selA = h('select', { id: 'hist-comp-a', 'aria-label': 'Plano A' }, h('option', { value: '' }, 'Plano A…'), ...opcoesPlanosHistorico(hist, hist.comparacaoA));
+  const selB = h('select', { id: 'hist-comp-b', 'aria-label': 'Plano B' }, h('option', { value: '' }, 'Plano B…'), ...opcoesPlanosHistorico(hist, hist.comparacaoB));
+  const guardarSelecaoComparacao = () => {
+    estado.avancado.historico.comparacaoA = selA.value;
+    estado.avancado.historico.comparacaoB = selB.value;
+  };
+  selA.addEventListener('change', guardarSelecaoComparacao);
+  selB.addEventListener('change', guardarSelecaoComparacao);
   const btnComp = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', id: 'btn-hist-comparar' }, 'Comparar lado a lado');
   btnComp.addEventListener('click', async () => {
+    estado.avancado.historico.comparacaoA = selA.value;
+    estado.avancado.historico.comparacaoB = selB.value;
     if (!selA.value || !selB.value) { toast('Escolhe dois planos para comparar.', 'aviso', 3600); return; }
     try {
       const resp = await api('GET', `/api/planos/comparar?a=${encodeURIComponent(selA.value)}&b=${encodeURIComponent(selB.value)}`);
@@ -5269,8 +5720,9 @@ function blocoGestaoHistorico(hist, painel) {
       const sb = typeof vb === 'object' ? JSON.stringify(vb) : String(vb ?? '—');
       corpo.append(h('tr', {}, h('th', {}, k), h('td', {}, sa), h('td', {}, sb)));
     }
-    blocoC.append(h('div', { class: 'tabela-rolagem curta' }, h('table', { class: 'tabela' },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Campo'), h('th', {}, 'Plano A'), h('th', {}, 'Plano B'))), corpo)));
+    blocoC.append(regiaoRolavel(h('table', { class: 'tabela' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Campo'), h('th', {}, 'Plano A'), h('th', {}, 'Plano B'))), corpo),
+      'Comparação lado a lado dos planos A e B', 'curta'));
     const difs = Array.isArray(c.config_diferencas) ? c.config_diferencas : [];
     if (difs.length) {
       const cb = h('tbody');
@@ -5278,8 +5730,9 @@ function blocoGestaoHistorico(hist, painel) {
         cb.append(h('tr', {}, h('td', {}, String(d.chave)), h('td', {}, String(JSON.stringify(d.a))), h('td', {}, String(JSON.stringify(d.b)))));
       }
       blocoC.append(h('details', {}, h('summary', {}, `Diferenças de configuração (${c.config_diferencas_total})`),
-        h('div', { class: 'tabela-rolagem curta' }, h('table', { class: 'tabela' },
-          h('thead', {}, h('tr', {}, h('th', {}, 'Chave'), h('th', {}, 'A'), h('th', {}, 'B'))), cb))));
+        regiaoRolavel(h('table', { class: 'tabela' },
+          h('thead', {}, h('tr', {}, h('th', {}, 'Chave'), h('th', {}, 'A'), h('th', {}, 'B'))), cb),
+          'Diferenças de configuração entre os planos A e B', 'curta')));
     } else {
       blocoC.append(h('p', { class: 'nota' }, 'Sem diferenças de configuração entre os dois planos.'));
     }
@@ -5320,21 +5773,30 @@ function blocoGestaoHistorico(hist, painel) {
   return bloco;
 }
 
+function fecharAjudaAtalhos() {
+  const caixa = document.getElementById('ajuda-atalhos');
+  if (!caixa) return;
+  fecharModal(caixa);
+  caixa.remove();
+}
+
 function mostrarAjudaAtalhos() {
   const existente = document.getElementById('ajuda-atalhos');
-  if (existente) { existente.remove(); return; }
+  if (existente) { fecharAjudaAtalhos(); return; }
+  if (interfaceBloqueada()) return;
   const caixa = h('div', { id: 'ajuda-atalhos', class: 'ajuda-atalhos', role: 'dialog', 'aria-modal': 'true',
-    'aria-label': 'Atalhos de teclado' },
-    h('h3', {}, 'Atalhos de teclado'),
+    'aria-labelledby': 'ajuda-atalhos-titulo', 'data-esc': '1' },
+    h('h3', { id: 'ajuda-atalhos-titulo', tabindex: '-1' }, 'Atalhos de teclado'),
     h('ul', {},
       h('li', {}, h('kbd', {}, '/'), ' — focar a pesquisa do histórico'),
       h('li', {}, h('kbd', {}, '?'), ' — mostrar ou fechar esta ajuda'),
       h('li', {}, h('kbd', {}, 'Esc'), ' — fechar esta ajuda')),
     h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', id: 'fechar-ajuda-atalhos' }, 'Fechar'));
-  caixa.querySelector('#fechar-ajuda-atalhos').addEventListener('click', () => caixa.remove());
+  caixa.querySelector('#fechar-ajuda-atalhos').addEventListener('click', () => fecharAjudaAtalhos());
+  caixa._cancelar = () => fecharAjudaAtalhos();
   document.body.append(caixa);
   const btn = caixa.querySelector('button');
-  if (btn) btn.focus();
+  abrirModal(caixa, { foco: btn || caixa.querySelector('h3') });
 }
 
 document.addEventListener('keydown', (ev) => {
@@ -5342,22 +5804,33 @@ document.addEventListener('keydown', (ev) => {
   const digitando = alvo && (alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA'
     || alvo.tagName === 'SELECT' || alvo.isContentEditable);
   if (ev.key === 'Escape') {
-    if (fecharAjudasCalibracao(null, true)) { ev.preventDefault(); return; }
+    if (fecharAjudasCalibracao(null, true)) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }
     const caixa = document.getElementById('ajuda-atalhos');
-    if (caixa) caixa.remove();
+    if (caixa) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      fecharAjudaAtalhos();
+    }
     return;
   }
   if (digitando || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (ev.key === '/') {
+    if (interfaceBloqueada()) return;
     const inp = document.getElementById('hist-busca');
     if (inp) { ev.preventDefault(); inp.focus(); }
   } else if (ev.key === '?') {
+    const caixa = document.getElementById('ajuda-atalhos');
+    if (caixa) { ev.preventDefault(); fecharAjudaAtalhos(); return; }
+    if (interfaceBloqueada()) return;
     ev.preventDefault();
     mostrarAjudaAtalhos();
   }
 });
 
 function renderPainelHistorico(painel) {
+  clearTimeout(temporizadorBuscaHistorico);
+  temporizadorBuscaHistorico = null;
+  const foco = capturarFoco(painel);
   limpar(painel);
   const hist = estado.avancado.historico || { planos: [], selecionado: null, plano: null, carregando: false, erro: null };
   painel.append(
@@ -5375,9 +5848,9 @@ function renderPainelHistorico(painel) {
       const nome = p.nome_ficheiro || 'Ficheiro sem nome';
       const btn = h('button', {
         class: 'plano-linha', type: 'button', 'aria-pressed': hist.selecionado === p.plano_id ? 'true' : 'false',
-        'aria-label': `Ver plano de ${nome}`,
+        'aria-label': `Ver plano de ${nome}`, dataset: { focoRender: `historico-plano-${p.plano_id}` },
       },
-        h('span', { class: 'plano-linha-nome' }, nome),
+        h('span', { class: 'plano-linha-nome', 'data-i18n-ignore': '' }, nome),
         h('span', { class: 'plano-linha-badges' }, badgesPlanoResumo(p)),
         h('span', { class: 'plano-linha-meta' },
           `${rotuloObjetivo(p.objetivo || '—')} · bico ${fmtNum(Number(p.bico_mm || 0), 2)} mm · ${fmtDataHora(p.atualizado_em || p.criado_em)}`));
@@ -5468,6 +5941,7 @@ function renderPainelHistorico(painel) {
     if (!podeAbrir) direita.append(h('p', { class: 'ajuda' }, '«Abrir no slicer» só fica disponível depois de uma validação válida do mesmo ficheiro.'));
   }
   painel.append(h('div', { class: 'historico' }, esquerda, direita));
+  if (foco) restaurarFoco(foco, '#hist-busca');
 }
 
 function atualizarPlanoNoHistorico(planoAtualizado, painel) {
@@ -5979,7 +6453,6 @@ async function atualizarDadosAposPendente(pedido, resposta) {
     }
   }
   if (resultados[2].status === 'fulfilled') {
-    estado.planos = Array.isArray(resultados[2].value.planos) ? resultados[2].value.planos : [];
     if (estado.avancado.construido && estado.avancado.aba === 'historico') {
       carregarPainelHistorico(estado.avancado.paineis.historico);
     }
@@ -6247,35 +6720,49 @@ async function planearDivisao(tid) {
   const d = estado.divisao;
   if (d.planeando) return;
   const f = obterFormDivisao();
-  const pos = Number(String(f.posicao).replace(',', '.'));
-  if (!Number.isFinite(pos)) {
-    d.erroPlano = new Error('Indica uma posição válida para o plano de corte, em milímetros.');
+  const num = window.Preparar3MFDivisaoNumeros;
+  if (!num) {
+    d.erroPlano = new Error('O validador numérico da divisão não foi carregado; recarrega a página.');
     renderRevisao();
     return;
   }
-  const conectores = {
-    ativo: Boolean(f.conectores),
-    tipo: f.tipo || 'pino',
-    numero: Number(f.numero) || 2,
-    diametro_mm: Number(String(f.diametro).replace(',', '.')) || 3,
-    folga_mm: Number(String(f.folga).replace(',', '.')) || 0.2,
-    profundidade_mm: Number(String(f.profundidade).replace(',', '.')) || 3,
-    angulo_graus: Number(String(f.angulo).replace(',', '.')) || 0,
-    comprimento_mm: Number(String(f.comprimento).replace(',', '.')) || 6,
-    espessura_mm: Number(String(f.espessura).replace(',', '.')) || 1.5,
+  const dims = (d.diagnostico && d.diagnostico.dimensoes_atuais_mm) || {};
+  const maxEixo = (eixo) => {
+    const valor = Number(dims[eixo]);
+    return Number.isFinite(valor) && valor > 0 ? valor : Number.POSITIVE_INFINITY;
   };
-  if (String(f.rotacao || '').trim() !== '') {
-    const rot = Number(String(f.rotacao).replace(',', '.'));
-    if (Number.isFinite(rot)) conectores.rotacao_graus = rot;
+  const falhar = (erro) => {
+    d.erroPlano = new Error(erro);
+    renderRevisao();
+  };
+  const pos = num.validarNumero(f.posicao, {
+    rotulo: 'a posição do plano de corte', min: 0, max: maxEixo(f.eixo),
+  });
+  if (!pos.ok) { falhar(pos.erro); return; }
+  const bico = Number(String(divisaoBicoAtual()).replace(',', '.')) || 0.4;
+  let conectores = { ativo: false };
+  if (Boolean(f.conectores)) {
+    const resultadoCon = num.validarConectores({
+      ativo: true, tipo: f.tipo || 'pino', numero: f.numero, diametro_mm: f.diametro,
+      folga_mm: f.folga, profundidade_mm: f.profundidade, angulo_graus: f.angulo,
+      comprimento_mm: f.comprimento, espessura_mm: f.espessura, rotacao_graus: f.rotacao,
+    }, bico);
+    if (!resultadoCon.ok) { falhar(resultadoCon.erro); return; }
+    conectores = resultadoCon.valores;
   }
   const extras = Array.isArray(f.extras) ? f.extras : [];
+  const posicoesExtras = [];
+  for (const ex of extras) {
+    const eixoEx = ex.eixo || 'x';
+    const valorEx = num.validarNumero(ex.posicao, {
+      rotulo: 'a posição de cada corte adicional', min: 0, max: maxEixo(eixoEx),
+    });
+    if (!valorEx.ok) { falhar(valorEx.erro); return; }
+    posicoesExtras.push({ eixo: eixoEx, posicao_mm: valorEx.valor });
+  }
   const cortes = extras.length ? [
-    { eixo: f.eixo, posicao_mm: pos, conectores },
-    ...extras.map((ex) => ({
-      eixo: ex.eixo || 'x',
-      posicao_mm: Number(String(ex.posicao).replace(',', '.')),
-      conectores,
-    })),
+    { eixo: f.eixo, posicao_mm: pos.valor, conectores },
+    ...posicoesExtras.map((ex) => ({ eixo: ex.eixo, posicao_mm: ex.posicao_mm, conectores })),
   ] : null;
   const corpo = {
     trabalho_id: tid, bico_mm: divisaoBicoAtual(), objetivo: divisaoObjetivoAtual(),
@@ -6283,15 +6770,10 @@ async function planearDivisao(tid) {
     angulo_suporte_graus: 45,
   };
   if (cortes) {
-    if (cortes.some((c) => !Number.isFinite(Number(c.posicao_mm)))) {
-      d.erroPlano = new Error('Indica uma posição válida para cada corte adicional, em milímetros.');
-      renderRevisao();
-      return;
-    }
     corpo.cortes = cortes;
   } else {
     corpo.eixo = f.eixo;
-    corpo.posicao_mm = pos;
+    corpo.posicao_mm = pos.valor;
   }
   d.planeando = true;
   d.erroPlano = null;
@@ -6424,7 +6906,8 @@ function linhaCorteExtraDivisao(idx) {
   sel.addEventListener('change', () => { extra.eixo = sel.value; marcarFormAlteradoDivisao(false); });
   const inp = h('input', { id: `div-extra-pos-${idx}`, type: 'number', step: '0.1', min: '0', value: String(extra.posicao), 'aria-label': `Posição do corte extra ${idx + 1} em mm` });
   inp.addEventListener('change', () => { extra.posicao = inp.value; marcarFormAlteradoDivisao(false); });
-  const btn = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button' }, 'Remover');
+  const btn = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button',
+    dataset: { focoRender: 'divisao-remover-corte' } }, 'Remover');
   btn.addEventListener('click', () => { f.extras.splice(idx, 1); marcarFormAlteradoDivisao(true); });
   return h('div', { class: 'form-grelha tres' },
     h('div', { class: 'campo' }, h('label', { for: `div-extra-eixo-${idx}` }, `Corte ${idx + 2} · eixo`), sel),
@@ -6475,7 +6958,8 @@ function blocoDiagnosticoDivisao(diag, tid) {
     caixa.append(h('p', {},
       h('span', {}, 'Eixo: '), h('strong', {}, String(p0.eixo)), ' · ',
       h('span', {}, 'Posição relativa à caixa (mm): '), h('strong', {}, fmtNum(p0.posicao_relativa_mm, 2))));
-    const btnUsar = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button' }, 'Usar plano sugerido');
+    const btnUsar = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button',
+      dataset: { focoRender: 'divisao-plano-sugerido' } }, 'Usar plano sugerido');
     btnUsar.addEventListener('click', () => {
       const f = obterFormDivisao();
       f.eixo = String(p0.eixo || 'Z').toLowerCase();
@@ -6499,11 +6983,11 @@ function blocoDiagnosticoDivisao(diag, tid) {
         h('td', { class: 'col-num' }, fmtNum(m.volume_suporte_estimado_cm3, 2)),
         h('td', { class: 'col-num' }, fmtNum(m.area_contacto_mesa_mm2, 1))));
     }
-    detalhes.append(h('div', { class: 'tabela-rolagem curta' }, h('table', { class: 'tabela' },
+    detalhes.append(regiaoRolavel(h('table', { class: 'tabela' },
       h('thead', {}, h('tr', {},
         h('th', {}, 'Orientação'), h('th', {}, 'Dimensões (mm)'), h('th', {}, 'Cabe'),
         h('th', {}, 'Saliência'), h('th', {}, 'Suporte estimado (cm³)'), h('th', {}, 'Contacto com a mesa (mm²)'))),
-      corpo)));
+      corpo), 'Orientações candidatas e medidas', 'curta'));
     bloco.append(detalhes);
   }
   const acoes = h('div', { class: 'acoes', style: { marginTop: '14px' } });
@@ -6540,11 +7024,11 @@ function blocoDiagnosticoDivisao(diag, tid) {
           h('td', { class: 'col-num' }, r.suporte_pct !== null && r.suporte_pct !== undefined ? `${fmtNum(r.suporte_pct, 1)} %` : '—'),
           h('td', {}, r.recomendada ? badge('Recomendada', 'ok') : (r.nota ? h('span', { class: 'nota' }, String(r.nota)) : ''))));
       }
-      caixaComp.append(h('div', { class: 'tabela-rolagem' }, h('table', { class: 'tabela' },
+      caixaComp.append(regiaoRolavel(h('table', { class: 'tabela' },
         h('thead', {}, h('tr', {},
           h('th', {}, 'Orientação'), h('th', {}, 'Variante de suporte'), h('th', {}, 'Fatiamento'),
           h('th', {}, 'Tempo'), h('th', {}, 'Material'), h('th', {}, 'Suporte estimado'), h('th', {}, '% suporte'), h('th', {}, 'Nota'))),
-        corpo)));
+        corpo), 'Resultado do fatiamento real no slicer'));
       caixaComp.append(h('p', { class: 'nota' }, 'Tempo e material são estimativas do G-code do slicer; o suporte é somado a partir das extrusões marcadas como suporte. Confirma visualmente no slicer.'));
     }
     bloco.append(caixaComp);
@@ -6592,7 +7076,7 @@ function blocoFormularioCorteDivisao(diag, tid) {
     campoNumeroDivisao('div-numero', 'Número de conectores', f.numero, 1, 1, 8, (v) => { f.numero = v; marcarFormAlteradoDivisao(false); }, !f.conectores),
     campoNumeroDivisao('div-diametro', rotuloDiametroConector(tipoAtual), f.diametro, 0.1, 1, 30, (v) => { f.diametro = v; marcarFormAlteradoDivisao(false); }, !f.conectores),
     campoNumeroDivisao('div-folga', 'Folga radial (mm)', f.folga, 0.05, 0, 1, (v) => { f.folga = v; marcarFormAlteradoDivisao(false); }, !f.conectores),
-    campoNumeroDivisao('div-profundidade', 'Profundidade (mm)', f.profundidade, 0.5, 0.5, 100, (v) => { f.profundidade = v; marcarFormAlteradoDivisao(false); }, !f.conectores));
+    campoNumeroDivisao('div-profundidade', 'Profundidade (mm)', f.profundidade, 0.5, 0.8, 100, (v) => { f.profundidade = v; marcarFormAlteradoDivisao(false); }, !f.conectores));
   bloco.append(g2);
   const inpRot = h('input', { id: 'div-rotacao', type: 'number', step: '5', min: '-180', max: '180', value: String(f.rotacao ?? ''), disabled: !f.conectores, placeholder: 'automático' });
   inpRot.addEventListener('change', () => { f.rotacao = inpRot.value; marcarFormAlteradoDivisao(false); });
@@ -6707,11 +7191,11 @@ function blocoPlanoDivisaoAplicado(plano) {
         h('td', {}, rotuloPapelConectores(p.papel_conectores)),
         h('td', {}, val.valida ? badge('Estanque e manifold', 'ok') : badge('Falhou', 'erro'))));
     }
-    bloco.append(h('div', { class: 'tabela-rolagem' }, h('table', { class: 'tabela' },
+    bloco.append(regiaoRolavel(h('table', { class: 'tabela' },
       h('thead', {}, h('tr', {},
         h('th', {}, 'Parte'), h('th', {}, 'Lado'), h('th', {}, 'Dimensões (mm)'), h('th', {}, 'Volume (mm³)'),
         h('th', {}, 'Conectores'), h('th', {}, 'Verificação'))),
-      corpo)));
+      corpo), 'Partes do plano de corte'));
     if (con.aplicados) {
       const detalhesCon = h('div', { class: 'divisao-conectores' }, h('strong', {}, 'Conectores de união'));
       if (tipoCon === 'iman' || tipoCon === 'parafuso') {
@@ -6802,7 +7286,7 @@ function blocoPlanoDivisaoAplicado(plano) {
       if (fat.mensagem) erros.push(fat.mensagem);
       if (erros.length) cartao.append(h('ul', { class: 'lista-erros' }, erros.map((x) => h('li', {}, limparMensagem(String(x))))));
     }
-    const btnAbrir = h('button', { class: 'btn btn-primario', type: 'button', id: `btn-div-abrir-${p.indice}`, disabled: !valida || Boolean(p.aberto_em) ? !valida : false },
+    const btnAbrir = h('button', { class: 'btn btn-primario', type: 'button', id: `btn-div-abrir-${p.indice}`, disabled: !valida },
       valida ? 'Abrir no slicer' : 'Abrir no slicer (bloqueado até validar)');
     btnAbrir.addEventListener('click', () => abrirParteDivisao(p.indice));
     cartao.append(h('div', { class: 'acoes' }, btnAbrir));
@@ -6831,7 +7315,7 @@ function blocoSuportesDivisao(plano) {
   const tid = divisaoTrabalhoId(plano);
   const sec = h('section', { class: 'bloco-revisao bloco-divisao', id: 'bloco-divisao', 'aria-labelledby': 'divisao-titulo' },
     h('div', { class: 'linha-titulo' },
-      h('h3', { id: 'divisao-titulo' }, 'Suportes e divisão do modelo'),
+      h('h3', { id: 'divisao-titulo', tabindex: '-1' }, 'Suportes e divisão do modelo'),
       badge('Sugestão', 'info')),
     h('p', { class: 'nota' }, 'Preparação para suportes e divisão: verifica se o modelo cabe no perfil selecionado, mede sobrehang/saliência e sugere orientação ou corte. As recomendações são sugestões, não garantias; confirma sempre no slicer e testa fisicamente.'));
   if (!tid) {

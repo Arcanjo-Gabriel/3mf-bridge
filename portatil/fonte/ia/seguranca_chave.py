@@ -10,16 +10,15 @@ não é uma garantia contra malware com os mesmos privilégios do utilizador.
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import os
 import platform
 import secrets
-import tempfile
 from pathlib import Path
 
 from motor.caminhos import dados_dir
+from motor.ficheiro import escrever_bytes_atomico
 
 
 def _pasta() -> Path:
@@ -42,24 +41,7 @@ def _fich_posix() -> Path:
 
 
 def _escrever(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
-    try:
-        if os.name != "nt":
-            os.chmod(tmp, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-        if os.name != "nt":
-            os.chmod(path, 0o600)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    escrever_bytes_atomico(path, data, modo=0o600)
 
 
 # ---- Windows DPAPI ------------------------------------------------------

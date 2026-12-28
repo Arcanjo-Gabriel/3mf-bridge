@@ -1,4 +1,4 @@
-/* Preparar 3MF 0.7.1 — interface em português, inglês e francês. */
+/* Preparar 3MF 0.7.2 — interface em português, inglês e francês. */
 (function () {
   'use strict';
 
@@ -10,6 +10,121 @@
   ];
   const TEXTOS = {
   "en": {
+    "LLM local (Ollama, LM Studio, llama.cpp)": "Local LLM (Ollama, LM Studio, llama.cpp)",
+    "IA por API ou LLM local (opcional)": "AI via API or local LLM (optional)",
+    "A IA recebe só o resumo da análise, nunca o ficheiro. Se a IA não estiver pronta ou a chamada falhar, o plano segue só com as regras e as calibrações.": "AI only receives the analysis summary, never the file. If AI is not ready or the call fails, the plan continues with the rules and calibrations only.",
+    "A chave fica protegida neste computador e nunca é mostrada de volta, nem em planos ou relatórios. Na nuvem são usados apenas os fornecedores suportados (OpenAI, Anthropic, Google Gemini, DeepSeek e OpenRouter) nos respetivos endpoints oficiais. A opção LLM local aceita apenas endereços locais ou da rede privada e não precisa de chave.": "The key is protected on this computer and is never shown again, including in plans or reports. In the cloud, only the supported providers (OpenAI, Anthropic, Google Gemini, DeepSeek and OpenRouter) are used, via their official endpoints. The local LLM option only accepts local or private-network addresses and does not need a key.",
+    "URL do servidor local": "Local server URL",
+    "Endereço compatível com OpenAI. Exemplos: Ollama http://127.0.0.1:11434/v1 · LM Studio http://127.0.0.1:1234/v1 · llama.cpp http://127.0.0.1:8080/v1. Só são aceites endereços locais ou da rede privada.": "OpenAI-compatible address. Examples: Ollama http://127.0.0.1:11434/v1 · LM Studio http://127.0.0.1:1234/v1 · llama.cpp http://127.0.0.1:8080/v1. Only local or private-network addresses are accepted.",
+    "Modelo instalado no servidor local (ex.: qwen2.5:7b, llama3.1:8b).": "Model installed on the local server (e.g. qwen2.5:7b, llama3.1:8b).",
+    "Usar IA nas propostas quando o LLM local estiver disponível": "Use AI in proposals when the local LLM is available",
+    "Testar não grava a chave. Nos fornecedores na nuvem usa o endpoint oficial; no LLM local usa o endereço indicado (local ou rede privada). Guardar é que coloca a chave no cofre local, se existir. A IA nunca recebe o ficheiro, apenas medidas, regras e calibrações resumidas.": "Test does not save the key. For cloud providers it uses the official endpoint; for the local LLM it uses the address provided (local or private network). Only Save stores the key in the local vault, if there is one. AI never receives the file, only measurements, rules and summary calibrations.",
+    "Indica a URL do servidor local.": "Enter the local server URL.",
+    "Configuração guardada. O LLM local é usado nas propostas quando estiver disponível.": "Configuration saved. The local LLM is used in proposals when available.",
+    "Configuração de IA guardada. O LLM local fica ativo.": "AI configuration saved. The local LLM is now active.",
+    "Envio só o resumo da análise ao fornecedor que escolheres (API ou LLM local). O ficheiro nunca sai deste computador e a resposta é validada pelo código.": "I only send the analysis summary to the provider you choose (API or local LLM). The file never leaves this computer and the response is validated by the code.",
+    "Indica a URL e o modelo do LLM local e clica «Testar» para confirmar a ligação.": "Enter the local LLM URL and model and click “Test” to confirm the connection.",
+    "Há um LLM local já configurado com estes dados. Podes testar ou continuar.": "A local LLM is already configured with these details. You can test or continue.",
+    "O LLM local não precisa de chave de API. Só o teu computador ou a tua rede privada recebem o resumo da análise; nada é enviado para a internet pelo Preparar 3MF.": "The local LLM does not need an API key. Only your computer or your private network receives the analysis summary; nothing is sent to the internet by Preparar 3MF.",
+    "A IA é opcional. Sem ligação ou com falha, a proposta continua a ser feita com as regras e as calibrações aceites.": "AI is optional. Without a connection or if it fails, the proposal is still made using the rules and accepted calibrations.",
+    "Testa a ligação com os dados indicados ou continua só com as regras. Se já houver uma chave guardada para este fornecedor, podes continuar sem testar.": "Test the connection with the details provided or continue with the rules only. If a key is already saved for this provider, you may continue without testing.",
+    "URL do servidor local inválida": "Invalid local server URL",
+    "Usa uma URL http:// ou https:// para localhost ou um endereço IP da rede privada, sem parâmetros. Ex.: http://127.0.0.1:11434/v1.": "Use an http:// or https:// URL for localhost or a private-network IP address, without parameters. Example: http://127.0.0.1:11434/v1.",
+    "Escolhe um fornecedor suportado em Avançado > IA (API ou LLM local).": "Choose a supported provider in Advanced > AI (API or local LLM).",
+    "Confirma a chave (se for necessária), o fornecedor, o endereço e a ligação e tenta outra vez.": "Check the key (if required), the provider, the address and the connection, then try again.",
+    "Ex.: qwen2.5:7b, llama3.1:8b": "e.g. qwen2.5:7b, llama3.1:8b",
+    "Indica a URL do servidor local (ex.: http://127.0.0.1:11434/v1).": "Enter the local server URL (e.g. http://127.0.0.1:11434/v1).",
+    "A URL do servidor local é demasiado longa.": "The local server URL is too long.",
+    "A URL do servidor local não é válida.": "The local server URL is not valid.",
+    "A URL do servidor local tem de começar por http:// ou https:// e indicar o servidor (ex.: http://127.0.0.1:11434/v1).": "The local server URL must start with http:// or https:// and include the server (e.g. http://127.0.0.1:11434/v1).",
+    "A URL do servidor local não pode incluir utilizador ou palavra-passe.": "The local server URL cannot include a username or password.",
+    "A URL do servidor local não pode incluir parâmetros (?) nem fragmentos (#).": "The local server URL cannot include parameters (?) or fragments (#).",
+    "A URL do LLM local só pode apontar para localhost ou para um endereço IP da tua rede privada (127.x, 10.x, 172.16–31.x, 192.168.x, ::1 ou fc00::/7). Endereços públicos não são aceites.": "The local LLM URL can only point to localhost or to an IP address on your private network (127.x, 10.x, 172.16–31.x, 192.168.x, ::1 or fc00::/7). Public addresses are not accepted.",
+    "O servidor local respondeu mas não devolveu escolhas.": "The local server responded but returned no choices.",
+    "O LLM local não usa nem recebe essa chave.": "The local LLM does not use or receive that key.",
+    "Não consegui confirmar a ligação à IA. Confirma os dados e tenta outra vez.": "Could not confirm the AI connection. Check the details and try again.",
+    "ou clica para escolher no computador": "or click to choose on your computer",
+    " (slicer não detetado)": " (slicer not detected)",
+    " (sugestão; a divisão preserva a orientação do corte).": " (suggestion; splitting preserves the cut orientation).",
+    " A proposta anterior ficou desatualizada; revê uma nova proposta antes de continuares.": " The previous proposal is out of date; review a new proposal before continuing.",
+    " — Cópia de segurança: ": " — Backup: ",
+    " — Perfis visíveis: ": " — Visible profiles: ",
+    ". As calibrações aceites continuam a prevalecer.": ". Accepted calibrations still take precedence.",
+    "A aplicar o preset…": "Applying preset…",
+    "A calibração mudou durante a gravação": "The calibration changed while saving",
+    "A configuração mudou durante a gravação; as alterações novas não foram guardadas. Guarda outra vez.": "The configuration changed while saving; the new changes were not saved. Save again.",
+    "Acrescenta a entrada MCP preparar3mf em ~/.claude.json (âmbito user).": "Adds the preparar3mf MCP entry to ~/.claude.json (user scope).",
+    "As bobinas mudaram durante a gravação": "The spools changed while saving",
+    "As definições mudaram durante a gravação; as alterações novas não foram guardadas. Guarda outra vez.": "The settings changed while saving; the new changes were not saved. Save again.",
+    "Atualiza o comando da entrada preparar3mf em ~/.claude.json para a pasta atual.": "Updates the preparar3mf entry command in ~/.claude.json to the current folder.",
+    "Atualiza package.json, pnpm-lock.yaml e node_modules do perfil para instalar o plugin novo.": "Updates the profile’s package.json, pnpm-lock.yaml and node_modules to install the new plugin.",
+    "Atualiza package.json, pnpm-lock.yaml e node_modules do perfil.": "Updates the profile’s package.json, pnpm-lock.yaml and node_modules.",
+    "Larga um ficheiro .3mf ou .stl na zona acima ou clica para o escolher.": "Drop a .3mf or .stl file in the area above or click to choose it.",
+    "Melhor combinação fatiada: ": "Best sliced combination: ",
+    "O servidor guardou os valores enviados, mas as alterações feitas entretanto ficaram por guardar neste ecrã. Volta a guardar para as confirmar.": "The server saved the submitted values, but changes made meanwhile remain unsaved on this screen. Save again to confirm them.",
+    "O texto enviado foi validado, mas as alterações feitas entretanto não foram guardadas. Guarda outra vez.": "The submitted text was validated, but changes made meanwhile were not saved. Save again.",
+    "O texto mudou durante a gravação": "The text changed while saving",
+    "O validador numérico da divisão não foi carregado; recarrega a página.": "The division numeric validator was not loaded; reload the page.",
+    "Orientação sugerida: ": "Suggested orientation: ",
+    "Os slots mudaram durante a gravação": "The slots changed while saving",
+    "Os valores enviados foram guardados, mas as alterações feitas entretanto não foram confirmadas. Confirma e guarda outra vez.": "The submitted values were saved, but changes made meanwhile were not confirmed. Confirm and save again.",
+    "Os valores enviados foram guardados, mas as alterações feitas entretanto não foram confirmadas. Guarda outra vez.": "The submitted values were saved, but changes made meanwhile were not confirmed. Save again.",
+    "Pasta de dados do manifesto: ": "Manifest data folder: ",
+    "Podes mudar tudo em ": "You can change everything in ",
+    "Porque não está a ser usada: ": "Why it is not being used: ",
+    "Posição relativa à caixa (mm): ": "Position relative to the box (mm): ",
+    "Reinstala o bundle no perfil cad3d; package.json, pnpm-lock.yaml e node_modules são atualizados.": "Reinstalls the bundle in the cad3d profile; package.json, pnpm-lock.yaml and node_modules are updated.",
+    "Remove apenas a entrada MCP preparar3mf de ~/.claude.json.": "Removes only the preparar3mf MCP entry from ~/.claude.json.",
+    "Sem slicer, o ficheiro pode ser criado com os perfis incluídos, mas não é validado por fatiamento nem aberto automaticamente.": "Without a slicer, the file can be created with the bundled profiles, but it is not validated by slicing or opened automatically.",
+    "Só consigo preparar ficheiros .3mf ou .stl. Escolhe um desses.": "I can only prepare .3mf or .stl files. Choose one of those.",
+    "a posição de cada corte adicional": "the position of each additional cut",
+    "a posição do plano de corte": "the cut plane position",
+    "alojamentos cegos nos dois lados (não é um furo passante)": "blind pockets on both sides (not a through hole)",
+    "alojamentos": "pockets",
+    "alteração": "change",
+    "alterações": "changes",
+    "automático": "automatic",
+    "calibração deixou": "calibration stopped",
+    "calibrações deixaram": "calibrations stopped",
+    "cauda de andorinha": "dovetail",
+    "encaixe em L": "L-shaped joint",
+    "sem chave": "no key",
+    "sem conectores": "no connectors",
+    "sem cor": "no color",
+    "sem marca": "no brand",
+    "sem nome": "unnamed",
+    "O número de conectores": "The number of connectors",
+    "O diâmetro do conector": "The connector diameter",
+    "A folga radial": "The radial clearance",
+    "A profundidade do conector": "The connector depth",
+    "O ângulo da cauda de andorinha": "The dovetail angle",
+    "O comprimento do conector": "The connector length",
+    "A espessura do encaixe em L": "The L-joint thickness",
+    "a rotação": "the rotation",
+    "a folga": "the clearance",
+    "o número": "the number",
+    "O valor de {nome} tem de ser finito.": "The value of {nome} must be finite.",
+    "As opções dos conectores têm de ser um objeto.": "The connector options must be an object.",
+    "Os valores dos conectores têm de ser numéricos.": "The connector values must be numeric.",
+    "O número de conectores tem de estar entre 1 e 8.": "The number of connectors must be between 1 and 8.",
+    "O diâmetro do pino tem de estar entre 1 e 30 mm.": "The pin diameter must be between 1 and 30 mm.",
+    "A folga radial tem de estar entre 0 e 1 mm.": "The radial clearance must be between 0 and 1 mm.",
+    "A profundidade do conector tem de estar entre 0.8 e 100 mm.": "The connector depth must be between 0.8 and 100 mm.",
+    "O ângulo da cauda de andorinha tem de estar entre 0 e 35 graus.": "The dovetail angle must be between 0 and 35 degrees.",
+    "O comprimento do conector tem de estar entre 1 e 100 mm.": "The connector length must be between 1 and 100 mm.",
+    "A espessura do encaixe em L tem de estar entre 0.5 e 50 mm.": "The L-joint thickness must be between 0.5 and 50 mm.",
+    "No encaixe em L, a espessura tem de ser menor que o comprimento.": "For the L joint, the thickness must be less than the length.",
+    "Impressora não suportada nesta versão. Escolhe uma destas: ": "Printer not supported in this version. Choose one of these: ",
+    "Pedido de preset inválido.": "Invalid preset request.",
+    "Indica um nome para o preset (1 a 80 caracteres).": "Enter a name for the preset (1 to 80 characters).",
+    "Bico inválido no preset (0.25, 0.4 ou 0.6).": "Invalid nozzle in the preset (0.25, 0.4 or 0.6).",
+    "Um valor do preset é demasiado longo.": "A preset value is too long.",
+    "O preset não tem opções de trabalho válidas.": "The preset has no valid work options.",
+    "Identificador de preset inválido.": "Invalid preset identifier.",
+    "Já existe um preset de trabalho com esse nome.": "A work preset with that name already exists.",
+    "O corte não é reprodutível com os mesmos parâmetros; nada foi guardado.": "The cut is not reproducible with the same parameters; nothing was saved.",
+    "Pré-visualização 3D das partes cortadas": "3D preview of the cut parts",
+    "Pré-visualização 3D": "3D preview",
     "% em vez de": "% instead of",
     "% para mais rigidez (regras.yaml). Sugestão de engenharia; aumenta tempo e consumo.": "% for more rigidity (regras.yaml). Engineering suggestion; increases time and material use.",
     "%(asctime)s %(levelname)s %(message)s": "%(asctime)s %(levelname)s %(message)s",
@@ -2062,6 +2177,121 @@
     "PLA+ 0.25 mm desbloqueado por uma referência oficial aceite deste slot; a base oficial é PLA 0.25 e os valores vêm do perfil oficial de referência. Confirma o resultado no Slicer antes de imprimir.": "PLA+ 0.25 mm unlocked by an accepted official reference for this slot; the official baseline is PLA 0.25 and the values come from the official reference profile. Check the result in the Slicer before printing."
   },
   "fr": {
+    "LLM local (Ollama, LM Studio, llama.cpp)": "LLM local (Ollama, LM Studio, llama.cpp)",
+    "IA por API ou LLM local (opcional)": "IA par API ou LLM local (facultatif)",
+    "A IA recebe só o resumo da análise, nunca o ficheiro. Se a IA não estiver pronta ou a chamada falhar, o plano segue só com as regras e as calibrações.": "L’IA reçoit uniquement le résumé de l’analyse, jamais le fichier. Si l’IA n’est pas prête ou si l’appel échoue, le plan continue avec les règles et les calibrations uniquement.",
+    "A chave fica protegida neste computador e nunca é mostrada de volta, nem em planos ou relatórios. Na nuvem são usados apenas os fornecedores suportados (OpenAI, Anthropic, Google Gemini, DeepSeek e OpenRouter) nos respetivos endpoints oficiais. A opção LLM local aceita apenas endereços locais ou da rede privada e não precisa de chave.": "La clé est protégée sur cet ordinateur et n’est plus jamais affichée, y compris dans les plans ou les rapports. Dans le cloud, seuls les fournisseurs pris en charge (OpenAI, Anthropic, Google Gemini, DeepSeek et OpenRouter) sont utilisés, via leurs points de terminaison officiels. L’option LLM local n’accepte que des adresses locales ou du réseau privé et ne nécessite pas de clé.",
+    "URL do servidor local": "URL du serveur local",
+    "Endereço compatível com OpenAI. Exemplos: Ollama http://127.0.0.1:11434/v1 · LM Studio http://127.0.0.1:1234/v1 · llama.cpp http://127.0.0.1:8080/v1. Só são aceites endereços locais ou da rede privada.": "Adresse compatible avec OpenAI. Exemples : Ollama http://127.0.0.1:11434/v1 · LM Studio http://127.0.0.1:1234/v1 · llama.cpp http://127.0.0.1:8080/v1. Seules les adresses locales ou du réseau privé sont acceptées.",
+    "Modelo instalado no servidor local (ex.: qwen2.5:7b, llama3.1:8b).": "Modèle installé sur le serveur local (p. ex. qwen2.5:7b, llama3.1:8b).",
+    "Usar IA nas propostas quando o LLM local estiver disponível": "Utiliser l’IA dans les propositions lorsque le LLM local est disponible",
+    "Testar não grava a chave. Nos fornecedores na nuvem usa o endpoint oficial; no LLM local usa o endereço indicado (local ou rede privada). Guardar é que coloca a chave no cofre local, se existir. A IA nunca recebe o ficheiro, apenas medidas, regras e calibrações resumidas.": "Tester n’enregistre pas la clé. Pour les fournisseurs cloud, le point de terminaison officiel est utilisé ; pour le LLM local, c’est l’adresse indiquée (locale ou réseau privé). Seul Enregistrer place la clé dans le coffre local, si elle existe. L’IA ne reçoit jamais le fichier, seulement des mesures, des règles et des calibrations résumées.",
+    "Indica a URL do servidor local.": "Indique l’URL du serveur local.",
+    "Configuração guardada. O LLM local é usado nas propostas quando estiver disponível.": "Configuration enregistrée. Le LLM local est utilisé dans les propositions lorsqu’il est disponible.",
+    "Configuração de IA guardada. O LLM local fica ativo.": "Configuration d’IA enregistrée. Le LLM local est actif.",
+    "Envio só o resumo da análise ao fornecedor que escolheres (API ou LLM local). O ficheiro nunca sai deste computador e a resposta é validada pelo código.": "J’envoie uniquement le résumé de l’analyse au fournisseur choisi (API ou LLM local). Le fichier ne quitte jamais cet ordinateur et la réponse est validée par le code.",
+    "Indica a URL e o modelo do LLM local e clica «Testar» para confirmar a ligação.": "Indique l’URL et le modèle du LLM local puis clique sur « Tester » pour confirmer la connexion.",
+    "Há um LLM local já configurado com estes dados. Podes testar ou continuar.": "Un LLM local est déjà configuré avec ces données. Tu peux tester ou continuer.",
+    "O LLM local não precisa de chave de API. Só o teu computador ou a tua rede privada recebem o resumo da análise; nada é enviado para a internet pelo Preparar 3MF.": "Le LLM local n’a pas besoin de clé d’API. Seul ton ordinateur ou ton réseau privé reçoit le résumé de l’analyse ; rien n’est envoyé sur Internet par Preparar 3MF.",
+    "A IA é opcional. Sem ligação ou com falha, a proposta continua a ser feita com as regras e as calibrações aceites.": "L’IA est facultative. Sans connexion ou en cas d’échec, la proposition continue d’être faite avec les règles et les calibrations acceptées.",
+    "Testa a ligação com os dados indicados ou continua só com as regras. Se já houver uma chave guardada para este fornecedor, podes continuar sem testar.": "Teste la connexion avec les données indiquées ou continue avec les règles uniquement. Si une clé est déjà enregistrée pour ce fournisseur, tu peux continuer sans tester.",
+    "URL do servidor local inválida": "URL du serveur local invalide",
+    "Usa uma URL http:// ou https:// para localhost ou um endereço IP da rede privada, sem parâmetros. Ex.: http://127.0.0.1:11434/v1.": "Utilise une URL http:// ou https:// pour localhost ou une adresse IP du réseau privé, sans paramètres. Ex. : http://127.0.0.1:11434/v1.",
+    "Escolhe um fornecedor suportado em Avançado > IA (API ou LLM local).": "Choisis un fournisseur pris en charge dans Avancé > IA (API ou LLM local).",
+    "Confirma a chave (se for necessária), o fornecedor, o endereço e a ligação e tenta outra vez.": "Vérifie la clé (si nécessaire), le fournisseur, l’adresse et la connexion, puis réessaie.",
+    "Ex.: qwen2.5:7b, llama3.1:8b": "P. ex. : qwen2.5:7b, llama3.1:8b",
+    "Indica a URL do servidor local (ex.: http://127.0.0.1:11434/v1).": "Indique l’URL du serveur local (ex. : http://127.0.0.1:11434/v1).",
+    "A URL do servidor local é demasiado longa.": "L’URL du serveur local est trop longue.",
+    "A URL do servidor local não é válida.": "L’URL du serveur local n’est pas valide.",
+    "A URL do servidor local tem de começar por http:// ou https:// e indicar o servidor (ex.: http://127.0.0.1:11434/v1).": "L’URL du serveur local doit commencer par http:// ou https:// et indiquer le serveur (ex. : http://127.0.0.1:11434/v1).",
+    "A URL do servidor local não pode incluir utilizador ou palavra-passe.": "L’URL du serveur local ne peut pas contenir d’utilisateur ni de mot de passe.",
+    "A URL do servidor local não pode incluir parâmetros (?) nem fragmentos (#).": "L’URL du serveur local ne peut pas contenir de paramètres (?) ni de fragments (#).",
+    "A URL do LLM local só pode apontar para localhost ou para um endereço IP da tua rede privada (127.x, 10.x, 172.16–31.x, 192.168.x, ::1 ou fc00::/7). Endereços públicos não são aceites.": "L’URL du LLM local ne peut pointer que vers localhost ou vers une adresse IP de ton réseau privé (127.x, 10.x, 172.16–31.x, 192.168.x, ::1 ou fc00::/7). Les adresses publiques ne sont pas acceptées.",
+    "O servidor local respondeu mas não devolveu escolhas.": "Le serveur local a répondu mais n’a renvoyé aucun choix.",
+    "O LLM local não usa nem recebe essa chave.": "Le LLM local n’utilise pas et ne reçoit pas cette clé.",
+    "Não consegui confirmar a ligação à IA. Confirma os dados e tenta outra vez.": "Je n’ai pas pu confirmer la liaison à l’IA. Vérifie les données et réessaie.",
+    "ou clica para escolher no computador": "ou clique pour choisir sur l’ordinateur",
+    " (slicer não detetado)": " (slicer non détecté)",
+    " (sugestão; a divisão preserva a orientação do corte).": " (suggestion ; la division conserve l’orientation de la coupe).",
+    " A proposta anterior ficou desatualizada; revê uma nova proposta antes de continuares.": " La proposition précédente est obsolète ; vérifie une nouvelle proposition avant de continuer.",
+    " — Cópia de segurança: ": " — Sauvegarde : ",
+    " — Perfis visíveis: ": " — Profils visibles : ",
+    ". As calibrações aceites continuam a prevalecer.": ". Les calibrations acceptées continuent de prévaloir.",
+    "A aplicar o preset…": "Application du préréglage…",
+    "A calibração mudou durante a gravação": "La calibration a changé pendant l’enregistrement",
+    "A configuração mudou durante a gravação; as alterações novas não foram guardadas. Guarda outra vez.": "La configuration a changé pendant l’enregistrement ; les nouvelles modifications n’ont pas été enregistrées. Enregistre à nouveau.",
+    "Acrescenta a entrada MCP preparar3mf em ~/.claude.json (âmbito user).": "Ajoute l’entrée MCP preparar3mf dans ~/.claude.json (portée utilisateur).",
+    "As bobinas mudaram durante a gravação": "Les bobines ont changé pendant l’enregistrement",
+    "As definições mudaram durante a gravação; as alterações novas não foram guardadas. Guarda outra vez.": "Les paramètres ont changé pendant l’enregistrement ; les nouvelles modifications n’ont pas été enregistrées. Enregistre à nouveau.",
+    "Atualiza o comando da entrada preparar3mf em ~/.claude.json para a pasta atual.": "Met à jour la commande de l’entrée preparar3mf dans ~/.claude.json vers le dossier actuel.",
+    "Atualiza package.json, pnpm-lock.yaml e node_modules do perfil para instalar o plugin novo.": "Met à jour package.json, pnpm-lock.yaml et node_modules du profil pour installer le nouveau plugin.",
+    "Atualiza package.json, pnpm-lock.yaml e node_modules do perfil.": "Met à jour package.json, pnpm-lock.yaml et node_modules du profil.",
+    "Larga um ficheiro .3mf ou .stl na zona acima ou clica para o escolher.": "Dépose un fichier .3mf ou .stl dans la zone ci-dessus ou clique pour le choisir.",
+    "Melhor combinação fatiada: ": "Meilleure combinaison tranchée : ",
+    "O servidor guardou os valores enviados, mas as alterações feitas entretanto ficaram por guardar neste ecrã. Volta a guardar para as confirmar.": "Le serveur a enregistré les valeurs envoyées, mais les modifications faites entre-temps restent non enregistrées sur cet écran. Enregistre à nouveau pour les confirmer.",
+    "O texto enviado foi validado, mas as alterações feitas entretanto não foram guardadas. Guarda outra vez.": "Le texte envoyé a été validé, mais les modifications faites entre-temps n’ont pas été enregistrées. Enregistre à nouveau.",
+    "O texto mudou durante a gravação": "Le texte a changé pendant l’enregistrement",
+    "O validador numérico da divisão não foi carregado; recarrega a página.": "Le validateur numérique de la division n’a pas été chargé ; recharge la page.",
+    "Orientação sugerida: ": "Orientation suggérée : ",
+    "Os slots mudaram durante a gravação": "Les slots ont changé pendant l’enregistrement",
+    "Os valores enviados foram guardados, mas as alterações feitas entretanto não foram confirmadas. Confirma e guarda outra vez.": "Les valeurs envoyées ont été enregistrées, mais les modifications faites entre-temps n’ont pas été confirmées. Confirme et enregistre à nouveau.",
+    "Os valores enviados foram guardados, mas as alterações feitas entretanto não foram confirmadas. Guarda outra vez.": "Les valeurs envoyées ont été enregistrées, mais les modifications faites entre-temps n’ont pas été confirmées. Enregistre à nouveau.",
+    "Pasta de dados do manifesto: ": "Dossier de données du manifeste : ",
+    "Podes mudar tudo em ": "Tu peux tout modifier dans ",
+    "Porque não está a ser usada: ": "Pourquoi elle n’est pas utilisée : ",
+    "Posição relativa à caixa (mm): ": "Position relative au cadre (mm) : ",
+    "Reinstala o bundle no perfil cad3d; package.json, pnpm-lock.yaml e node_modules são atualizados.": "Réinstalle le bundle dans le profil cad3d ; package.json, pnpm-lock.yaml et node_modules sont mis à jour.",
+    "Remove apenas a entrada MCP preparar3mf de ~/.claude.json.": "Retire uniquement l’entrée MCP preparar3mf de ~/.claude.json.",
+    "Sem slicer, o ficheiro pode ser criado com os perfis incluídos, mas não é validado por fatiamento nem aberto automaticamente.": "Sans slicer, le fichier peut être créé avec les profils inclus, mais il n’est pas validé par tranchage ni ouvert automatiquement.",
+    "Só consigo preparar ficheiros .3mf ou .stl. Escolhe um desses.": "Je ne peux préparer que des fichiers .3mf ou .stl. Choisis-en un.",
+    "a posição de cada corte adicional": "la position de chaque coupe supplémentaire",
+    "a posição do plano de corte": "la position du plan de coupe",
+    "alojamentos cegos nos dois lados (não é um furo passante)": "poches borgnes des deux côtés (pas un trou traversant)",
+    "alojamentos": "poches",
+    "alteração": "modification",
+    "alterações": "modifications",
+    "automático": "automatique",
+    "calibração deixou": "la calibration a cessé",
+    "calibrações deixaram": "les calibrations ont cessé",
+    "cauda de andorinha": "queue d’aronde",
+    "encaixe em L": "assemblage en L",
+    "sem chave": "sans clé",
+    "sem conectores": "sans connecteurs",
+    "sem cor": "sans couleur",
+    "sem marca": "sans marque",
+    "sem nome": "sans nom",
+    "O número de conectores": "Le nombre de connecteurs",
+    "O diâmetro do conector": "Le diamètre du connecteur",
+    "A folga radial": "Le jeu radial",
+    "A profundidade do conector": "La profondeur du connecteur",
+    "O ângulo da cauda de andorinha": "L’angle de la queue d’aronde",
+    "O comprimento do conector": "La longueur du connecteur",
+    "A espessura do encaixe em L": "L’épaisseur de l’assemblage en L",
+    "a rotação": "la rotation",
+    "a folga": "le jeu",
+    "o número": "le nombre",
+    "O valor de {nome} tem de ser finito.": "La valeur de {nome} doit être finie.",
+    "As opções dos conectores têm de ser um objeto.": "Les options des connecteurs doivent être un objet.",
+    "Os valores dos conectores têm de ser numéricos.": "Les valeurs des connecteurs doivent être numériques.",
+    "O número de conectores tem de estar entre 1 e 8.": "Le nombre de connecteurs doit être compris entre 1 et 8.",
+    "O diâmetro do pino tem de estar entre 1 e 30 mm.": "Le diamètre du tenon doit être compris entre 1 et 30 mm.",
+    "A folga radial tem de estar entre 0 e 1 mm.": "Le jeu radial doit être compris entre 0 et 1 mm.",
+    "A profundidade do conector tem de estar entre 0.8 e 100 mm.": "La profondeur du connecteur doit être comprise entre 0,8 et 100 mm.",
+    "O ângulo da cauda de andorinha tem de estar entre 0 e 35 graus.": "L’angle de la queue d’aronde doit être compris entre 0 et 35 degrés.",
+    "O comprimento do conector tem de estar entre 1 e 100 mm.": "La longueur du connecteur doit être comprise entre 1 et 100 mm.",
+    "A espessura do encaixe em L tem de estar entre 0.5 e 50 mm.": "L’épaisseur de l’assemblage en L doit être comprise entre 0,5 et 50 mm.",
+    "No encaixe em L, a espessura tem de ser menor que o comprimento.": "Pour l’assemblage en L, l’épaisseur doit être inférieure à la longueur.",
+    "Impressora não suportada nesta versão. Escolhe uma destas: ": "Imprimante non prise en charge dans cette version. Choisis-en une : ",
+    "Pedido de preset inválido.": "Demande de préréglage invalide.",
+    "Indica um nome para o preset (1 a 80 caracteres).": "Indique un nom pour le préréglage (1 à 80 caractères).",
+    "Bico inválido no preset (0.25, 0.4 ou 0.6).": "Buse invalide dans le préréglage (0,25, 0,4 ou 0,6).",
+    "Um valor do preset é demasiado longo.": "Une valeur du préréglage est trop longue.",
+    "O preset não tem opções de trabalho válidas.": "Le préréglage n’a pas d’options de travail valides.",
+    "Identificador de preset inválido.": "Identifiant de préréglage invalide.",
+    "Já existe um preset de trabalho com esse nome.": "Un préréglage de travail portant ce nom existe déjà.",
+    "O corte não é reprodutível com os mesmos parâmetros; nada foi guardado.": "La coupe n’est pas reproductible avec les mêmes paramètres ; rien n’a été enregistré.",
+    "Pré-visualização 3D das partes cortadas": "Prévisualisation 3D des pièces coupées",
+    "Pré-visualização 3D": "Prévisualisation 3D",
     "% em vez de": "% au lieu de",
     "% para mais rigidez (regras.yaml). Sugestão de engenharia; aumenta tempo e consumo.": "% pour plus de rigidité (regras.yaml). Suggestion d’ingénierie ; augmente le temps et la consommation.",
     "%(asctime)s %(levelname)s %(message)s": "%(asctime)s %(levelname)s %(message)s",
@@ -4117,6 +4347,42 @@
   const REGRAS = {
   "en": [
     [
+      "^Indica um valor num\u00e9rico v\u00e1lido para (.+)\\.$",
+      "",
+      "Enter a valid numeric value for $1.",
+      [1]
+    ],
+    [
+      "^(.+) tem de ser um n\u00famero inteiro\\.$",
+      "",
+      "$1 must be a whole number.",
+      [1]
+    ],
+    [
+      "^(.+) tem de ser no m\u00ednimo (.+)\\.$",
+      "",
+      "$1 must be at least $2.",
+      [1]
+    ],
+    [
+      "^(.+) tem de ser no m\u00e1ximo (.+)\\.$",
+      "",
+      "$1 must be at most $2.",
+      [1]
+    ],
+    [
+      "^A profundidade do conector tem de ser no m\u00ednimo (.+) para o encaixe em L\\.$",
+      "",
+      "The connector depth must be at least $1 for the L joint.",
+      []
+    ],
+    [
+      "^No encaixe em L, a espessura tem de ser menor que o comprimento\\.$",
+      "",
+      "For the L joint, the thickness must be less than the length.",
+      []
+    ],
+    [
       "^Dados importados de uma versão anterior \\((.+)\\)\\.$",
       "",
       "Data imported from an earlier version ($1)."
@@ -4855,16 +5121,6 @@
       "official profile installed in $1"
     ],
     [
-      "^Bambu Studio (.+)$",
-      "",
-      "Bambu Studio $1"
-    ],
-    [
-      "^Anycubic Slicer Next (.+)$",
-      "",
-      "Anycubic Slicer Next $1"
-    ],
-    [
       "^slicer aberto em (.+)\\.$",
       "",
       "slicer opened on $1."
@@ -4873,11 +5129,6 @@
       "^O perfil oficial (.+) instalado indica bico (\\S+)/(\\S+) °C \\(normal/1\\.ª camada\\), mas a própria faixa oficial do filamento é (\\S+)–(\\S+) °C\\. Não escolhas a temperatura às cegas: atualiza/confirma o perfil no slicer ou faz a torre de temperatura\\.$",
       "",
       "The installed official $1 profile gives nozzle $2/$3 °C (normal/first layer), but the filament’s own official range is $4–$5 °C. Don’t choose the temperature blindly: update or confirm the profile in slicer, or run a temperature tower."
-    ],
-    [
-      "^Anycubic slicer (.+)$",
-      "",
-      "Anycubic slicer $1"
     ],
     [
       "^altura média (.+) mm$",
@@ -5021,6 +5272,42 @@
     ]
   ],
   "fr": [
+    [
+      "^Indica um valor num\u00e9rico v\u00e1lido para (.+)\\.$",
+      "",
+      "Indique une valeur num\u00e9rique valide pour $1.",
+      [1]
+    ],
+    [
+      "^(.+) tem de ser um n\u00famero inteiro\\.$",
+      "",
+      "$1 doit \u00eatre un nombre entier.",
+      [1]
+    ],
+    [
+      "^(.+) tem de ser no m\u00ednimo (.+)\\.$",
+      "",
+      "$1 doit \u00eatre au moins $2.",
+      [1]
+    ],
+    [
+      "^(.+) tem de ser no m\u00e1ximo (.+)\\.$",
+      "",
+      "$1 doit \u00eatre au plus $2.",
+      [1]
+    ],
+    [
+      "^A profundidade do conector tem de ser no m\u00ednimo (.+) para o encaixe em L\\.$",
+      "",
+      "La profondeur du connecteur doit \u00eatre au moins $1 pour l\u2019assemblage en L.",
+      []
+    ],
+    [
+      "^No encaixe em L, a espessura tem de ser menor que o comprimento\\.$",
+      "",
+      "Pour l\u2019assemblage en L, l\u2019\u00e9paisseur doit \u00eatre inf\u00e9rieure \u00e0 la longueur.",
+      []
+    ],
     [
       "^Dados importados de uma versão anterior \\((.+)\\)\\.$",
       "",
@@ -5916,6 +6203,7 @@
   const TEXTO = new WeakMap();
   const ATRIBUTO = new WeakMap();
   const COMPILADAS = {};
+  const PLANTILLAS = {};
   let atual = 'pt';
   let observador = null;
 
@@ -5943,6 +6231,20 @@
     return COMPILADAS[idioma];
   }
 
+  function escaparRegex(texto) {
+    return String(texto).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function plantillasDe(idioma) {
+    if (PLANTILLAS[idioma]) return PLANTILLAS[idioma];
+    const dic = TEXTOS[idioma] || {};
+    PLANTILLAS[idioma] = Object.keys(dic).filter((chave) => chave.includes('{maquina}')).map((chave) => ({
+      padrao: new RegExp('^' + chave.split('{maquina}').map(escaparRegex).join('(.+?)') + '$'),
+      substituicao: dic[chave],
+    }));
+    return PLANTILLAS[idioma];
+  }
+
   function aplicarRegra(regra, texto) {
     const encontrado = regra.padrao.exec(texto);
     if (!encontrado) return null;
@@ -5958,7 +6260,21 @@
   function traduzirNucleo(texto) {
     if (atual === 'pt') return texto;
     const dic = TEXTOS[atual] || {};
-    if (Object.prototype.hasOwnProperty.call(dic, texto)) return dic[texto];
+    let direto = dic[texto];
+    if (direto === undefined) {
+      const comMargem = dic[' ' + texto] !== undefined
+        ? dic[' ' + texto]
+        : (dic[texto + ' '] !== undefined ? dic[texto + ' '] : dic[' ' + texto + ' ']);
+      if (comMargem !== undefined) direto = comMargem.trim();
+    }
+    if (direto !== undefined) return direto;
+    for (const plantilla of plantillasDe(atual)) {
+      const encontrado = plantilla.padrao.exec(texto);
+      if (encontrado) {
+        let indice = 1;
+        return plantilla.substituicao.replace(/\{maquina\}/g, () => encontrado[indice++] || '');
+      }
+    }
     const lista = regrasDe(atual);
     for (let i = 0; i < lista.length; i += 1) {
       const resultado = aplicarRegra(lista[i], texto);

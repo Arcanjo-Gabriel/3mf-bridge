@@ -10,7 +10,7 @@ from __future__ import annotations
 import copy
 
 from motor.preparar import (
-    _BOOKKEEPING, _TUNING_STL, _aviso, _definir_lista, _montar_diff_3mf, _owner, _texto_config,
+    _BOOKKEEPING, _aviso, _definir_lista, _montar_diff_3mf, _owner, _texto_config,
 )
 from .esquema import CAMPOS_FIL, CAMPOS_PRO, contexto_ia
 
