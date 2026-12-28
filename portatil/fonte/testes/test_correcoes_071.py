@@ -286,7 +286,9 @@ class A3MigracaoTransacional(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="p3mf-a3-")
         self.addCleanup(self.tmp.cleanup)
-        self.base = Path(self.tmp.name)
+        # Normaliza o caminho temporário do Windows: em runners CI pode vir como
+        # alias 8.3 (RUNNER~1) e o teste compara caminhos absolutos do mesmo plano.
+        self.base = Path(self.tmp.name).resolve()
         self.origem = self.base / "antigo"
         copiar_dados_base(self.origem)
         self.destino = self.base / "novo"
