@@ -34,6 +34,7 @@ jobs:
       - name: JavaScript syntax
         run: |
           node --check portatil/fonte/recursos/web/idiomas.js
+          node --check portatil/fonte/recursos/web/divisao_numeros.js
           node --check portatil/fonte/recursos/web/app.js
 
   unit-noslicer:
@@ -50,12 +51,15 @@ jobs:
           python-version: "3.12"
       - name: Install test dependencies
         run: python -m pip install -r portatil/fonte/requirements-test.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
       - name: Run Slicer-free test modules
         shell: bash
         run: |
           cd portatil/fonte
           set -e
-          for pattern in test_ia.py test_motor.py test_mcp.py test_portatil.py test_idiomas.py test_marcas.py test_orca.py test_divisao_suportes.py test_fase5.py; do
+          for pattern in test_ia.py test_motor.py test_mcp.py test_portatil.py test_idiomas.py test_marcas.py test_orca.py test_divisao_suportes.py test_fase5.py test_abrir.py test_ambiente.py test_concorrencia_071.py test_correcoes_071.py test_d8_071.py test_f7_071.py test_ligacoes_d7_071.py test_motor_p2_071.py test_refatoracao_f2_071.py test_servidor_p2_071.py test_ui_071.py; do
             echo "== $pattern (no Slicer CLI) =="
             PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p "$pattern"
           done
