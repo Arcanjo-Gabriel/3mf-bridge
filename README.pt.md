@@ -26,12 +26,11 @@ ações que tomas no slicer.
 
 ## Download
 
-Os pacotes pré-compilados **publicados** mais recentes continuam a ser os da v0.6.0 (revisão 6),
-disponíveis na [página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.6.0):
-um ZIP para Windows x64, um AppImage e um tar para Linux x64, e `SHA256SUMS.txt`. A versão 0.7.0
-(revisão 7) está preparada localmente e ainda não foi publicada. As notas da release listam os hashes
-SHA-256. Os pacotes não incluem dados do utilizador. A release anterior v0.5.0 (revisão 5) continua
-disponível na sua própria página de release.
+Os pacotes pré-compilados **publicados** mais recentes são os da v0.7.0 (revisão 7), disponíveis na
+[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.0):
+um ZIP para Windows x64, um AppImage e um tar para Linux x64, e `SHA256SUMS.txt`. As notas da release
+listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.6.0
+(revisão 6) e v0.5.0 (revisão 5) continuam disponíveis nas suas próprias páginas de release.
 
 ## Idiomas da documentação
 

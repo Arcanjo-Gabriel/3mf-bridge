@@ -24,12 +24,11 @@ project. Slicing the final job and printing are actions you take in the slicer.
 
 ## Download
 
-The latest **published** prebuilt packages are still v0.6.0 (revision 6), available on the
-[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.6.0): a Windows
-x64 ZIP, a Linux x64 AppImage and tar, and `SHA256SUMS.txt`. Version 0.7.0 (revision 7) is prepared
-locally and has not been published yet. The release notes list the SHA-256 hashes. The packages do
-not include user data. The previous v0.5.0 (revision 5) release remains available on its own release
-page.
+The latest published prebuilt packages are v0.7.0 (revision 7), available on the
+[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.0): a Windows
+x64 ZIP, a Linux x64 AppImage and tar, and `SHA256SUMS.txt`. The release notes list the SHA-256
+hashes. The packages do not include user data. Earlier v0.6.0 (revision 6) and v0.5.0 (revision 5)
+releases remain available on their own release pages.
 
 ## Documentation languages
 
