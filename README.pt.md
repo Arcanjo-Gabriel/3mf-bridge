@@ -2,7 +2,7 @@
 
 [English](README.md) | **Português**
 
-O Preparar 3MF **0.6.0 (revisão 6)** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
+O Preparar 3MF **0.7.0 (revisão 7)** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
 para impressoras 3D. Suporta **Anycubic** através dos perfis oficiais do Anycubic Slicer Next (as
 cópias incluídas são usadas como alternativa; por omissão, a Kobra S1 Max Combo com ACE 2 Pro) e
 **Bambu Lab** através dos perfis oficiais de uma instalação local do Bambu Studio. Também suporta
@@ -26,11 +26,12 @@ ações que tomas no slicer.
 
 ## Download
 
-Os pacotes pré-compilados mais recentes são os da v0.6.0 (revisão 6), disponíveis na
-[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.6.0):
-um ZIP para Windows x64, um AppImage e um tar para Linux x64, e `SHA256SUMS.txt`. As notas da release
-listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. A release anterior v0.5.0
-(revisão 5) continua disponível na sua própria página de release.
+Os pacotes pré-compilados **publicados** mais recentes continuam a ser os da v0.6.0 (revisão 6),
+disponíveis na [página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.6.0):
+um ZIP para Windows x64, um AppImage e um tar para Linux x64, e `SHA256SUMS.txt`. A versão 0.7.0
+(revisão 7) está preparada localmente e ainda não foi publicada. As notas da release listam os hashes
+SHA-256. Os pacotes não incluem dados do utilizador. A release anterior v0.5.0 (revisão 5) continua
+disponível na sua própria página de release.
 
 ## Idiomas da documentação
 
@@ -65,13 +66,25 @@ em português.
   suportes; suportes tree/organic e normal a 30° e 45°; tree/organic a 30° só na mesa; e tree/organic
   a 30° sem interface de suporte) com o CLI do slicer da marca e os seus perfis oficiais, sem os
   modificar. Se o modelo não cabe, ou se a saliência sugere suporte excessivo, a aplicação explica
-  porquê e sugere rodar e/ou cortar. Um plano de corte X/Y/Z escolhido pelo utilizador gera duas peças
-  fechadas/manifold; conectores pin/buraco opcionais têm folga radial explícita, valores
-  conservadores por omissão e validação de paredes finas. São aceites STL e 3MF simples sem pintura;
-  3MF pintado ou com vários objetos é bloqueado com uma explicação clara. Aplicar uma divisão exige
+  porquê e sugere rodar e/ou cortar. Planos alinhados aos eixos (X/Y/Z) ou oblíquos podem ser
+  combinados numa sequência de até 6 cortes (até 12 fragmentos fechados/manifold); os conectores
+  podem ser pino/buraco, cauda de andorinha, encaixe em L, bolsos para ímanes ou alojamentos cegos
+  para parafuso/inserto, com presets, folga explícita e validação de paredes finas. São aceites STL,
+  3MF simples e 3MF pintado/multicor de peça única; 3MF composto/vários objetos ou com
+  modificadores/peças negativas é bloqueado com uma explicação clara. Aplicar uma divisão exige
   confirmação explícita, cria uma nova pasta de saída, prepara o 3MF de cada peça e valida/fatia cada
   peça no slicer da marca antes de **Abrir no slicer** ficar disponível. O original nunca é alterado.
   O encaixe dos conectores depende do bico, do filamento e da calibração e requer um teste físico.
+  As comparações de tempo e filamento leem metadados do slicer antes e depois do bloco de
+  configuração, incluindo os metadados finais do OrcaSlicer.
+- **Relatórios e ferramentas de fluxo.** As divisões e os planos de preparação normais têm um relatório
+  imprimível local em HTML e um PDF mínimo (parâmetros, nomes de impressora/perfis, avisos, hashes
+  SHA-256 e checklist manual); as divisões mostram também um preview SVG isométrico com marcadores
+  dos conectores. O Histórico guarda presets de trabalho, pesquisa planos, planeia em lote vários
+  ficheiros carregados (só planos; nunca aplica nem imprime), compara dois planos lado a lado
+  (configuração e metadados) e lista sugestões da IA para rejeição individual ou total. A migração de
+  dados é versionada (schema 3), com backups automáticos da configuração e rollback confirmado.
+  Pressiona `/` para focar a pesquisa ou `?` para a ajuda de atalhos.
 - **Regras e calibrações.** Podes editar as regras para objetivos e limites de segurança
   conservadores. As calibrações aceites (temperatura, flow ratio, fluxo volumétrico, pressure
   advance) são guardadas por bobina e aplicam-se à impressora e marca, material e bico selecionados;
@@ -174,22 +187,45 @@ só na mesa; e tree/organic a 30° sem interface de suporte. Os perfis oficiais 
 instalado e nunca são escritos.
 
 Para um corte, escolhe o **eixo X/Y/Z** e a posição em mm relativa à bounding box do modelo (o plano
-de corte sugerido pode ser carregado com um clique). Os conectores de união opcionais têm número, diâmetro do
-pino, folga radial e profundidade do pino; os valores conservadores por omissão são 2 conectores,
-pino Ø3,0 mm, folga radial 0,20 mm (buraco Ø3,4 mm) e profundidade 3,0 mm. A aplicação acrescenta um
-pouco mais de profundidade ao buraco e recusa ou encurta conectores que atravessariam uma parede local
-fina. A folga é radial e explícita; a geometria do conector é construída em tampas fechadas para que
-cada peça continue a ser um manifold fechado. A divisão mantém a escala e a orientação da geometria
-cortada. Só STL e 3MF simples com uma única malha sem pintura são aceites para corte; 3MF pintado/com cores
-ou composto é bloqueado até os seus atributos poderem ser preservados com validação.
+de corte sugerido pode ser carregado com um clique), ou indica uma normal de plano (corte oblíquo).
+Os **cortes adicionais** são aplicados em sequência a todas as partes atuais que o plano atravessa:
+cortes paralelos dividem o modelo em vários fragmentos e cortes perpendiculares dividem-no nas duas
+direções (por exemplo, X=10 e X=20 dão 3 partes; X e Y dão 4). Os limites são 6 planos e 12
+fragmentos, e cada nova superfície de corte recebe os seus próprios conectores. Os tipos de conector
+são pino/buraco (omissão), cauda de andorinha, encaixe em L, bolsos para ímanes e alojamentos cegos
+para parafuso/inserto, com presets para pino PLA/PETG, cauda de andorinha 8 mm, encaixe em L 4 mm,
+ímanes Ø6×2 mm e insertos M3. Os valores conservadores por omissão são 2 conectores, pino Ø3,0 mm,
+folga radial 0,20 mm (buraco Ø3,4 mm) e profundidade 3,0 mm. Pinos, cauda de andorinha e encaixe em L
+acrescentam um pouco mais de profundidade ao buraco; ímanes e parafusos/insertos são alojamentos
+cegos dos dois lados (não é um furo passante). A aplicação recusa ou encurta conectores que
+atravessariam uma parede local fina. A folga é explícita; a geometria do conector é construída em
+tampas fechadas para que cada peça continue a ser um manifold fechado. A divisão mantém a escala e a
+orientação da geometria cortada. São aceites STL, 3MF simples e **3MF pintado/multicor de peça
+única**: os atributos de pintura por triângulo (por exemplo `paint_color`) passam para os triângulos
+originais e cortados, e o resto do pacote (definições oficiais/do utilizador, cores de filamento,
+G-code personalizado por camada e metadados de placas) é copiado para cada fragmento (só a malha, as
+transformações de posicionamento e a caixa da placa são adaptadas; os fragmentos pintados são
+baixados para Z=0 para fatiar, com o deslocamento em Z registado).
+As novas faces de corte e os conectores não recebem atributo de pintura: usam o material/extrusor
+base do objeto; revê-os e pinta-os no slicer. 3MF composto/vários objetos, modificadores/peças
+negativas, várias instâncias ou atributos por vértice são bloqueados com explicação porque não é
+seguro preservá-los.
 
-**Planear corte** apenas pré-visualiza as duas peças (volume, dimensões, verificações
-manifold/fechado, papéis e folgas dos conectores). **Confirmar e aplicar corte** pede uma confirmação
-explícita, cria uma pasta nova em `dados/saidas/`, escreve cada peça como STL e 3MF de geometria
-simples, prepara o 3MF de cada peça com os perfis oficiais e a variante de suporte escolhida/automática,
-e corre a validação real de fatiamento por peça. **Abrir no slicer** é ativado por peça só depois de
-essa peça passar a validação estrutural e de fatiamento e o hash da saída ainda coincidir. **Revalidar
-peças** repete a validação. Nada é impresso nem enviado para uma impressora.
+**Planear corte** apenas pré-visualiza os fragmentos (volume, dimensões, verificações
+manifold/fechado, papéis e folgas dos conectores) e a sequência de planos de corte. **Confirmar e
+aplicar corte** pede uma confirmação explícita, cria uma pasta nova em `dados/saidas/`, escreve cada
+peça como STL e 3MF de geometria simples, prepara o 3MF de cada peça com os perfis oficiais e a
+variante de suporte escolhida/automática, e corre a validação real de fatiamento por peça. **Abrir no
+slicer** é ativado por peça só depois de essa peça passar a validação estrutural e de fatiamento e o
+hash da saída ainda coincidir. **Revalidar peças** repete a validação. Nada é impresso nem enviado
+para uma impressora.
+
+O painel de divisão mostra uma **pré-visualização 3D local** (SVG isométrico dos fragmentos, com
+cor por fragmento e marcadores dos conectores) e ligações para um **relatório de preparação
+imprimível** em HTML (com CSS de impressão para PDF) e PDF. O relatório lista parâmetros, nomes da
+impressora/perfis, planos de corte e conectores, avisos, hashes SHA-256 (original, plano, ficheiros
+preparados e pintados), validação por parte e uma checklist manual de impressão. Os planos de
+preparação normais têm o mesmo relatório HTML/PDF. Tudo é gerado localmente; nada é enviado.
 
 O encaixe dos conectores, a remoção dos suportes e a resistência da união não são garantidos pela
 geometria. Imprime uma pequena amostra e testa o encaixe, a remoção dos suportes e a resistência da
@@ -206,6 +242,18 @@ As chaves de API ficam apenas no cofre local: DPAPI no Windows; no Linux, encrip
 da máquina e do ID do utilizador, não de um chaveiro gráfico. As chaves nunca são devolvidas pela API,
 mostradas na UI, escritas em planos ou registos, nem enviadas para um harness. Sem chave, o
 planeamento baseado em regras funciona normalmente.
+Cada sugestão da IA fica guardada no plano com o motivo; o histórico lista-as e permite rejeitar uma
+sugestão individual ou todas, recalculando o mesmo plano sem os valores rejeitados. Chamadas reais
+aos fornecedores só acontecem depois de guardares uma chave; os testes automáticos usam respostas
+simuladas, salvo se estiver presente uma chave fornecida pelo utilizador.
+
+**Ferramentas de fluxo.** O painel Histórico guarda presets de trabalho (impressora, bico, objetivo),
+permite pesquisar planos (`/` foca a pesquisa), planear em lote vários ficheiros carregados (só
+planos; nunca aplica nem imprime), comparar dois planos lado a lado e rejeitar sugestões da IA. A
+migração de dados é versionada (schema 3), com backups automáticos da configuração em
+`dados/backups/migracao/` e rollback confirmado (`POST /api/migracao/rollback` com
+`confirmado: true`). Pressiona `?` fora de um campo de texto para ver os atalhos de teclado.
+
 
 ### Compilar pacotes
 
@@ -239,6 +287,7 @@ A máquina de compilação precisa de PyInstaller e `mcp`; a GUI e o MCP empacot
 | `PREPARAR3MF_BAMBU_DATA` / `BAMBU_STUDIO_DATA` | Pasta explícita dos dados de perfis do Bambu Studio |
 | `PREPARAR3MF_ORCA_EXE` / `ORCA_SLICER_EXE` | Caminho explícito do executável do OrcaSlicer (também funcionam `PREPARAR3MF_CREALITY_EXE`, `PREPARAR3MF_PRUSA_EXE`, `PREPARAR3MF_ELEGOO_EXE` e `PREPARAR3MF_VORON_EXE`) |
 | `PREPARAR3MF_ORCA_PROFILES` | Pasta explícita dos perfis do OrcaSlicer com os pacotes `*.opc` dos fabricantes (só leitura) |
+| `PREPARAR3MF_ORCA_MODELOS_VALIDADOS` | Objeto JSON opcional que restringe uma marca do OrcaSlicer a um subconjunto dos nomes de modelos validados (por exemplo `{"creality": ["Creality K2 Pro"]}`). JSON inválido, marca desconhecida ou modelo não validado fazem o catálogo Orca falhar fechado (não são oferecidas impressoras Orca). |
 | `PREPARAR3MF_IGNORAR_SLICER=1` | Não detetar/usar nenhum dos CLIs dos slicers (modo só estrutural; útil para testes unitários) |
 | `APPIMAGETOOL`, `APPIMAGE_RUNTIME` | Caminhos usados na compilação para empacotar o AppImage |
 | `PREPARAR3MF_PLUGIN_DIR` | Pasta explícita opcional do plugin DSH |
@@ -254,7 +303,7 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-A suite completa (203 testes) passou no Windows com Python 3.12.10, Anycubic Slicer Next 2.0.0.7,
+A suite completa (234 testes) passou no Windows com Python 3.12.10, Anycubic Slicer Next 2.0.0.7,
 Bambu Studio 02.09.02.65 e OrcaSlicer 2.5.5. Os testes de integração sem interface exigem o CLI e os
 perfis oficiais do slicer correspondente; `test_marcas.py` e `test_orca.py` saltam os testes reais
 quando a instalação correspondente não está presente e usam fixtures sintéticas para a lógica dos
@@ -272,11 +321,12 @@ PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_idiom
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_marcas.py
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_orca.py
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_divisao_suportes.py
+PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_fase5.py
 ```
 
-O GitHub Actions corre as verificações estáticas e este subconjunto sem slicer em Ubuntu. Os testes de
-integração de fatiamento não fazem parte da CI porque os runners alojados no GitHub não têm o Anycubic
-Slicer Next, o Bambu Studio nem o OrcaSlicer instalados.
+O GitHub Actions corre as verificações estáticas e este subconjunto sem slicer em Ubuntu e Windows
+através de uma matriz. Os testes de integração de fatiamento não fazem parte da CI porque os runners
+alojados no GitHub não têm o Anycubic Slicer Next, o Bambu Studio nem o OrcaSlicer instalados.
 
 Verificações estáticas:
 
@@ -339,8 +389,11 @@ manifold/fechado, comparações reais de variantes de suporte e validação por 
 verificações geométricas são topológicas (arestas, orientação e leques de vértices); não provam a
 ausência de todas as auto-interseções em malhas arbitrárias. O encaixe dos conectores, a remoção dos
 suportes e a resistência da união precisam de teste físico e continuam a ser itens de aceitação humana.
-Um único corte alinhado aos eixos por operação e a entrada STL/3MF simples sem pintura são o âmbito
-deliberadamente limitado desta versão.
+O preview é um SVG isométrico estático e amostra malhas com mais de 9000 triângulos por parte; o PDF
+é mínimo (Helvetica/Windows-1252, preview vetorial, sem imagens). O modo lote só propõe planos; a
+comparação lado a lado compara metadados/configuração, não pré-visualiza dois 3MF. 3MF composto/vários
+objetos, modificadores e várias instâncias continuam bloqueados. Não há pacotes `.deb`/`.rpm` nem
+atualização integrada.
 
 As compilações Linux correram em WSL e Fedora. Testar em hardware físico Fedora ou Nobara com o Slicer
 Next instalado continua a ser algo em que a comunidade pode ajudar.

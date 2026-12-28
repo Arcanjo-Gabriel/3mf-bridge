@@ -1,4 +1,4 @@
-"""Testes da base portátil 0.6.0: caminhos, migração, assistente, pendentes e ligações."""
+"""Testes da base portátil 0.7.0: caminhos, migração, assistente, pendentes e ligações."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ class CaminhosPortateis(unittest.TestCase):
     def test_appimage_usa_pasta_do_ficheiro_e_nao_a_montagem(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-appimage-") as d:
             d = Path(d)
-            app = d / "Preparar3MF-0.6.0-x86_64.AppImage"
+            app = d / "Preparar3MF-0.7.0-x86_64.AppImage"
             app.write_bytes(b"appimage")
             with patch.dict(os.environ, {"APPIMAGE": str(app), "PREPARAR3MF_DADOS": "", "DSH_3MF_DADOS": ""}):
                 with patch.object(caminhos, "_EMPACOTADO", True):

@@ -1,4 +1,4 @@
-"""Testes do servidor MCP 0.6.0 (stdio, vistas sanitizadas e confirmações).
+"""Testes do servidor MCP 0.7.0 (stdio, vistas sanitizadas e confirmações).
 
 Não abrem janelas, não usam a pasta de dados real e não falam com a IA externa:
 - ``PREPARAR3MF_DADOS`` aponta sempre para uma pasta temporária;
@@ -446,7 +446,7 @@ class EstadoEProporSlots(_BaseMCP):
         self._slots_3mf()
         r = mcp_servidor.estado()
         self.assertTrue(r["ok"])
-        self.assertEqual(r["versao"], "0.6.0")
+        self.assertEqual(r["versao"], "0.7.0")
         self.assertEqual(Path(r["dados_dir"]).resolve(), self.dados)
         self.assertFalse(r["ia"]["configurada"])
         self.assertFalse(r["ia"]["disponivel"])
@@ -1036,7 +1036,7 @@ class Entrypoint(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0)
         self.assertEqual(proc.stdout, "")
-        self.assertIn("0.6.0", proc.stderr)
+        self.assertIn("0.7.0", proc.stderr)
 
     def test_dados_por_argumento(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-mcp-dados-") as d:
@@ -1096,7 +1096,7 @@ class ProtocoloStdio(unittest.TestCase):
             dados = asyncio.run(correr())
         self.assertIsNotNone(dados["info"])
         self.assertEqual(dados["info"].name, "preparar3mf")
-        self.assertEqual(dados["info"].version, "0.6.0")
+        self.assertEqual(dados["info"].version, "0.7.0")
         self.assertIsInstance(dados["instructions"], str)
         self.assertIn("ORDEM DE USO", dados["instructions"])
         self.assertIn("nunca imprimas", dados["instructions"])
@@ -1117,7 +1117,7 @@ class ProtocoloStdio(unittest.TestCase):
         self.assertFalse(dados["is_error"])
         estado = json.loads(dados["texto"])
         self.assertTrue(estado["ok"])
-        self.assertEqual(estado["versao"], "0.6.0")
+        self.assertEqual(estado["versao"], "0.7.0")
         self.assertEqual(Path(estado["dados_dir"]).resolve(), Path(d).resolve())
         self.assertFalse(estado["ia"]["configurada"])
         self.assertFalse(estado["slicer"]["instalado"])

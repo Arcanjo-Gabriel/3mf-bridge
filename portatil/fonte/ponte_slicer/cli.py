@@ -410,10 +410,21 @@ def _ler_config_gcode(path: Path) -> dict[str, str]:
 def gcode_stats(path: str | Path) -> dict:
     path = Path(path)
     stats: dict = {}
+    # Os metadados de tempo/consumo ficam antes de `; CONFIG_BLOCK_START` em
+    # Anycubic Slicer Next e Bambu Studio, mas o OrcaSlicer 2.5.x escreve-os
+    # **depois** de `; CONFIG_BLOCK_END` (no fim do G-code). Saltamos apenas o
+    # interior do bloco de configuração em vez de parar no seu início.
+    dentro_config = False
     with path.open(encoding="utf-8", errors="replace") as fh:
         for line in fh:
             if line.startswith("; CONFIG_BLOCK_START"):
-                break
+                dentro_config = True
+                continue
+            if line.startswith("; CONFIG_BLOCK_END"):
+                dentro_config = False
+                continue
+            if dentro_config:
+                continue
             if not line.startswith(";"):
                 continue
             body = line[1:].strip()
@@ -728,7 +739,7 @@ def _modelo_3mf_de_stl(path: Path) -> str:
     t = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in faces)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
-            '<metadata name="Application">Preparar 3MF 0.6.0</metadata>'
+            '<metadata name="Application">Preparar 3MF 0.7.0</metadata>'
             f'<resources><object id="1" type="model" name="{nome}"><mesh><vertices>{v}</vertices>'
             f'<triangles>{t}</triangles></mesh></object></resources>'
             '<build><item objectid="1"/></build></model>')

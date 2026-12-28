@@ -233,6 +233,96 @@ class HTTPServidor(unittest.TestCase):
         st, obj = self.json_req("GET", "/api/slots", {"Cookie": self.cookie})
         self.assertEqual(obj["slots"][3]["nome"], "amarelo-teste")
 
+    def test_7_preview_e_relatorio_divisao_por_http(self):
+        st, obj = self.json_req("POST", "/api/slots", self.post, {"slots": [
+            {"nome": "preto", "marca": "Anycubic", "cor": "#000000", "material": "PLA"}, {}, {}, {}]})
+        self.assertEqual(st, 200, obj)
+        arq = (RAIZ / "amostras" / "cubo.stl").read_bytes()
+        st, _, dados = self.req("POST", "/api/carregar?nome=cubo.stl",
+                                {**self.post, "Content-Type": "application/octet-stream"}, arq)
+        obj = json.loads(dados)
+        self.assertEqual(st, 200, obj)
+        tid = obj["trabalho"]["trabalho_id"]
+        st, obj = self.json_req("POST", "/api/divisao/planear", self.post, {
+            "trabalho_id": tid, "bico_mm": "0.4", "objetivo": "funcional",
+            "impressora": "Anycubic Kobra S1 Max", "eixo": "x", "posicao_mm": 10,
+            "conectores": {"ativo": False}, "suporte_variante": "sem_suportes"})
+        self.assertEqual(st, 200, obj)
+        plano = obj["divisao"]
+        did = plano["divisao_id"]
+        # sem cookie/sessão → 401 em todas as rotas novas
+        for rota in ("preview", "relatorio.html", "relatorio.pdf"):
+            st, _, _ = self.req("GET", f"/api/divisao/{did}/{rota}")
+            self.assertEqual(st, 401, rota)
+        st, obj = self.json_req("GET", f"/api/divisao/{did}/preview", {"Cookie": self.cookie})
+        self.assertEqual(st, 200, obj)
+        self.assertIn("<svg", obj["svg"])
+        self.assertEqual(len(obj["partes"]), 2)
+        st, hd, dados = self.req("GET", f"/api/divisao/{did}/relatorio.html", {"Cookie": self.cookie})
+        self.assertEqual(st, 200)
+        self.assertIn("text/html", hd.get("Content-Type", ""))
+        html = dados.decode("utf-8")
+        self.assertIn(plano["sha256_original"], html)
+        self.assertIn("Checklist", html)
+        st, hd, dados = self.req("GET", f"/api/divisao/{did}/relatorio.pdf", {"Cookie": self.cookie})
+        self.assertEqual(st, 200)
+        self.assertIn("application/pdf", hd.get("Content-Type", ""))
+        self.assertTrue(dados.startswith(b"%PDF-1.4"))
+        self.assertTrue(dados.rstrip().endswith(b"%%EOF"))
+        # relatório de um plano de preparação normal (propor sem IA)
+        st, obj = self.json_req("POST", "/api/propor", self.post, {
+            "trabalho_id": tid, "bico_mm": "0.4", "objetivo": "equilibrado", "usar_ia": False})
+        self.assertEqual(st, 200, obj)
+        plano_n = obj["plano"]
+        pid_n = plano_n["plano_id"]
+        st, hd, dados = self.req("GET", f"/api/planos/{pid_n}/relatorio.html", {"Cookie": self.cookie})
+        self.assertEqual(st, 200)
+        html = dados.decode("utf-8")
+        self.assertIn(plano_n["sha256_original"], html)
+        self.assertIn("Checklist", html)
+        st, hd, dados = self.req("GET", f"/api/planos/{pid_n}/relatorio.pdf", {"Cookie": self.cookie})
+        self.assertEqual(st, 200)
+        self.assertIn("application/pdf", hd.get("Content-Type", ""))
+        self.assertTrue(dados.startswith(b"%PDF-1.4"))
+        self.assertTrue(dados.rstrip().endswith(b"%%EOF"))
+        st, _, _ = self.req("GET", f"/api/planos/{pid_n}/relatorio.html")
+        self.assertEqual(st, 401)
+        # rotas da Fase 5/6: presets, trabalhos, comparação, lote, IA e migração
+        st, obj = self.json_req("GET", "/api/presets", {"Cookie": self.cookie})
+        self.assertEqual(st, 200, obj)
+        st, obj = self.json_req("POST", "/api/presets", self.post, {
+            "nome": "S1 Max 0.4 equilibrado", "opcoes": {"bico_mm": "0.4", "objetivo": "equilibrado"}})
+        self.assertEqual(st, 200, obj)
+        id_preset = obj["preset"]["id"]
+        st, obj = self.json_req("GET", "/api/presets", {"Cookie": self.cookie})
+        self.assertIn(id_preset, [p["id"] for p in obj["presets"]])
+        st, obj = self.json_req("GET", "/api/trabalhos", {"Cookie": self.cookie})
+        self.assertEqual(st, 200, obj)
+        self.assertIn(tid, [t["trabalho_id"] for t in obj["trabalhos"]])
+        st, obj = self.json_req("GET", f"/api/planos/comparar?a={pid_n}&b={pid_n}",
+                                {"Cookie": self.cookie})
+        self.assertEqual(st, 200, obj)
+        self.assertTrue(all(obj["comparacao"]["iguais"].values()))
+        self.assertEqual(obj["comparacao"]["config_diferencas_total"], 0)
+        st, obj = self.json_req("POST", "/api/lote/propor", self.post, {
+            "trabalho_ids": [tid], "bico_mm": "0.4", "objetivo": "equilibrado", "usar_ia": False})
+        self.assertEqual(st, 200, obj)
+        self.assertEqual(obj["lote"]["total"], 1)
+        self.assertTrue(obj["lote"]["nunca_aplicou"])
+        st, obj = self.json_req("POST", "/api/ia/rejeitar", self.post, {
+            "plano_id": pid_n, "chaves": ["paredes"]})
+        self.assertIn(st, (400, 409))
+        self.assertFalse(obj["ok"])
+        self.assertEqual(obj["erro"]["codigo"], "ia-sem-sugestoes")
+        st, obj = self.json_req("POST", "/api/migracao/backup", self.post, {"motivo": "teste"})
+        self.assertEqual(st, 200, obj)
+        st, obj = self.json_req("POST", "/api/migracao/rollback", self.post, {"confirmado": False})
+        self.assertIn(st, (400, 409))
+        self.assertEqual(obj["erro"]["codigo"], "confirmacao-em-falta")
+        st, obj = self.json_req("POST", "/api/presets/remover", self.post, {"id": id_preset})
+        self.assertEqual(st, 200, obj)
+        self.assertEqual((RAIZ / "amostras" / "cubo.stl").read_bytes(), arq)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

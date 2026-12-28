@@ -1,4 +1,4 @@
-Preparar 3MF 0.6.0 — Windows portátil
+Preparar 3MF 0.7.0 — Windows portátil
 ======================================
 
 Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
@@ -72,32 +72,70 @@ slicer da marca e com os perfis oficiais (só leitura), variantes como sem
 suportes, tree/organic e normal a 30°/45°, suporte só na mesa e sem interface.
 O tempo, o material e o suporte estimado vêm do G-code gerado. Nunca imprime
 nem envia para a impressora.
+O tempo e o consumo são lidos do G-code também quando o slicer os escreve
+depois do bloco de configuração (caso do OrcaSlicer), além do cabeçalho.
 
 Para dividir, escolhe o eixo X/Y/Z e a posição em mm relativa à caixa do modelo
-(podes usar o plano sugerido). Os conectores de união são opcionais: número,
-diâmetro do pino, folga radial e profundidade. Por omissão são 2 conectores,
-pino Ø3,0 mm, folga radial 0,20 mm (buraco Ø3,4 mm) e profundidade 3,0 mm. A
-folga é explícita; o fundo do buraco fica mais fundo que o pino. Se o buraco
-atravessar uma parede fina, a profundidade é ajustada ou o plano é bloqueado.
+(podes usar o plano sugerido) ou indica uma normal de plano (corte oblíquo).
+Podes acrescentar cortes adicionais: são aplicados em sequência a todas as
+partes que atravessam (p. ex. X=10 e X=20 dão 3 fragmentos; X e Y dão 4), até
+6 planos e 12 fragmentos, com conectores em cada nova superfície. Os
+conectores de união são opcionais e podem ser pino/buraco (omissão), cauda de
+andorinha, encaixe em L, bolsos para ímanes ou alojamentos cegos para
+parafuso/inserto, com presets (pino PLA/PETG, cauda de andorinha 8 mm, encaixe
+em L 4 mm, íman Ø6×2 mm, inserto M3). Por omissão são 2 conectores, pino
+Ø3,0 mm, folga radial 0,20 mm (buraco Ø3,4 mm) e profundidade 3,0 mm. A folga
+é explícita; pinos, cauda de andorinha e encaixe em L deixam o fundo do buraco
+mais fundo que o tenon; ímanes e parafusos usam alojamentos cegos dos dois
+lados (não é furo passante; para parafuso usar inserto/varão roscado). Se o
+conector atravessar uma parede fina, a profundidade é ajustada ou o plano é
+bloqueado.
 
-"Planear corte" só mostra a pré-visualização das duas partes (volumes,
-dimensões, estanque/manifold, pinos/buracos e folgas). "Confirmar e aplicar
-corte" pede confirmação explícita e cria uma pasta nova em dados\saidas: grava
+"Planear corte" só mostra a pré-visualização dos fragmentos (volumes,
+dimensões, estanque/manifold, papéis dos conectores e folgas) e a sequência de
+planos. "Confirmar e aplicar corte" pede confirmação explícita e cria uma pasta
+nova em dados\saidas: grava
 cada parte em STL e 3MF simples de geometria, prepara um 3MF por parte com os
 perfis oficiais e a variante de suporte escolhida/automática, e valida/fatia
 cada parte no slicer da marca. O botão "Abrir no slicer" só fica ativo por
 parte depois de essa parte passar a validação estrutural e o fatiamento real,
 e se o ficheiro não tiver mudado. "Revalidar peças" repete a validação.
 
-O corte só aceita STL e 3MF simples com uma malha sem pintura/cores; um 3MF
-pintado ou composto é bloqueado com explicação para não perder dados do autor.
+O corte aceita STL, 3MF simples e 3MF pintado/multicor de peça única (pintura
+por triângulo, G-code personalizado por camada e restantes membros preservados;
+as novas faces de corte usam o material base do objeto e devem ser revistas no
+slicer). Um 3MF composto/vários objetos, com modificadores/peças negativas,
+várias instâncias ou atributos por vértice é bloqueado com explicação para não
+perder dados do autor.
 O corte preserva a escala e a orientação do modelo e nunca altera o original.
-Um corte só por operação, segundo um plano alinhado aos eixos.
+Cada corte pode ser alinhado aos eixos ou oblíquo (normal 3D) e há até 6 planos
+e 12 fragmentos por operação; o 3MF composto/vários objetos, com modificadores/
+peças negativas ou várias instâncias continua bloqueado.
 
 O encaixe dos conectores depende do bico, do filamento e da calibração da
 impressora; a remoção dos suportes e a resistência da união também dependem
 do material e da peça. Imprime uma amostra e testa fisicamente antes da peça
 final. A aplicação nunca imprime nem envia nada para a impressora.
+
+O painel de divisão mostra uma pré-visualização 3D local (SVG isométrico dos
+fragmentos, com marcadores dos conectores) e ligações para um relatório de
+preparação imprimível em HTML e PDF: parâmetros, perfis, planos de corte,
+conectores, avisos, hashes SHA-256, validação por parte e checklist manual de
+impressão. Os planos de preparação normais têm o mesmo relatório HTML/PDF.
+Tudo é gerado localmente.
+
+O painel Histórico guarda presets de trabalho (impressora, bico, objetivo),
+permite pesquisar planos (a tecla / foca a pesquisa), planear em lote vários
+ficheiros já carregados (só propõe planos; cada um continua a exigir revisão e
+confirmação com o SHA; nunca aplica nem imprime), comparar dois planos lado a
+lado e rejeitar sugestões da IA (uma a uma ou todas), recalculando o mesmo
+plano. Pressiona ? fora de um campo de texto para ver os atalhos.
+
+A migração de dados é versionada (schema 3). Antes de atualizar configurações
+é criado um backup em dados\backups\migracao\; o rollback exige confirmação
+explícita e valida o manifesto/SHA-256 antes de restaurar. O catálogo Orca pode
+ser restringido com PREPARAR3MF_ORCA_MODELOS_VALIDADOS (JSON por marca); uma
+configuração inválida fecha o catálogo Orca (falha fechada).
 
 IA E PRIVACIDADE
 ----------------
@@ -183,13 +221,24 @@ Bambu Studio ou OrcaSlicer):
 
 TESTES E LIMITAÇÕES CONHECIDAS
 ------------------------------
-- A suite automática tem 203 testes: inclui os testes herdados, portabilidade,
+- A suite automática tem 234 testes: inclui os testes herdados, portabilidade,
   migração, IA, pedidos pendentes, MCP, ligações, OpenRouter, impressoras,
-  idiomas, os testes multi-marca/Bambu/Orca e os novos testes de suportes/divisão
-  (corte, manifold, conectores, preservação do original, comparação real de
-  variantes e parte cortada validada/fatiada em Bambu Studio A1 e Anycubic S1
-  Max; os testes que precisam de slicer saltam se ele não estiver instalado).
+  idiomas, os testes multi-marca/Bambu/Orca e os testes das fases 1–6
+  (comparação Orca lida depois de CONFIG_BLOCK_END, cortes oblíquos/múltiplos,
+  conectores e presets, 3MF pintado de peça única, preview/relatórios, lote,
+  presets, histórico, comparação, migração/rollback, catálogo Orca configurável
+  e rejeição de sugestões da IA; os testes que precisam de slicer saltam se ele
+  não estiver instalado).
   Ver HANDOFF.md e estado.md.
+- O modo lote só propõe planos; aplicar continua individual, com confirmação
+  explícita e SHA do plano. A comparação lado a lado compara configuração e
+  metadados dos planos, não pré-visualiza dois 3MF.
+- A pré-visualização é um SVG isométrico estático e amostra pelos maiores
+  triângulos as malhas com mais de 9000 triângulos por parte. O relatório PDF é
+  mínimo (Helvetica/Windows-1252, preview vetorial, sem imagens).
+- 3MF composto/vários objetos, modificadores/peças negativas, várias instâncias
+  e atributos por vértice continuam bloqueados na divisão. Não há pacotes
+  .deb/.rpm nem atualização integrada.
 - O executável Windows foi testado sem Python no PATH; o AppImage Linux foi
   compilado/testado em Fedora 45 WSL2 (e não em Nobara nem num Fedora físico).
   O Slicer Next e o Bambu Studio em Linux não foram testados; sem slicer a validação estrutural
@@ -225,4 +274,5 @@ TESTES E LIMITAÇÕES CONHECIDAS
 - O browser usado como janela é um componente do sistema; no Windows é o Edge
   já incluído. No Linux é preciso haver Firefox/Chromium (ver LEIA-ME-Linux).
 
-Versão 0.6.0 — ver estado.md para o registo completo de testes e escritas.
+Versão 0.7.0 (preparação local; ainda não publicada) — ver estado.md para o
+registo completo de testes e escritas.

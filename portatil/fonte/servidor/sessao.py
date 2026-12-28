@@ -41,7 +41,7 @@ def escrever(porta: int, token: str) -> Path:
     p = caminho()
     p.parent.mkdir(parents=True, exist_ok=True)
     obj = {"schema": 1, "pid": os.getpid(), "porta": int(porta), "token": token,
-            "iniciado_em": _agora(), "versao": "0.6.0"}
+            "iniciado_em": _agora(), "versao": "0.7.0"}
     fd, tmp = tempfile.mkstemp(prefix=p.name + ".", suffix=".tmp", dir=str(p.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:

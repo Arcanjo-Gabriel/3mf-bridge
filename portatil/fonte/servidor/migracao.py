@@ -1,4 +1,4 @@
-"""Migração segura de dados para a pasta portátil 0.6.0.
+"""Migração segura de dados para a pasta portátil 0.7.0.
 
 O que é migrado, por esta ordem de preferência:
 
@@ -27,6 +27,7 @@ sem ``forcar=True``; a migração é idempotente.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -36,10 +37,14 @@ from pathlib import Path
 
 from motor.caminhos import app_dir, dados_base_dir, dados_dir, garantir_dados
 from motor.cores import normalizar_cor
+from motor.erros import ErroPreparacao
 from ponte_slicer.marcas import marca_de_impressora, obter_marca
 
 FICHEIROS = ("slots.json", "regras.yaml", "calibracoes.json")
 FICHEIROS_IA = ("ia_config.json",)
+FICHEIROS_BACKUP = ("slots.json", "regras.yaml", "calibracoes.json", "ia_config.json",
+                    "assistente.json", "ligacoes.json", "presets_trabalho.json")
+SCHEMA_MIGRACAO = 3
 SEGREDOS = ("ia_chave.dpapi", "ia_chave.posix")
 HISTORICO_DIRS = ("planos", "saidas", "validacoes", "relatorios")
 PROVEDORES_VALIDOS = ("openai", "anthropic", "gemini", "deepseek")
@@ -356,6 +361,107 @@ def _relatorio(destino: Path, rel: dict) -> dict:
     return rel
 
 
+def criar_backup_migracao(destino: str | Path | None = None, motivo: str = "migracao") -> dict:
+    """Copia (só) os ficheiros de configuração para ``dados/backups/migracao/<ts>/``.
+
+    Nunca copia trabalhos, saídas, segredos, navegador, cache ou logs. Se não
+    houver nada para copiar devolve ``pasta=None`` sem criar diretórios.
+    """
+    destino = Path(destino) if destino is not None else dados_dir()
+    conteudos: dict[str, bytes] = {}
+    for nome in FICHEIROS_BACKUP:
+        p = destino / nome
+        try:
+            if p.is_file():
+                conteudos[nome] = p.read_bytes()
+        except OSError:
+            continue
+    if not conteudos:
+        return {"pasta": None, "ficheiros": {}, "manifesto": None}
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
+    pasta = destino / "backups" / "migracao" / ts
+    pasta.mkdir(parents=True, exist_ok=False)
+    ficheiros: dict[str, str] = {}
+    for nome, dados in conteudos.items():
+        (pasta / nome).write_bytes(dados)
+        ficheiros[nome] = hashlib.sha256(dados).hexdigest()
+    manifest = {"schema": SCHEMA_MIGRACAO, "criado_em": _agora(), "motivo": str(motivo)[:120],
+                "ficheiros": ficheiros}
+    _escrever_atomico(pasta / "manifesto.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+    return {"pasta": str(pasta), "ficheiros": ficheiros, "manifesto": str(pasta / "manifesto.json"),
+            "criado_em": manifest["criado_em"]}
+
+
+def rollback_migracao(backup: str | Path | None = None, confirmar: bool = False,
+                      destino: str | Path | None = None) -> dict:
+    """Restaura um backup de configuração criado por ``criar_backup_migracao``.
+
+    Exige ``confirmar=True``; valida o manifesto e os SHA-256 antes de tocar
+    em qualquer ficheiro; guarda primeiro um backup do estado atual.
+    """
+    if confirmar is not True:
+        raise ErroPreparacao("confirmacao-em-falta",
+                             "O rollback da migração exige confirmação explícita (confirmar=True); nada foi alterado.")
+    destino = Path(destino) if destino is not None else dados_dir()
+    if backup is None:
+        rel = _ler_json(destino / "migracao.json", {})
+        backup = rel.get("backup") if isinstance(rel, dict) else None
+    if not backup:
+        raiz_b = destino / "backups" / "migracao"
+        candidatos = sorted(raiz_b.glob("*/manifesto.json")) if raiz_b.is_dir() else []
+        if not candidatos:
+            raise ErroPreparacao("backup-migracao-inexistente", "Não há nenhum backup de migração para restaurar.")
+        backup = candidatos[-1].parent
+    pasta = Path(backup)
+    raiz_b = (destino / "backups" / "migracao").resolve()
+    try:
+        pasta.resolve().relative_to(raiz_b)
+    except ValueError as e:
+        raise ErroPreparacao("backup-migracao-invalido",
+                             "O backup indicado não está na pasta de backups de migração.") from e
+    manifest_path = pasta / "manifesto.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise ErroPreparacao("backup-migracao-invalido", "O manifesto do backup de migração não é legível.") from e
+    if (not isinstance(manifest, dict) or manifest.get("schema") != SCHEMA_MIGRACAO
+            or not isinstance(manifest.get("ficheiros"), dict)):
+        raise ErroPreparacao("backup-migracao-invalido", "O manifesto do backup de migração é inválido.")
+    dados: dict[str, bytes] = {}
+    for nome, sha in manifest["ficheiros"].items():
+        if nome not in FICHEIROS_BACKUP:
+            raise ErroPreparacao("backup-migracao-invalido",
+                                 f"O backup contém um ficheiro não previsto: {nome}.")
+        p = pasta / nome
+        try:
+            raw = p.read_bytes()
+        except OSError as e:
+            raise ErroPreparacao("backup-migracao-invalido", f"Ficheiro do backup em falta: {nome}.") from e
+        if hashlib.sha256(raw).hexdigest() != sha:
+            raise ErroPreparacao("backup-migracao-corrompido",
+                                 f"O ficheiro {nome} do backup não corresponde ao manifesto; rollback cancelado.")
+        dados[nome] = raw
+    antes = criar_backup_migracao(destino, "antes_rollback")
+    for nome, raw in dados.items():
+        p = destino / nome
+        tmp = p.with_name(p.name + ".rollback.tmp")
+        tmp.write_bytes(raw)
+        os.replace(tmp, p)
+    rel_path = destino / "migracao.json"
+    rel = _ler_json(rel_path, {}) if rel_path.is_file() else {}
+    if not isinstance(rel, dict):
+        rel = {}
+    rel.setdefault("schema", SCHEMA_MIGRACAO)
+    rel["rollback_em"] = _agora()
+    rel["rollback_backup"] = str(pasta)
+    rel["rollback_ficheiros"] = sorted(dados)
+    if antes.get("pasta"):
+        rel["backup_antes_rollback"] = antes["pasta"]
+    _relatorio(destino, rel)
+    return {"restaurados": sorted(dados), "pasta_backup": str(pasta),
+            "backup_antes_rollback": antes.get("pasta"), "migracao": rel}
+
+
 def migrar_dados(origem: str | Path | None = None, forcar: bool = False) -> dict:
     """Garante a pasta de dados e migra os dados antigos uma única vez.
 
@@ -368,28 +474,42 @@ def migrar_dados(origem: str | Path | None = None, forcar: bool = False) -> dict
     destino = garantir_dados()
     existentes = [n for n in FICHEIROS if (destino / n).is_file()]
     if existentes and not forcar:
-        atual = _atualizar_calibracoes_no_local(destino)
-        assist = _atualizar_assistente_no_local(destino)
         rel_path = destino / "migracao.json"
         anterior = _ler_json(rel_path, {}) if rel_path.is_file() else {}
-        rel = {"schema": 2, "atualizado_em": _agora(), "modo": "dados-existentes",
+        schema_antigo = (not isinstance(anterior, dict)) or anterior.get("schema") != SCHEMA_MIGRACAO
+        backup = criar_backup_migracao(destino, "atualizacao-esquema") if schema_antigo else None
+        atual = _atualizar_calibracoes_no_local(destino)
+        assist = _atualizar_assistente_no_local(destino)
+        rel = {"schema": SCHEMA_MIGRACAO, "versao": SCHEMA_MIGRACAO, "atualizado_em": _agora(), "modo": "dados-existentes",
                "ficheiros": existentes, "atualizacao_calibracoes": atual, "atualizacao_assistente": assist}
         if isinstance(anterior, dict) and anterior:
             rel["migracao_original"] = anterior
+            rel["historico"] = (list(anterior.get("historico") or []) + [anterior])[-20:]
+            for k in ("backup", "backup_ficheiros", "rollback_em", "rollback_backup",
+                      "rollback_ficheiros", "backup_antes_rollback"):
+                if k in anterior and k not in rel:
+                    rel[k] = anterior[k]
+        if backup and backup.get("pasta"):
+            rel["backup"] = backup["pasta"]
+            rel["backup_ficheiros"] = backup["ficheiros"]
         # Preserva o relatório original (mostra de onde vieram os dados) e
         # devolve o estado atual para quem arranca a aplicação.
-        if not rel_path.is_file():
+        if schema_antigo or not rel_path.is_file():
             _relatorio(destino, rel)
         return rel
     src = _resolve(origem) if origem else _origem_auto()
     if src is None or not src.is_dir():
-        rel = {"schema": 2, "atualizado_em": _agora(), "modo": "vazio",
+        rel = {"schema": SCHEMA_MIGRACAO, "versao": SCHEMA_MIGRACAO, "atualizado_em": _agora(), "modo": "vazio",
                "ficheiros": existentes, "erro": "Não foi encontrada uma pasta de dados antiga nem a cópia incluída."}
         return _relatorio(destino, rel)
+    backup = criar_backup_migracao(destino, "migracao")
     tipo = _tipo_origem(src)
     dados = _migrar_de(src, destino, tipo)
     _atualizar_assistente_no_local(destino)
-    rel = {"schema": 2, "atualizado_em": _agora(), "modo": "migracao", **dados}
+    rel = {"schema": SCHEMA_MIGRACAO, "versao": SCHEMA_MIGRACAO, "atualizado_em": _agora(), "modo": "migracao", **dados}
+    if backup.get("pasta"):
+        rel["backup"] = backup["pasta"]
+        rel["backup_ficheiros"] = backup["ficheiros"]
     return _relatorio(destino, rel)
 
 

@@ -533,7 +533,7 @@ def _sondar_mcp(comando: str, cwd: str | None = None, timeout: float = 25.0) -> 
         sonda = _SondaMCP(comando, cwd, timeout=timeout)
         init = sonda._pedido(1, "initialize", {
             "protocolVersion": MCP_PROTOCOLO, "capabilities": {},
-            "clientInfo": {"name": "preparar3mf-link-test", "version": "0.6.0"},
+            "clientInfo": {"name": "preparar3mf-link-test", "version": "0.7.0"},
         }, timeout)
         if "error" in init:
             return {"ok": False, "mensagem": "O servidor MCP recusou o handshake.", "detalhes": {"erro": init.get("error")}}

@@ -1,4 +1,4 @@
-Preparar 3MF 0.6.0 — Linux (AppImage)
+Preparar 3MF 0.7.0 — Linux (AppImage)
 =====================================
 
 Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
@@ -13,7 +13,7 @@ ou Français. A escolha fica guardada para as próximas aberturas.
 
 FICHEIROS
 ---------
-- Preparar3MF-0.6.0-x86_64.AppImage — a aplicação.
+- Preparar3MF-0.7.0-x86_64.AppImage — a aplicação.
 - Preparar3MF-MCP — executável de consola para o servidor MCP (faz parte da
   aplicação; não é preciso abri-lo à mão).
 - _internal_mcp/ — runtime do executável MCP; tem de ficar ao lado dele.
@@ -83,26 +83,54 @@ slicer da marca com os perfis oficiais (só leitura), variantes como sem
 suportes, tree/organic e normal a 30°/45°, suporte só na mesa e sem interface.
 Sem slicer instalado não há comparação real nem validação/fatiamento das
 partes, e "Abrir no slicer" fica bloqueado.
+O tempo e o consumo são lidos do G-code também quando o slicer os escreve
+depois do bloco de configuração (caso do OrcaSlicer), além do cabeçalho.
 
 Para dividir, escolhe o eixo X/Y/Z e a posição em mm relativa à caixa do modelo
-(o plano sugerido pode ser usado com um clique). Os conectores de união são
-opcionais: número, diâmetro do pino, folga radial e profundidade; os valores
-conservadores por omissão são 2 conectores, pino Ø3,0 mm, folga radial 0,20 mm
-(buraco Ø3,4 mm) e profundidade 3,0 mm. A folga é explícita; se o buraco
-atravessar uma parede fina, a profundidade é ajustada ou o plano é bloqueado.
+(o plano sugerido pode ser usado com um clique) ou indica uma normal de plano
+(corte oblíquo). Podes acrescentar cortes adicionais: são aplicados em
+sequência a todas as partes que atravessam (p. ex. X=10 e X=20 dão 3
+fragmentos; X e Y dão 4), até 6 planos e 12 fragmentos, com conectores em cada
+nova superfície. Os conectores de união são opcionais e podem ser pino/buraco
+(omissão), cauda de andorinha, encaixe em L, bolsos para ímanes ou alojamentos
+cegos para parafuso/inserto, com presets (pino PLA/PETG, cauda de andorinha
+8 mm, encaixe em L 4 mm, íman Ø6×2 mm, inserto M3). Os valores conservadores
+por omissão são 2 conectores, pino Ø3,0 mm, folga radial 0,20 mm (buraco
+Ø3,4 mm) e profundidade 3,0 mm. A folga é explícita; se o conector atravessar
+uma parede fina, a profundidade é ajustada ou o plano é bloqueado. Ímanes e
+parafusos usam alojamentos cegos dos dois lados (não é furo passante; para
+parafuso usar inserto/varão roscado).
 
-"Planear corte" só pré-visualiza as duas partes (volumes, dimensões,
-estanque/manifold, pinos/buracos e folgas). "Confirmar e aplicar corte" pede
+"Planear corte" só pré-visualiza os fragmentos (volumes, dimensões,
+estanque/manifold, papéis dos conectores e folgas) e a sequência de planos.
+"Confirmar e aplicar corte" pede
 confirmação explícita e cria uma pasta nova em dados/saidas com cada parte em
 STL e 3MF simples de geometria, um 3MF preparado por parte com os perfis
 oficiais e a variante de suporte, e a validação/fatiamento real de cada parte.
 "Abrir no slicer" só fica ativo por parte depois de essa validação passar e o
 ficheiro não ter mudado; "Revalidar peças" repete a validação.
 
-O corte só aceita STL e 3MF simples com uma malha sem pintura/cores; 3MF
-pintado ou composto é bloqueado com explicação. Preserva a escala e a
-orientação do modelo e nunca altera o original. Um corte por operação, segundo
-um plano alinhado aos eixos.
+O corte aceita STL, 3MF simples e 3MF pintado/multicor de peça única (pintura
+por triângulo, G-code personalizado por camada e restantes membros
+preservados; as novas faces de corte usam o material base do objeto e devem
+ser revistas no slicer). 3MF composto/vários objetos, modificadores/peças
+negativas, várias instâncias ou atributos por vértice são bloqueados com
+explicação. Preserva a escala e a orientação do modelo e nunca altera o
+original. Cada corte pode ser alinhado aos eixos ou oblíquo (normal 3D) e há
+até 6 planos e 12 fragmentos por operação.
+
+O painel de divisão mostra uma pré-visualização 3D local (SVG isométrico) e
+ligações para um relatório de preparação imprimível em HTML e PDF (parâmetros,
+perfis, planos de corte, conectores, avisos, hashes SHA-256, validação por
+parte e checklist). Os planos normais têm o mesmo relatório HTML/PDF.
+
+O painel Histórico guarda presets de trabalho, pesquisa planos (tecla /),
+planeia em lote vários ficheiros carregados (só propostas; nunca aplica nem
+imprime), compara planos lado a lado e permite rejeitar sugestões da IA. A
+migração de dados é versionada (schema 3) com backup em dados/backups/migracao/
+e rollback confirmado. Pressiona ? fora de um campo de texto para ver os
+atalhos. O catálogo Orca pode ser restringido com
+PREPARAR3MF_ORCA_MODELOS_VALIDADOS; configuração inválida fecha o catálogo.
 
 O encaixe dos conectores, a remoção dos suportes e a resistência da união
 dependem do bico, do filamento, da calibração e do material e exigem teste
@@ -165,6 +193,18 @@ CLIQUES PARA CONFIRMAR NO SLICER
 
 LIMITAÇÕES DESTA ENTREGA
 ------------------------
+- A suite automática tem 234 testes; inclui comparação Orca lida depois de
+  CONFIG_BLOCK_END, cortes oblíquos/múltiplos, conectores e presets, 3MF
+  pintado de peça única, preview/relatórios, lote, presets, histórico,
+  comparação, migração/rollback, catálogo Orca configurável e rejeição de
+  sugestões da IA. Os testes que precisam de slicer saltam sem slicer.
+- O modo lote só propõe planos; aplicar continua individual, com confirmação
+  explícita e SHA. A comparação lado a lado compara configuração/metadados,
+  não pré-visualiza dois 3MF. O preview é SVG isométrico estático e amostra
+  malhas com mais de 9000 triângulos por parte; o PDF é mínimo.
+- 3MF composto/vários objetos, modificadores/peças negativas, várias instâncias
+  e atributos por vértice continuam bloqueados na divisão. Não há pacotes
+  .deb/.rpm nem atualização integrada.
 - AppImage compilado e testado em Fedora 45 WSL2, com FUSE normal e janela
   Chromium 159 em Xvfb; não testado em Nobara nem em Fedora físico. O Slicer
   Next, o Bambu Studio e o OrcaSlicer em Linux não foram exercitados; sem slicer só há validação estrutural.
@@ -190,4 +230,5 @@ LIMITAÇÕES DESTA ENTREGA
   a impressão física e o comportamento CFS/MMU/multicor continuam por validar.
 - O browser é um componente do sistema; o instalador não traz nenhum.
 
-Versão 0.6.0 — ver estado.md para evidências, testes e lista completa.
+Versão 0.7.0 (preparação local; ainda não publicada) — ver estado.md para
+evidências, testes e lista completa.

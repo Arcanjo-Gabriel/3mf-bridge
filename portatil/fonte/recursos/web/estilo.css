@@ -1,4 +1,4 @@
-/* Preparar 3MF 0.6.0 — interface local, calma e sem dependências. */
+/* Preparar 3MF 0.7.0 — interface local, calma e sem dependências. */
 
 :root {
   --creme: #f5f0e4;
@@ -828,3 +828,20 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--teal-700); wid
   .bloco-divisao .form-grelha.quatro { grid-template-columns: 1fr 1fr; }
   .bloco-divisao .metricas { grid-template-columns: 1fr 1fr; }
 }
+
+/* Pré-visualização 3D local e relatório de preparação (Fase 4) */
+.divisao-preview { background: #f7f9fc; border: 1px solid #d8dee6; border-radius: 8px; padding: 8px; margin: 10px 0 12px; text-align: center; overflow-x: auto; }
+.divisao-preview svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+.divisao-preview p.nota { margin: 6px 0; }
+
+/* Fase 5: histórico pesquisável, presets, comparação, lote, IA e atalhos */
+.historico-gestao { display: grid; gap: 14px; margin: 14px 0 18px; }
+.historico-gestao h4 { margin: 0 0 4px; }
+.historico-presets, .historico-comparar, .historico-lote { border: 1px solid #d8dee6; border-radius: 8px; padding: 10px 12px; background: #f9fbfd; }
+.linha-preset, .linha-sugestao { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 4px 0; font-size: 12px; flex-wrap: wrap; }
+.lote-item { display: flex; gap: 8px; align-items: center; font-size: 12px; padding: 2px 0; }
+.ia-sugestoes { border: 1px solid #d8dee6; border-radius: 8px; padding: 8px 12px; margin: 10px 0; background: #f9fbfd; }
+.ajuda-atalhos { position: fixed; z-index: 9999; right: 24px; bottom: 24px; max-width: 360px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.2); padding: 14px 18px; font-size: 13px; }
+.ajuda-atalhos h3 { margin: 0 0 8px; }
+.ajuda-atalhos ul { margin: 0 0 10px 16px; padding: 0; }
+kbd { border: 1px solid #94a3b8; border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-family: Consolas, monospace; font-size: 11px; background: #f1f5f9; }

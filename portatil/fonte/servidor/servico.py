@@ -116,6 +116,32 @@ def obter_trabalho(tid: str) -> dict:
     return {"trabalho_id": tid, "nome": f.name, "caminho": str(f.resolve()), "tamanho_bytes": f.stat().st_size}
 
 
+def listar_trabalhos(limite: int = 50) -> list[dict]:
+    """Ficheiros já carregados (para o modo lote e o histórico de trabalhos)."""
+    raiz = dados_dir() / "trabalhos"
+    if not raiz.is_dir():
+        return []
+    itens: list[dict] = []
+    try:
+        pastas = sorted((p for p in raiz.iterdir() if p.is_dir()),
+                        key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return []
+    for pasta in pastas[:max(1, min(200, int(limite or 50)))]:
+        try:
+            ficheiros = [f for f in pasta.iterdir() if f.is_file() and f.suffix.lower() in (".3mf", ".stl")]
+            if not ficheiros:
+                continue
+            f = ficheiros[0]
+            itens.append({
+                "trabalho_id": pasta.name, "nome": f.name, "tamanho_bytes": f.stat().st_size,
+                "carregado_em": datetime.fromtimestamp(f.stat().st_mtime, timezone.utc).isoformat(timespec="seconds"),
+            })
+        except OSError:
+            continue
+    return itens
+
+
 # ---- slots e regras -------------------------------------------------------
 def ler_slots() -> list[dict]:
     p = dados_dir() / "slots.json"
@@ -330,17 +356,19 @@ def abrir_pasta_api(dados: dict) -> dict:
     raise ErroPreparacao("pasta-invalida", "Tipo de pasta desconhecido.")
 
 
-def listar_planos(limite: int = 30) -> list[dict]:
+def listar_planos(limite: int = 30, q: str | None = None) -> list[dict]:
     d = dados_dir() / "planos"
     if not d.is_dir():
         return []
+    limite = max(1, min(100, int(limite or 30)))
+    consulta = str(q or "").strip().casefold()
     itens = []
-    for p in sorted(d.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True)[:max(1, min(100, int(limite or 30)))]:
+    for p in sorted(d.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
         try:
             pl = json.loads(p.read_text(encoding="utf-8"))
             if not isinstance(pl, dict) or not pl.get("plano_id"):
                 continue
-            itens.append({
+            item = {
                 "plano_id": pl["plano_id"], "criado_em": pl.get("criado_em"), "atualizado_em": pl.get("atualizado_em"),
                 "tipo": pl.get("tipo"), "objetivo": (pl.get("opcoes") or {}).get("objetivo"),
                 "bico_mm": (pl.get("opcoes") or {}).get("bico_mm"),
@@ -350,7 +378,15 @@ def listar_planos(limite: int = 30) -> list[dict]:
                 "pode_aplicar": bool(pl.get("pode_aplicar")), "ia": (pl.get("ia") or {}).get("estado"),
                 "aplicado": bool(pl.get("aplicado_em")), "validado": bool((pl.get("validacao") or {}).get("valido")),
                 "aberto": bool(pl.get("aberto_em")),
-            })
+            }
+            if consulta:
+                alvo = " ".join(str(item.get(k) or "") for k in (
+                    "nome_ficheiro", "plano_id", "marca", "objetivo", "bico_mm", "tipo", "ia", "criado_em")).casefold()
+                if consulta not in alvo:
+                    continue
+            itens.append(item)
+            if len(itens) >= limite:
+                break
         except (OSError, ValueError):
             continue
     return itens
@@ -360,6 +396,323 @@ def obter_plano_publico(pid: str) -> dict:
     plano = carregar_plano(pid)
     p = _caminho_plano(pid)
     return _anexar_sha(plano, p)
+
+
+def relatorio_plano(pid: str, formato: str = "html"):
+    """Relatório HTML/PDF imprimível de um plano de preparação normal."""
+    from motor.malha import caixa, ler_malha, validar_malha
+    from motor.relatorio_prep import agora_iso, html_relatorio, pdf_relatorio, preview_dados
+
+    plano = carregar_plano(pid)
+    sha_plano = _sha_file(_caminho_plano(pid))
+    op = plano.get("opcoes") or {}
+    fonte = plano.get("fonte") or {}
+    rel = None
+    if plano.get("relatorio") and Path(plano["relatorio"]).is_file():
+        try:
+            rel = json.loads(Path(plano["relatorio"]).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            rel = None
+    validacao = plano.get("validacao") or {}
+    hashes = [("SHA-256 do ficheiro original", plano.get("sha256_original")),
+              ("SHA-256 do plano", sha_plano)]
+    if plano.get("saida_3mf_sha256"):
+        hashes.append(("SHA-256 do 3MF preparado", plano["saida_3mf_sha256"]))
+    if rel and isinstance(rel.get("hashes"), dict):
+        for k, v in rel["hashes"].items():
+            hashes.append((f"Relatório de aplicação — {k}", v))
+    identificacao = [
+        ("Plano", plano.get("plano_id")), ("Tipo", plano.get("tipo")),
+        ("Trabalho / ficheiro", (plano.get("ficheiro_original") or {}).get("nome")
+         or Path(str(plano.get("caminho_entrada") or "")).name),
+        ("Criado em", plano.get("criado_em")), ("Aplicado em", plano.get("aplicado_em") or "—"),
+        ("Pasta de saída", plano.get("pasta_saida") or "—"),
+    ]
+    pintura = (plano.get("analise") or {}).get("pintura") or {}
+    parametros = [
+        ("Marca", op.get("marca")), ("Impressora", op.get("impressora_rotulo") or op.get("impressora")),
+        ("Bico", f"{op.get('bico_mm')} mm"), ("Objetivo", op.get("objetivo")),
+        ("Suporte candidato", op.get("suporte_variante") or "—"),
+        ("Estado IA", (plano.get("ia") or {}).get("estado") if isinstance(plano.get("ia"), dict) else None),
+        ("Pintura/cores no original", f"{pintura.get('atributos', 0)} atributo(s)" if pintura else "—"),
+        ("Ligação à impressora", "nenhuma — nunca imprime nem envia para a impressora"),
+    ]
+    perfis = [
+        ("Tipo de perfis", fonte.get("tipo")), ("Slicer", fonte.get("slicer") or op.get("slicer")),
+        ("Origem dos perfis", fonte.get("fonte_perfis") or "—"),
+        ("Máquina", fonte.get("maquina") or op.get("impressora")),
+        ("Processo", fonte.get("processo") or "—"),
+        ("Filamentos", ", ".join(fonte.get("filamentos") or []) or "—"),
+    ]
+    avisos = []
+    for a in list(plano.get("avisos") or []):
+        if isinstance(a, dict) and a.get("mensagem") and a["mensagem"] not in avisos:
+            avisos.append(a["mensagem"])
+    if rel and isinstance(rel.get("avisos"), list):
+        for a in rel["avisos"]:
+            msg = a.get("mensagem") if isinstance(a, dict) else a
+            if isinstance(msg, str) and msg not in avisos:
+                avisos.append(msg)
+    preview = None
+    alvo = None
+    if plano.get("saida_3mf") and Path(plano["saida_3mf"]).is_file():
+        alvo = Path(plano["saida_3mf"])
+    elif str(plano.get("caminho_entrada") or "").lower().endswith(".stl") and Path(str(plano["caminho_entrada"])).is_file():
+        alvo = Path(plano["caminho_entrada"])
+    if alvo is not None:
+        try:
+            malha, _meta = ler_malha(alvo)
+            val = validar_malha(malha)
+            (x0, y0, z0), (x1, y1, z1) = caixa(malha)
+            preview = preview_dados({
+                "partes": [{
+                    "dimensoes_mm": {"x": round(x1 - x0, 3), "y": round(y1 - y0, 3), "z": round(z1 - z0, 3)},
+                    "volume_mm3": round(val["volume_mm3"], 2), "papel_conectores": "modelo único",
+                }],
+            }, [malha], largura=640, altura=440)
+        except Exception:
+            preview = None
+    checklist = [
+        "Confirmar que o ficheiro original não foi alterado (SHA-256 acima).",
+        "Abrir o 3MF preparado no slicer da marca e confirmar a máquina, o bico, o processo e os filamentos.",
+        "Confirmar a orientação, a primeira camada, o brim e eventuais suportes.",
+        "Em 3MF pintado/multicor, confirmar as cores dos objetos pintados.",
+        "Em 3MF com G-code personalizado, confirmar pausas/trocas de cor e instruções personalizadas.",
+        "Confirmar que nada foi impresso nem enviado para a impressora por esta aplicação.",
+    ]
+    ctx = {
+        "titulo": "Relatório de preparação",
+        "subtitulo": f"{(plano.get('ficheiro_original') or {}).get('nome') or Path(str(plano.get('caminho_entrada') or '')).name} · plano {str(pid)[:8]}",
+        "gerado_em": agora_iso(), "versao_app": VERSAO,
+        "identificacao": identificacao, "parametros": parametros, "perfis": perfis,
+        "cortes": [], "partes": [{
+            "indice": 1, "papel": "3MF" if plano.get("tipo") == "3mf" else "STL",
+            "dimensoes_mm": (preview["partes"][0].get("dimensoes_mm") if preview else None),
+            "volume_mm3": (preview["partes"][0].get("volume_mm3") if preview else None),
+            "validado": validacao.get("valido") is True,
+            "tempo_s": None, "material_g": None,
+            "arquivo_3mf": Path(plano["saida_3mf"]).name if plano.get("saida_3mf") else None,
+        }],
+        "hashes": hashes, "avisos": avisos, "checklist": checklist,
+    }
+    if str(formato).lower() == "pdf":
+        return pdf_relatorio(ctx, preview), "application/pdf", f"relatorio_{str(pid)[:8]}.pdf"
+    return html_relatorio(ctx, preview), "text/html; charset=utf-8", f"relatorio_{str(pid)[:8]}.html"
+
+
+# ---- presets de trabalho, lote, comparação, IA controlada e migração ------
+
+CAMPOS_PRESET_TRABALHO = ("bico_mm", "objetivo", "impressora", "marca_id", "suporte_variante", "usar_ia")
+
+
+def _caminho_presets_trabalho() -> Path:
+    return dados_dir() / "presets_trabalho.json"
+
+
+def listar_presets_trabalho() -> list[dict]:
+    p = _caminho_presets_trabalho()
+    try:
+        obj = json.loads(p.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return []
+    lista = obj.get("presets") if isinstance(obj, dict) else None
+    if not isinstance(lista, list):
+        return []
+    return [x for x in lista if isinstance(x, dict) and x.get("id") and x.get("nome")]
+
+
+def _gravar_presets_trabalho(lista: list[dict]) -> None:
+    _escrita_atomica(_caminho_presets_trabalho(),
+                     _json({"schema": 1, "presets": lista, "atualizado_em": _agora()}))
+
+
+def guardar_preset_trabalho(dados: dict) -> dict:
+    if not isinstance(dados, dict):
+        raise ErroPreparacao("pedido-invalido", "Pedido de preset inválido.")
+    nome = str(dados.get("nome") or "").strip()
+    if not (1 <= len(nome) <= 80):
+        raise ErroPreparacao("preset-invalido", "Indica um nome para o preset (1 a 80 caracteres).")
+    opcoes = dados.get("opcoes") if isinstance(dados.get("opcoes"), dict) else {}
+    limpo: dict = {}
+    for k in CAMPOS_PRESET_TRABALHO:
+        if k not in opcoes or opcoes[k] is None:
+            continue
+        v = opcoes[k]
+        if k == "bico_mm":
+            v = str(v).replace(",", ".").strip()
+            if v not in BICOS:
+                raise ErroPreparacao("preset-invalido", "Bico inválido no preset (0.25, 0.4 ou 0.6).")
+        elif k == "usar_ia":
+            v = bool(v)
+        else:
+            v = str(v).strip()
+            if len(v) > 200:
+                raise ErroPreparacao("preset-invalido", "Um valor do preset é demasiado longo.")
+        limpo[k] = v
+    if not limpo:
+        raise ErroPreparacao("preset-invalido", "O preset não tem opções de trabalho válidas.")
+    lista = listar_presets_trabalho()
+    pid = str(dados.get("id") or "").strip()
+    if pid and len(pid) > 64:
+        raise ErroPreparacao("preset-invalido", "Identificador de preset inválido.")
+    existente = next((p for p in lista if p.get("id") == pid), None) if pid else None
+    if existente is None:
+        if any(str(p.get("nome") or "").casefold() == nome.casefold() for p in lista):
+            raise ErroPreparacao("preset-duplicado", "Já existe um preset de trabalho com esse nome.")
+        pid = pid or uuid.uuid4().hex[:12]
+    agora = _agora()
+    item = {
+        "id": pid, "nome": nome, "opcoes": limpo,
+        "criado_em": (existente or {}).get("criado_em") or agora, "atualizado_em": agora,
+    }
+    if existente is not None:
+        lista[lista.index(existente)] = item
+    else:
+        lista.append(item)
+    _gravar_presets_trabalho(lista)
+    return {"preset": item, "presets": lista}
+
+
+def remover_preset_trabalho(pid: str) -> dict:
+    lista = listar_presets_trabalho()
+    novos = [p for p in lista if p.get("id") != str(pid or "")]
+    if len(novos) == len(lista):
+        raise ErroPreparacao("preset-inexistente", "O preset de trabalho indicado não existe.")
+    _gravar_presets_trabalho(novos)
+    return {"removidos": len(lista) - len(novos), "presets": novos}
+
+
+def propor_lote(trabalho_ids, bico: str = "0.4", objetivo: str = "equilibrado",
+                usar_ia: bool = False, impressora: str | None = None) -> dict:
+    """Modo lote: propõe (sem aplicar) um plano por trabalho, com o mesmo bico/objetivo.
+
+    Cada item é independente: uma falha num trabalho não impede os restantes.
+    Nunca aplica, imprime, envia ou altera o original; a confirmação + SHA
+    continua a ser exigida por plano no fluxo normal.
+    """
+    if not isinstance(trabalho_ids, list) or not trabalho_ids:
+        raise ErroPreparacao("lote-invalido", "Indica pelo menos um trabalho para o modo lote.")
+    if len(trabalho_ids) > 20:
+        raise ErroPreparacao("lote-invalido", "O modo lote aceita no máximo 20 trabalhos por pedido.")
+    itens: list[dict] = []
+    for tid in trabalho_ids:
+        tid_s = str(tid or "")
+        try:
+            t = obter_trabalho(tid_s)
+            plano = propor_trabalho(tid_s, str(bico or "0.4"), str(objetivo or "equilibrado"), bool(usar_ia))
+            itens.append({
+                "trabalho_id": tid_s, "nome": t["nome"], "ok": True,
+                "plano_id": plano.get("plano_id"), "pode_aplicar": bool(plano.get("pode_aplicar")),
+                "bloqueios": [b.get("codigo") for b in (plano.get("bloqueios") or []) if isinstance(b, dict)],
+                "ia": (plano.get("ia") or {}).get("estado"),
+            })
+        except ErroPreparacao as e:
+            itens.append({"trabalho_id": tid_s, "ok": False, "erro": {"codigo": e.codigo, "mensagem": e.mensagem}})
+        except Exception as e:  # nunca deixar um item rebentar o lote inteiro
+            itens.append({"trabalho_id": tid_s, "ok": False,
+                          "erro": {"codigo": "erro-interno", "mensagem": f"Falha inesperada ({type(e).__name__})."}})
+    return {
+        "itens": itens, "total": len(itens), "ok": sum(1 for i in itens if i["ok"]),
+        "falhas": sum(1 for i in itens if not i["ok"]),
+        "nunca_aplicou": True,
+        "nota": "Modo lote só propõe planos; cada plano tem de ser revisto e confirmado individualmente com o SHA.",
+    }
+
+
+def comparar_planos_lado_a_lado(pid_a: str, pid_b: str) -> dict:
+    """Comparação lado a lado de dois planos (parâmetros, estado e configuração)."""
+    from motor.preparar import _BOOKKEEPING
+
+    a = carregar_plano(pid_a)
+    b = carregar_plano(pid_b)
+
+    def resumo(pl: dict) -> dict:
+        op = pl.get("opcoes") or {}
+        return {
+            "plano_id": pl.get("plano_id"), "tipo": pl.get("tipo"), "criado_em": pl.get("criado_em"),
+            "impressora": op.get("impressora"), "marca": op.get("marca"), "bico_mm": op.get("bico_mm"),
+            "objetivo": op.get("objetivo"), "suporte_variante": op.get("suporte_variante"),
+            "ia": (pl.get("ia") or {}).get("estado"), "pode_aplicar": bool(pl.get("pode_aplicar")),
+            "aplicado": bool(pl.get("aplicado_em")), "validado": bool((pl.get("validacao") or {}).get("valido")),
+            "bloqueios": [x.get("codigo") for x in (pl.get("bloqueios") or []) if isinstance(x, dict)],
+            "n_avisos": len(pl.get("avisos") or []),
+            "original_sha256": pl.get("sha256_original"),
+            "saida_3mf_sha256": pl.get("saida_3mf_sha256"),
+        }
+
+    def config(pl: dict) -> dict:
+        if pl.get("tipo") == "3mf":
+            cfg = (pl.get("_interno") or {}).get("config_final")
+            if isinstance(cfg, dict):
+                return {k: v for k, v in cfg.items() if k not in _BOOKKEEPING and k != "different_settings_to_system"}
+        ov = (pl.get("_interno") or {}).get("overrides")
+        return dict(ov) if isinstance(ov, dict) else {}
+
+    ca, cb = config(a), config(b)
+    difs = []
+    for k in sorted(set(ca) | set(cb)):
+        va, vb = ca.get(k), cb.get(k)
+        if va != vb:
+            difs.append({"chave": k, "a": va, "b": vb})
+    iguais = {
+        "tipo": a.get("tipo") == b.get("tipo"),
+        "impressora": (a.get("opcoes") or {}).get("impressora") == (b.get("opcoes") or {}).get("impressora"),
+        "bico_mm": (a.get("opcoes") or {}).get("bico_mm") == (b.get("opcoes") or {}).get("bico_mm"),
+        "objetivo": (a.get("opcoes") or {}).get("objetivo") == (b.get("opcoes") or {}).get("objetivo"),
+        "original_sha256": a.get("sha256_original") == b.get("sha256_original"),
+    }
+    return {"a": resumo(a), "b": resumo(b), "iguais": iguais,
+            "config_diferencas": difs[:300], "config_diferencas_total": len(difs)}
+
+
+def rejeitar_sugestoes_ia(pid: str, chaves=None) -> dict:
+    """Recalcula o plano de origem sem as sugestões da IA indicadas (ou sem nenhuma)."""
+    plano = carregar_plano(pid)
+    sugestoes = plano.get("ia_sugestoes")
+    if not isinstance(sugestoes, dict) or not sugestoes:
+        raise ErroPreparacao("ia-sem-sugestoes", "Este plano não tem sugestões de IA guardadas para rejeitar.")
+    if chaves is None:
+        restantes: dict = {}
+    elif isinstance(chaves, (list, tuple, set)):
+        rejeitar = {str(x) for x in chaves}
+        restantes = {k: v for k, v in sugestoes.items() if k not in rejeitar}
+    else:
+        raise ErroPreparacao("pedido-invalido", "As chaves a rejeitar têm de ser uma lista de nomes.")
+    fid = str((plano.get("ficheiro_original") or {}).get("trabalho_id") or "")
+    if not fid:
+        raise ErroPreparacao("ia-origem-desconhecida",
+                             "O plano não guarda o trabalho de origem para recalcular sem as sugestões rejeitadas.")
+    t = obter_trabalho(fid)
+    op = plano.get("opcoes") or {}
+    base = propor(t["caminho"], ler_slots(), str(op.get("bico_mm") or "0.4"),
+                  str(op.get("objetivo") or "equilibrado"),
+                  impressora=op.get("impressora") or _impressora_atual())
+    motivos = plano.get("ia_motivos") if isinstance(plano.get("ia_motivos"), dict) else {}
+    ia = {
+        "estado": "ok" if restantes else "rejeitada",
+        "ajustes": restantes,
+        "motivos": {k: v for k, v in motivos.items() if k in restantes},
+        "avisos": [], "consumo": None,
+    }
+    novo = aplicar_ia_ao_plano(base, ia)
+    novo["plano_id"] = plano["plano_id"]
+    novo["ficheiro_original"] = plano.get("ficheiro_original") or {"nome": t["nome"], "trabalho_id": fid}
+    novo["rejeicao_ia"] = {
+        "em": _agora(), "rejeitadas": sorted(set(sugestoes) - set(restantes)),
+        "restantes": sorted(restantes),
+    }
+    p, _sha = salvar_plano(novo)
+    return {"plano": _anexar_sha(novo, p), "rejeicao_ia": novo["rejeicao_ia"]}
+
+
+def backup_migracao(motivo: str = "manual") -> dict:
+    from . import migracao
+    return migracao.criar_backup_migracao(dados_dir(), str(motivo or "manual"))
+
+
+def rollback_migracao(confirmado: bool = False, backup: str | None = None) -> dict:
+    from . import migracao
+    return migracao.rollback_migracao(backup, confirmar=confirmado is True, destino=dados_dir())
 
 
 def analisar_trabalho(tid: str, bico: str, objetivo: str) -> dict:

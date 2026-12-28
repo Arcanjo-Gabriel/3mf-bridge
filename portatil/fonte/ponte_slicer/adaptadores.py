@@ -7,6 +7,8 @@ adequados a cada impressora/bico/material/objetivo. A casca do CLI está em
 
 from __future__ import annotations
 
+import json
+import os
 import re
 from datetime import date
 
@@ -111,6 +113,52 @@ def _alturas_objetivo(bico: str) -> list[str]:
         return sorted(alturas)
     except Exception:
         return []
+
+
+def catalogo_orca_configurado():
+    """Lê ``PREPARAR3MF_ORCA_MODELOS_VALIDADOS`` (JSON por marca).
+
+    Devolve ``(filtro_dict | None, erro)``:
+    - sem variável: ``(None, "")`` → usa o catálogo validado por omissão;
+    - filtro válido: subconjunto dos modelos validados de cada marca;
+    - configuração inválida: ``(None, mensagem)`` → falha fechada (sem Orca).
+    """
+    bruto = (os.environ.get("PREPARAR3MF_ORCA_MODELOS_VALIDADOS") or "").strip()
+    if not bruto:
+        return None, ""
+    try:
+        dados = json.loads(bruto)
+    except ValueError:
+        return None, "PREPARAR3MF_ORCA_MODELOS_VALIDADOS não é JSON válido; catálogo Orca fechado."
+    if not isinstance(dados, dict):
+        return None, "PREPARAR3MF_ORCA_MODELOS_VALIDADOS tem de ser um objeto JSON por marca; catálogo Orca fechado."
+    filtro: dict[str, frozenset[str]] = {}
+    for marca, lista in dados.items():
+        mid = str(marca).strip().casefold()
+        if mid not in ORCA_MODELOS_VALIDADOS:
+            return None, f"Marca Orca desconhecida na configuração do catálogo: {marca!r}; catálogo Orca fechado."
+        if not isinstance(lista, list) or not all(isinstance(x, str) and x.strip() for x in lista):
+            return None, f"A lista de modelos de {mid!r} tem de ser uma lista de nomes; catálogo Orca fechado."
+        permitidos = ORCA_MODELOS_VALIDADOS[mid]
+        invalidos = sorted({x.strip() for x in lista} - set(permitidos))
+        if invalidos:
+            return None, f"Modelos não validados para {mid!r}: {', '.join(invalidos)}; catálogo Orca fechado."
+        filtro[mid] = frozenset(x.strip() for x in lista)
+    return filtro, ""
+
+
+def modelos_validados_orca(marca_id: str | None = None):
+    """Modelos Orca oferecidos (catálogo por omissão ou filtro configurado; falha fechada)."""
+    filtro, erro = catalogo_orca_configurado()
+    if erro:
+        return frozenset() if marca_id is not None else {}
+    if filtro is None:
+        base = ORCA_MODELOS_VALIDADOS
+    else:
+        base = {mid: filtro.get(mid, modelos) for mid, modelos in ORCA_MODELOS_VALIDADOS.items()}
+    if marca_id is not None:
+        return base.get(str(marca_id), frozenset())
+    return base
 
 
 def _bambu_ranking_processo(nome: str, camada: str) -> int:
@@ -418,7 +466,7 @@ def listar_impressoras(marca=None, store: PresetStore | None = None) -> list[dic
     if m.backend == "orca-slicer":
         if store.exe is None or store.data is None or store.erro_carga:
             return []
-        modelos = ORCA_MODELOS_VALIDADOS.get(m.id, frozenset())
+        modelos = modelos_validados_orca(m.id)
         if not modelos:
             return []
         objetivos = None
@@ -573,6 +621,10 @@ def status_marcas() -> list[dict]:
         if m.backend == "orca-slicer":
             st["disponivel"] = bool(store.exe) and not bool(store.erro_carga)
             st["slicer_pode_fatiar"] = bool(store.exe) and not bool(store.erro_carga)
+            _filtro, erro_catalogo = catalogo_orca_configurado()
+            st["catalogo_orca_configurado"] = bool((os.environ.get("PREPARAR3MF_ORCA_MODELOS_VALIDADOS") or "").strip())
+            st["catalogo_orca_erro"] = erro_catalogo
+            st["modelos_validados"] = sorted(modelos_validados_orca(m.id))
         else:
             st["disponivel"] = bool(store.exe) if not m.bundled else True
         st["impressoras"] = [x["id"] for x in listar_impressoras(m.id, store)]

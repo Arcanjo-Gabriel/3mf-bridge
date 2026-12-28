@@ -66,7 +66,8 @@ def executar(pedido: dict) -> dict:
         from .divisao import planear_corte
         return planear_corte(
             pedido.get("caminho", ""), pedido.get("eixo") or "z",
-            float(pedido.get("posicao_mm")), pedido.get("conectores"), pedido.get("bico") or "0.4")
+            pedido.get("posicao_mm"), pedido.get("conectores"), pedido.get("bico") or "0.4",
+            cortes=pedido.get("cortes"))
     raise ErroPreparacao("acao-desconhecida", f"Ação desconhecida: {acao!r}. Nada foi alterado.")
 
 

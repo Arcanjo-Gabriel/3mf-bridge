@@ -2,7 +2,7 @@
 
 **English** | [Português](README.pt.md)
 
-Preparar 3MF **0.6.0 (revision 6)** is a local tool for getting `.3mf` and `.stl` files ready for 3D
+Preparar 3MF **0.7.0 (revision 7)** is a local tool for getting `.3mf` and `.stl` files ready for 3D
 printers. It supports **Anycubic** through official profiles from Anycubic Slicer Next (bundled copies
 are used as a fallback; the default is the Kobra S1 Max Combo with ACE 2 Pro) and **Bambu Lab**
 through official profiles from a local Bambu Studio installation. It also supports **Creality**,
@@ -24,11 +24,12 @@ project. Slicing the final job and printing are actions you take in the slicer.
 
 ## Download
 
-The latest published prebuilt packages are v0.6.0 (revision 6), available on the
+The latest **published** prebuilt packages are still v0.6.0 (revision 6), available on the
 [GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.6.0): a Windows
-x64 ZIP, a Linux x64 AppImage and tar, and `SHA256SUMS.txt`. The release notes list the SHA-256
-hashes. The packages do not include user data. The previous v0.5.0 (revision 5) release remains
-available on its own release page.
+x64 ZIP, a Linux x64 AppImage and tar, and `SHA256SUMS.txt`. Version 0.7.0 (revision 7) is prepared
+locally and has not been published yet. The release notes list the SHA-256 hashes. The packages do
+not include user data. The previous v0.5.0 (revision 5) release remains available on its own release
+page.
 
 ## Documentation languages
 
@@ -61,13 +62,24 @@ and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) rem
   tree/organic and normal supports at 30° and 45°; tree/organic at 30° on the build plate only; and
   tree/organic at 30° without a support interface) with the brand slicer CLI and its official
   profiles, without modifying them. If the model does not fit, or the overhang suggests excessive
-  support, the app explains why and suggests rotating and/or cutting. A user-chosen X/Y/Z plane
-  produces two watertight/manifold parts; optional pin/hole connectors have explicit radial
-  clearance, conservative defaults and wall-thickness checks. STL and simple unpainted 3MF are
-  accepted; painted or multi-object 3MF are blocked with a clear explanation. Applying a split needs
+  support, the app explains why and suggests rotating and/or cutting. Axis-aligned (X/Y/Z) or
+  oblique planes can be combined in a sequence of up to 6 cuts (up to 12 watertight/manifold
+  fragments); connectors can be pin/hole, dovetail, L-fit, magnet pockets or blind screw/insert
+  pockets, with presets, explicit clearance and wall-thickness checks. STL, simple 3MF and single-part
+  painted/multicolour 3MF are accepted; multi-object/composite 3MF or files with modifiers/negative
+  parts are blocked with a clear explanation. Applying a split needs
   explicit confirmation, creates a new output folder, prepares each part's 3MF and validates/slices
   each part in the brand slicer before **Open in slicer** becomes available. The original is never
   changed. Connector fit depends on nozzle, filament and calibration and needs a physical test.
+  Time and filament comparisons read slicer metadata before and after the configuration block,
+  including OrcaSlicer's trailing metadata.
+- **Reports and workflow tools.** Splits and normal preparation plans have a local printable report in
+  HTML and a minimal PDF (parameters, printer/profile names, warnings, SHA-256 hashes and a manual
+  print checklist); splits also show an isometric SVG preview with connector markers. History stores
+  work presets, searches plans, plans several loaded files in batch (plans only; never applies or
+  prints), compares two plans side by side (configuration and metadata) and lists AI suggestions for
+  individual or full rejection. Data migration is versioned (schema 3) with automatic configuration
+  backups and a confirmed rollback. Press `/` to focus search or `?` for the shortcut help.
 - **Rules and calibrations.** You can edit rules for objectives and conservative safety limits.
   Accepted calibrations (temperature, flow ratio, volumetric flow, pressure advance) are kept per
   spool and apply to the selected printer and brand, material and nozzle; older calibrations without
@@ -167,22 +179,42 @@ tree/organic at 30° on the build plate only; and tree/organic at 30° with no s
 Official profiles are read from the installed slicer and are never written.
 
 For a cut, choose **axis X/Y/Z** and the position in mm relative to the model's bounding box (the
-suggested plane can be loaded with one click). Optional joining connectors have a count, pin
-diameter, radial clearance and pin depth; conservative defaults are 2 connectors, Ø3.0 mm pin,
-0.20 mm radial clearance (Ø3.4 mm hole) and 3.0 mm depth. The app adds a little extra depth to the
-hole and refuses or shortens connectors that would pierce a thin local wall. Clearance is radial and
-explicit; the connector geometry is built into watertight caps so each part remains a closed manifold.
-The split keeps the cut geometry's scale and orientation. Only STL and simple 3MF with a single
-unpainted mesh are accepted for cutting; painted/coloured or composite 3MF are blocked until their
-attributes can be preserved with validation.
+suggested plane can be loaded with one click), or specify an arbitrary plane normal (oblique cut).
+**Additional cuts** are applied sequentially to every current part the plane crosses: parallel cuts
+split a model into several fragments and perpendicular cuts split it in both directions (for example
+X=10 and X=20 give 3 parts; X and Y give 4). Limits are 6 planes and 12 fragments, and each new cut
+surface gets its own connectors. Connector types are pin/hole (default), dovetail, L-fit, magnet
+pockets and blind screw/insert pockets, with presets for PLA/PETG pins, 8 mm dovetail, 4 mm L-fit,
+Ø6×2 mm magnets and M3 inserts. Conservative defaults are 2 connectors, Ø3.0 mm pin, 0.20 mm radial
+clearance (Ø3.4 mm hole) and 3.0 mm depth. Pins, dovetails and L-fits add a little extra depth to
+the hole; magnets and screw/insert pockets are blind pockets on both sides (not a through-hole). The
+app refuses or shortens connectors that would pierce a thin local wall. Clearance is explicit; the
+connector geometry is built into watertight caps so each part remains a closed manifold. The split
+keeps the cut geometry's scale and orientation. STL, simple 3MF and **single-part painted/multicolour
+3MF** are accepted for cutting: per-triangle paint attributes (for example `paint_color`) are carried
+over to original and clipped triangles, and the rest of the package (official/user settings, filament
+colours, custom per-layer G-code and plate metadata) is copied into each fragment (only the mesh,
+placement transforms and plate bounding box are adapted; painted fragments are lowered to Z=0 for
+slicing with the Z offset recorded). New cut
+faces and connector geometry get no paint attribute, so they use the object's base material/extruder;
+review and repaint them in the slicer. Multi-object/composite 3MF, modifiers/negative parts, multiple
+instances or vertex-level attributes are blocked with a clear explanation because they cannot be
+preserved safely.
 
-**Plan cut** only previews the two parts (volume, dimensions, manifold/watertight checks, connector
-roles and clearances). **Confirm and apply cut** asks for an explicit confirmation, creates a fresh
-folder under `dados/saidas/`, writes each part as STL and simple geometry 3MF, prepares each part's
-3MF with the official profiles and the chosen/automatic support variant, and runs the real slicing
-validation per part. **Open in slicer** is enabled per part only after that part's structural and
-slicing validation passes and its output hash still matches. **Revalidate parts** repeats the
-validation. Nothing is ever printed or sent to a printer.
+**Plan cut** only previews the fragments (volume, dimensions, manifold/watertight checks, connector
+roles and clearances) and the sequence of cut planes. **Confirm and apply cut** asks for an explicit
+confirmation, creates a fresh folder under `dados/saidas/`, writes each part as STL and simple
+geometry 3MF, prepares each part's 3MF with the official profiles and the chosen/automatic support
+variant, and runs the real slicing validation per part. **Open in slicer** is enabled per part only
+after that part's structural and slicing validation passes and its output hash still matches.
+**Revalidate parts** repeats the validation. Nothing is ever printed or sent to a printer.
+
+The split panel shows a **local 3D preview** (isometric SVG of the fragments, coloured per
+fragment, with connector markers) and links to a **printable preparation report** in HTML (with
+print-to-PDF CSS) and PDF. The report lists parameters, printer/profile names, cut planes and
+connectors, warnings, SHA-256 hashes (original, plan, prepared and painted files), per-part
+validation and a manual print checklist. Normal preparation plans have the same HTML/PDF report.
+Everything is generated locally; nothing is uploaded.
 
 The connector fit, support removal and joint strength are not guaranteed by geometry. Print a small
 sample and test connector fit, support removal and joint strength with your nozzle, filament and
@@ -197,6 +229,18 @@ Open **Advanced > AI**, pick a provider, enter a model and a valid API key, then
 API keys live only in the local vault: DPAPI on Windows; on Linux, encryption derived from the
 machine ID and user ID, not a graphical keyring. Keys are never returned by the API, shown in the UI,
 written to plans or logs, or sent to a harness. Without a key, rule-based planning works as usual.
+Each AI suggestion is stored with its reason in the plan; the history panel lists them and lets you
+reject an individual suggestion or all of them, recalculating the same plan without the rejected
+values. Real provider calls only happen after you save a key; the automated tests use mocked
+responses unless a key supplied by the user is present.
+
+**Workflow tools.** The History panel stores work presets (printer, nozzle, objective), supports
+searching plans (`/` focuses the search box), batch planning of several loaded files (plans only;
+never applies or prints), side-by-side comparison of two plans and per-suggestion AI rejection.
+Data migration is versioned (schema 3) with automatic configuration backups under
+`dados/backups/migracao/` and a confirmed rollback (`POST /api/migracao/rollback` with
+`confirmado: true`). Press `?` anywhere outside a text field to show the keyboard shortcuts.
+
 
 ### Building packages
 
@@ -230,6 +274,7 @@ build machine needs PyInstaller and `mcp`; the packaged GUI and MCP are self-con
 | `PREPARAR3MF_BAMBU_DATA` / `BAMBU_STUDIO_DATA` | Explicit Bambu Studio profile-data directory |
 | `PREPARAR3MF_ORCA_EXE` / `ORCA_SLICER_EXE` | Explicit OrcaSlicer executable path (per-brand `PREPARAR3MF_CREALITY_EXE`, `PREPARAR3MF_PRUSA_EXE`, `PREPARAR3MF_ELEGOO_EXE` and `PREPARAR3MF_VORON_EXE` also work) |
 | `PREPARAR3MF_ORCA_PROFILES` | Explicit OrcaSlicer profile directory containing the vendor `*.opc` packages (read-only) |
+| `PREPARAR3MF_ORCA_MODELOS_VALIDADOS` | Optional JSON object restricting an OrcaSlicer brand to a subset of the validated model names (for example `{"creality": ["Creality K2 Pro"]}`). Invalid JSON, an unknown brand or an unvalidated model make the Orca catalogue fail closed (no Orca printers are offered). |
 | `PREPARAR3MF_IGNORAR_SLICER=1` | Do not detect/use either slicer CLI (structural-only mode; useful for unit tests) |
 | `APPIMAGETOOL`, `APPIMAGE_RUNTIME` | Build-time paths for AppImage packaging |
 | `PREPARAR3MF_PLUGIN_DIR` | Optional explicit DSH plugin directory |
@@ -245,7 +290,7 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-The full suite (203 tests) passed on Windows with Python 3.12.10, Anycubic Slicer Next 2.0.0.7,
+The full suite (234 tests) passed on Windows with Python 3.12.10, Anycubic Slicer Next 2.0.0.7,
 Bambu Studio 02.09.02.65 and OrcaSlicer 2.5.5. Its headless integration tests require the matching
 slicer CLI and official profiles; `test_marcas.py` and `test_orca.py` skip their real slicer tests
 when the corresponding installation is absent and use synthetic fixtures for the adapter logic in
@@ -263,11 +308,12 @@ PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_idiom
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_marcas.py
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_orca.py
 PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_divisao_suportes.py
+PREPARAR3MF_IGNORAR_SLICER=1 python -m unittest discover -s testes -p test_fase5.py
 ```
 
-GitHub Actions runs the static checks and this Slicer-free subset on Ubuntu. The slicing integration
-tests are not part of CI because GitHub-hosted runners do not have Anycubic Slicer Next, Bambu
-Studio or OrcaSlicer installed.
+GitHub Actions runs the static checks and this Slicer-free subset on Ubuntu and Windows using a
+matrix. The slicing integration tests are not part of CI because GitHub-hosted runners do not have
+Anycubic Slicer Next, Bambu Studio or OrcaSlicer installed.
 
 Static checks:
 
@@ -322,12 +368,21 @@ catalogue fails closed for unrecognised format versions or incomplete inheritanc
 
 Support preparation and splitting have been validated with the real Anycubic Slicer Next CLI on the
 Anycubic Kobra S1 Max (0.4 mm) and with Bambu Studio 02.09.02.65 on the Bambu Lab A1 (0.4 mm):
-geometry cuts (box, cylinder and STL), pin/hole clearance and volume checks, manifold/watertight
-checks, real support-variant comparisons and per-part validation were exercised. The geometry checks
-are topological (edges, orientation and vertex fans); they do not prove the absence of every
-self-intersection in arbitrary meshes. Connector fit, removal of supports and strength of the joint
-need physical testing and remain human acceptance items. A single axis-aligned cut per operation and
-unpainted STL/simple 3MF input are the deliberately limited scope of this release.
+geometry cuts (box, cylinder, oblique planes, multi-fragment sequences and STL), connector types
+(pin/hole, dovetail, L-fit, magnet and screw pockets) with clearance/volume checks,
+manifold/watertight checks, real support-variant comparisons and per-part validation were exercised;
+painted/multicolour 3MF splitting was validated with the Bambu Lab A1 (0.4 mm) preserving paint
+attributes, custom per-layer G-code and settings, with new cut faces left to the base material.
+The geometry checks are topological (edges, orientation and vertex fans); they do not prove the
+absence of every self-intersection in arbitrary meshes. Connector fit, removal of supports and
+strength of the joint need physical testing and remain human acceptance items. Multi-object/composite
+3MF and modifiers remain blocked.
+
+The split preview is a static isometric SVG; meshes larger than 9000 triangles per part are sampled
+by their largest triangles. The PDF report is minimal (Helvetica/Windows-1252, vector preview, no
+images). Batch mode only proposes plans; side-by-side comparison covers plan metadata/configuration
+rather than a two-model 3MF preview. Composite/multi-object 3MF and files with modifiers remain
+blocked. No `.deb`/`.rpm` packages or integrated updater are included.
 
 Linux builds have run under WSL and Fedora. Testing on physical Fedora or Nobara hardware with Slicer
 Next installed is still something the community can help with.

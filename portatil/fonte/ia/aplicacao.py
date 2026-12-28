@@ -111,6 +111,8 @@ def aplicar_ia_ao_plano(plano: dict, ia: dict) -> dict:
     """Devolve um plano novo com a proposta da IA validada aplicada por cima do base."""
     plano = copy.deepcopy(plano)
     plano["ia"] = _meta_ia(ia)
+    plano["ia_sugestoes"] = copy.deepcopy(ia.get("ajustes") or {})
+    plano["ia_motivos"] = copy.deepcopy(ia.get("motivos") or {})
     ctx = contexto_ia(plano)
     if ia.get("estado") != "ok" or not ia.get("ajustes"):
         _acrescentar_avisos(plano, ia, [], {})
@@ -311,5 +313,7 @@ def aplicar_ia_ao_plano(plano: dict, ia: dict) -> dict:
     ia_meta["alteracoes_propostas"] = mudancas
     ia_meta["ignorados_calibracao"] = ignorados
     plano["ia"] = ia_meta
+    plano["ia_sugestoes"] = copy.deepcopy(ia.get("ajustes") or {})
+    plano["ia_motivos"] = copy.deepcopy(ia.get("motivos") or {})
     _acrescentar_avisos(plano, ia, ignorados, mudancas)
     return plano

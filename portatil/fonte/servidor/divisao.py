@@ -20,10 +20,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from motor import impressoras
+from motor import VERSAO
 from motor.caminhos import dados_dir
-from motor.divisao import analisar_corte, normalizar_conectores
+from motor.divisao import (
+    analisar_corte, normalizar_conectores, normalizar_corte, normalizar_cortes, presets_conectores,
+)
 from motor.erros import ErroPreparacao
-from motor.malha import escrever_3mf, escrever_stl, ler_malha, validar_malha
+from motor.malha import Malha, caixa, escrever_3mf, escrever_stl, ler_malha, validar_malha
+from motor.pintura3mf import escrever_fragmento_3mf, ler_3mf_divisivel
+from motor.relatorio_prep import (
+    agora_iso, html_relatorio, pdf_relatorio, preview_dados, svg_de_preview,
+)
 from motor.preparar import _sha_file, _escrever_json, aplicar, propor, validar
 from motor.suportes import (
     ANGULO_PADRAO, comparar_suportes, diagnosticar_suportes, variantes_suporte,
@@ -80,6 +87,32 @@ def _anexar_sha(plano: dict) -> dict:
     return pub
 
 
+def _assinatura_geometria(corte: dict | None) -> list[tuple]:
+    out = []
+    for p in (corte or {}).get("partes") or []:
+        dims = p.get("dimensoes_mm") or {}
+        out.append((round(float(p.get("volume_mm3") or 0), 2),
+                    tuple(round(float(dims.get(k) or 0), 2) for k in ("x", "y", "z"))))
+    return out
+
+
+def _mesma_geometria(novo: dict, planeado: dict | None) -> bool:
+    """Compara a geometria reexecutada com a do plano (nº de cortes, partes, volumes e caixas)."""
+    sa, sb = _assinatura_geometria(novo), _assinatura_geometria(planeado)
+    if len(sa) != len(sb):
+        return False
+    if len(novo.get("cortes") or []) != len((planeado or {}).get("cortes") or []):
+        return False
+    if len(sa) < 2:
+        return False
+    for x, y in zip(sa, sb):
+        if abs(x[0] - y[0]) > 0.05:
+            return False
+        if any(abs(i - j) > 0.02 for i, j in zip(x[1], y[1])):
+            return False
+    return True
+
+
 def _variante_por_id(vid: str) -> dict:
     for v in variantes_suporte():
         if v["id"] == vid:
@@ -126,10 +159,6 @@ def planear(dados: dict) -> dict:
     bico = str(dados.get("bico_mm") or "0.4")
     objetivo = str(dados.get("objetivo") or "funcional")
     eixo = str(dados.get("eixo") or "z").strip().lower()
-    try:
-        posicao = float(str(dados.get("posicao_mm")).replace(",", "."))
-    except (TypeError, ValueError) as e:
-        raise ErroPreparacao("corte-invalido", "Indica a posição do plano de corte em mm.") from e
     conectores = dados.get("conectores")
     if conectores is None:
         conectores = {"ativo": False}
@@ -141,7 +170,19 @@ def planear(dados: dict) -> dict:
     suporte_variante = str(dados.get("suporte_variante") or "auto").strip()
     if suporte_variante not in ("auto", "perfil"):
         _variante_por_id(suporte_variante)  # valida; lança se desconhecida
-    res = analisar_corte(str(caminho), eixo, posicao, con_norm if con_norm.get("ativo") else {"ativo": False}, bico)
+    cortes_dados = dados.get("cortes")
+    if cortes_dados is not None:
+        # Vários planos (alinhados ou oblíquos) e/ou mais de dois fragmentos.
+        cortes_norm = normalizar_cortes(cortes_dados, conectores_padrao=con_norm)
+        res = analisar_corte(str(caminho), None, None, None, bico, cortes=cortes_norm)
+    else:
+        try:
+            posicao = float(str(dados.get("posicao_mm")).replace(",", "."))
+        except (TypeError, ValueError) as e:
+            raise ErroPreparacao("corte-invalido", "Indica a posição do plano de corte em mm.") from e
+        con_in = con_norm if con_norm.get("ativo") else {"ativo": False}
+        res = analisar_corte(str(caminho), eixo, posicao, con_in, bico)
+        cortes_norm = [normalizar_corte({"eixo": eixo, "posicao_mm": posicao, "conectores": con_in})]
     if _sha_file(caminho) != sha_antes:
         raise ErroPreparacao("original-alterado", "O ficheiro original mudou durante o planeamento do corte; nada foi guardado.")
     resultado = res["resultado"]
@@ -150,9 +191,12 @@ def planear(dados: dict) -> dict:
     marca_id = diag.get("marca_id") or impressoras.marca_id(impressora)
     mi = impressoras.marca_info(marca_id)
     base_imp = impressoras.base_slicer(impressora) or impressoras.IMPRESSORA_PADRAO
+    slots = servico.ler_slots()
+    material_slot = next((str(s.get("material") or "").strip() for s in slots
+                          if isinstance(s, dict) and str(s.get("material") or "").strip()), "")
     did = _ID()
     plano = {
-        "schema": 1, "divisao_id": did, "tipo": "divisao", "criado_em": _AGORA(), "atualizado_em": _AGORA(),
+        "schema": 2, "divisao_id": did, "tipo": "divisao", "criado_em": _AGORA(), "atualizado_em": _AGORA(),
         "pode_aplicar": True, "requer_confirmacao": True,
         "estado": "planeado",
         "trabalho": {"trabalho_id": t["trabalho_id"], "nome": t["nome"]},
@@ -161,10 +205,13 @@ def planear(dados: dict) -> dict:
             "eixo": resultado["eixo"], "posicao_mm": resultado["posicao_relativa_mm"],
             "posicao_absoluta_mm": resultado["posicao_absoluta_mm"],
             "conectores": con_norm, "bico_mm": bico, "objetivo": objetivo,
+            "cortes": cortes_norm, "multiplo": bool(resultado.get("multiplo")),
+            "presets_conectores": presets_conectores(material_slot),
+            "pintura": resultado.get("pintura"),
             "impressora": base_imp, "impressora_rotulo": impressoras.rotulo(base_imp),
             "marca_id": marca_id, "marca": mi["nome"], "backend": mi["backend"], "slicer": mi["slicer"],
             "suporte_variante": suporte_variante, "angulo_suporte_graus": angulo,
-            "slots": servico.ler_slots(),
+            "slots": slots,
         },
         "corte": resultado,
         "diagnostico": diag,
@@ -257,10 +304,17 @@ def aplicar_divisao(dados: dict) -> dict:
     slots = op.get("slots") or servico.ler_slots()
     con = op.get("conectores") or {"ativo": False}
     # Reexecuta o corte em memória (determinístico) e confirma que não houve deriva.
-    res = analisar_corte(str(caminho), op.get("eixo") or "z", float(op.get("posicao_mm")), con, bico)
+    cortes_op = op.get("cortes")
+    if cortes_op:
+        res = analisar_corte(str(caminho), None, None, None, bico, cortes=cortes_op)
+    else:
+        res = analisar_corte(str(caminho), op.get("eixo") or "z", float(op.get("posicao_mm")), con, bico)
     resultado = res["resultado"]
-    if abs(float(resultado.get("posicao_relativa_mm", -1)) - float(op.get("posicao_mm", -2))) > 1e-3:
+    if not _mesma_geometria(resultado, plano.get("corte")):
         raise ErroPreparacao("corte-instavel", "O corte não é reprodutível com os mesmos parâmetros; nada foi guardado.")
+    origem_meta = resultado.get("origem") or {}
+    pintura_origem = bool(origem_meta.get("pintura"))
+    gcode_origem = bool(origem_meta.get("gcode_personalizado_preservado"))
     run = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     final_dir = (dados_dir() / "saidas" / did / run).resolve()
     final_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -279,9 +333,34 @@ def aplicar_divisao(dados: dict) -> dict:
             nome = f"parte_{i}"
             stl = stage / f"{nome}.stl"
             info_parte = resultado["partes"][i - 1]
+            entrada_parte = stl
+            pintado_path = None
+            deslocamento_mesa = None
+            if pintura_origem:
+                pintado_path = stage / f"{nome}_pintado.3mf"
+                # O Bambu Studio recusa fatiar objetos 3MF fora da mesa: baixar
+                # o fragmento para Z=0 mantendo XY e orientação. O deslocamento
+                # fica registado na parte e o STL mantém as coordenadas do corte.
+                (_, _, z0), _ = caixa(malha)
+                if abs(z0) > 1e-9:
+                    malha_pint = Malha([(p[0], p[1], p[2] - z0) for p in malha.vertices],
+                                       list(malha.triangulos), malha.atributos)
+                    deslocamento_mesa = [0.0, 0.0, round(-z0, 4)]
+                else:
+                    malha_pint = malha
+                escrever_fragmento_3mf(caminho, malha_pint, pintado_path)
+                volta, _meta_volta = ler_3mf_divisivel(pintado_path)
+                val_volta = validar_malha(volta)
+                if (not val_volta["valida"]
+                        or abs(float(val_volta["volume_mm3"]) - float(info_parte.get("volume_mm3") or 0)) > 0.05):
+                    raise ErroPreparacao(
+                        "fragmento-3mf-inconsistente",
+                        f"O fragmento 3MF pintado da {nome} não reproduz a geometria cortada válida; nada foi aplicado.",
+                    )
+                entrada_parte = pintado_path
             diag = diagnosticar_suportes(str(stl), bico, objetivo, impressora, angulo_suporte_graus=float(op.get("angulo_suporte_graus", ANGULO_PADRAO)))
             var_id, var_motivo, var_overrides = _variante_para_parte(str(op.get("suporte_variante") or "auto"), diag)
-            plano_parte = propor(str(stl), slots, bico, objetivo, impressora=impressora)
+            plano_parte = propor(str(entrada_parte), slots, bico, objetivo, impressora=impressora)
             if not plano_parte.get("pode_aplicar"):
                 bloco = (plano_parte.get("bloqueios") or [{}])[0]
                 raise ErroPreparacao("parte-bloqueada", f"A {nome} não pôde ser preparada: {bloco.get('mensagem') or 'o plano tem bloqueios'}. Nada foi aplicado.")
@@ -293,7 +372,10 @@ def aplicar_divisao(dados: dict) -> dict:
             plano_parte["variante_suportes_motivo"] = var_motivo
             plano_parte["divisao"] = {"divisao_id": did, "parte": i, "eixo": resultado["eixo"],
                                       "posicao_relativa_mm": resultado["posicao_relativa_mm"],
-                                      "papel_conectores": info_parte.get("papel_conectores")}
+                                      "papel_conectores": info_parte.get("papel_conectores"),
+                                      "papeis_conectores": info_parte.get("papeis_conectores"),
+                                      "pintura_preservada": pintura_origem,
+                                      "cortes": resultado.get("cortes"), "multiplo": resultado.get("multiplo")}
             pp = planos_dir / f"{nome}.json"
             pp.write_text(json.dumps(plano_parte, ensure_ascii=False, indent=2), encoding="utf-8")
             saida_parte = stage / nome
@@ -328,6 +410,12 @@ def aplicar_divisao(dados: dict) -> dict:
                 "dimensoes_mm": info_parte.get("dimensoes_mm"), "caixa_mm": info_parte.get("caixa_mm"),
                 "volume_mm3": info_parte.get("volume_mm3"),
                 "papel_conectores": info_parte.get("papel_conectores"),
+                "papeis_conectores": info_parte.get("papeis_conectores"),
+                "pintura_preservada": bool(pintura_origem),
+                "atributos_pintura": sum(1 for a in (malha.atributos or []) if a),
+                "gcode_personalizado_preservado": bool(gcode_origem),
+                **({"arquivo_3mf_pintado": f"{nome}_pintado.3mf"} if pintura_origem else {}),
+                **({"deslocamento_para_mesa_mm": deslocamento_mesa} if deslocamento_mesa else {}),
                 "validacao_geometrica": info_parte.get("validacao"),
                 "stl": f"{nome}.stl", "geometria_3mf": f"{nome}_geometria.3mf",
                 "plano_parte": f"{nome}/plano_parte.json",
@@ -352,13 +440,17 @@ def aplicar_divisao(dados: dict) -> dict:
                 k: resultado.get(k) for k in (
                     "eixo", "posicao_relativa_mm", "posicao_absoluta_mm", "caixa_original_mm",
                     "dimensoes_originais_mm", "partes", "conectores", "volume_original_mm3",
-                    "soma_volumes_partes_mm3", "avisos", "nota", "garantia",
+                    "soma_volumes_partes_mm3", "avisos", "nota", "garantia", "cortes", "multiplo",
+                    "origem", "pintura",
                 )
             },
             "partes": partes_info,
             "resumo": {},
             "avisos": list(dict.fromkeys(
                 [a.get("mensagem") for a in resultado.get("avisos", []) if isinstance(a, dict)] +
+                (["Pintura/multicor preservada nos triângulos originais e subdivididos; as novas faces de corte (tampas e conectores) usam o material/extrusor base do objeto e devem ser revistas/pintadas no slicer."] if pintura_origem else []) +
+                (["O G-code personalizado por camada do 3MF original foi preservado; confirma no slicer que continua adequado a cada parte."] if gcode_origem else []) +
+                (["Os fragmentos de 3MF pintado são baixados para a mesa (Z=0) mantendo XY e a orientação, para o slicer os conseguir fatiar; o deslocamento em Z está registado em cada parte."] if pintura_origem else []) +
                 ["Encaixe dos conectores, remoção de suportes e resistência da união exigem teste físico; os valores são sugestões do slicer."]
             )),
             "verificacoes_humanas": [
@@ -381,14 +473,14 @@ def aplicar_divisao(dados: dict) -> dict:
             pp_final = final_dir / p.get("plano_parte", f"parte_{p['indice']}/plano_parte.json")
             try:
                 pj = json.loads(pp_final.read_text(encoding="utf-8"))
-                pj["caminho_entrada"] = str(final_dir / f"parte_{p['indice']}.stl")
+                pj["caminho_entrada"] = str(final_dir / Path(str(pj.get("caminho_entrada") or f"parte_{p['indice']}.stl")).name)
                 pj["pasta_saida"] = str(final_dir / f"parte_{p['indice']}")
                 pp_final.write_text(json.dumps(pj, ensure_ascii=False, indent=2), encoding="utf-8")
             except (OSError, ValueError):
                 pass
         # Atualizar caminhos absolutos na memória e guardar o estado.
         for p in partes_info:
-            for chave in ("stl", "geometria_3mf", "plano_parte", "arquivo_3mf", "relatorio_preparacao"):
+            for chave in ("stl", "geometria_3mf", "arquivo_3mf_pintado", "plano_parte", "arquivo_3mf", "relatorio_preparacao"):
                 if p.get(chave):
                     p[f"{chave}_relativo"] = p[chave]
                     p[chave] = str(final_dir / p[chave])
@@ -475,7 +567,7 @@ def abrir_parte(dados: dict) -> dict:
     try:
         indice = int(dados.get("parte") or 0)
     except (TypeError, ValueError) as e:
-        raise ErroPreparacao("parte-invalida", "Indica a parte a abrir (1 ou 2).") from e
+        raise ErroPreparacao("parte-invalida", "Indica a parte a abrir (1, 2, …).") from e
     plano = _ler_divisao(did)
     if plano.get("estado") != "aplicado":
         raise ErroPreparacao("nao-aplicado", "Aplica primeiro a divisão; ainda não há peças para abrir.")
@@ -500,22 +592,188 @@ def abrir_parte(dados: dict) -> dict:
     return {"abertura": res, "divisao": _anexar_sha(plano)}
 
 
-def listar(limite: int = 30) -> list[dict]:
+def listar(limite: int = 30, q: str | None = None) -> list[dict]:
     d = _dir_divisoes()
     itens = []
-    for p in sorted(d.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True)[:max(1, min(100, int(limite or 30)))]:
+    limite = max(1, min(100, int(limite or 30)))
+    consulta = str(q or "").strip().casefold()
+    for p in sorted(d.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
         try:
             pl = json.loads(p.read_text(encoding="utf-8"))
             if not isinstance(pl, dict) or pl.get("tipo") != "divisao":
                 continue
-            itens.append({
+            item = {
                 "divisao_id": pl.get("divisao_id"), "criado_em": pl.get("criado_em"),
                 "atualizado_em": pl.get("atualizado_em"), "estado": pl.get("estado"),
                 "nome_ficheiro": (pl.get("trabalho") or {}).get("nome", ""),
                 "eixo": (pl.get("opcoes") or {}).get("eixo"), "posicao_mm": (pl.get("opcoes") or {}).get("posicao_mm"),
                 "marca": (pl.get("opcoes") or {}).get("marca"), "suporte_variante": (pl.get("opcoes") or {}).get("suporte_variante"),
                 "validado": bool((pl.get("resumo") or {}).get("todas_validadas")),
-            })
+                "partes": len(pl.get("partes") or []), "multiplo": bool((pl.get("opcoes") or {}).get("multiplo")),
+            }
+            if consulta:
+                alvo = " ".join(str(item.get(k) or "") for k in (
+                    "nome_ficheiro", "divisao_id", "eixo", "marca", "estado",
+                    "suporte_variante", "criado_em", "posicao_mm")).casefold()
+                if consulta not in alvo:
+                    continue
+            itens.append(item)
+            if len(itens) >= limite:
+                break
         except (OSError, ValueError):
             continue
     return itens
+
+
+# ---- preview 3D local e relatório de preparação ----------------------------
+
+def _reexecutar_corte_plano(plano: dict):
+    caminho = Path(plano.get("caminho_entrada") or "")
+    if not caminho.is_file():
+        raise ErroPreparacao("original-desapareceu", "O ficheiro original já não está disponível para o preview/relatório.")
+    if _sha_file(caminho) != plano.get("sha256_original"):
+        raise ErroPreparacao("original-alterado", "O ficheiro original mudou desde o planeamento; o preview/relatório não é gerado.")
+    op = plano.get("opcoes") or {}
+    bico = str(op.get("bico_mm") or "0.4")
+    con = op.get("conectores") or {"ativo": False}
+    cortes_op = op.get("cortes")
+    if cortes_op:
+        res = analisar_corte(str(caminho), None, None, None, bico, cortes=cortes_op)
+    else:
+        res = analisar_corte(str(caminho), op.get("eixo") or "z", float(op.get("posicao_mm")), con, bico)
+    return res["resultado"], res["malhas"]
+
+
+def preview(did: str) -> dict:
+    """Preview 3D local (SVG + dados) das partes/encaixes do plano de divisão."""
+    plano = _ler_divisao(did)
+    resultado, malhas = _reexecutar_corte_plano(plano)
+    dados = preview_dados(resultado, malhas)
+    return {
+        "svg": svg_de_preview(dados), "largura": dados["largura"], "altura": dados["altura"],
+        "partes": dados["partes"], "marcadores": dados["marcadores"],
+        "pintura": resultado.get("pintura"),
+    }
+
+
+def _contexto_relatorio(plano: dict, sha_plano: str, resultado: dict, preview=None) -> dict:
+    op = plano.get("opcoes") or {}
+    fonte = plano.get("fonte") or {}
+    partes_aplicadas = plano.get("partes") or []
+    rel_div = None
+    if plano.get("relatorio") and Path(plano["relatorio"]).is_file():
+        try:
+            rel_div = json.loads(Path(plano["relatorio"]).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            rel_div = None
+    partes = []
+    if partes_aplicadas:
+        for p in partes_aplicadas:
+            val = p.get("validacao") or {}
+            partes.append({
+                "indice": p.get("indice"), "papel": p.get("papel_conectores"),
+                "dimensoes_mm": p.get("dimensoes_mm"), "volume_mm3": p.get("volume_mm3"),
+                "validado": val.get("valido") is True, "tempo_s": p.get("tempo_s"),
+                "material_g": p.get("material_g"),
+                "arquivo_3mf": p.get("arquivo_3mf_relativo") or p.get("arquivo_3mf"),
+            })
+    else:
+        for p in resultado.get("partes") or []:
+            partes.append({
+                "indice": p.get("indice"), "papel": p.get("papel_conectores"),
+                "dimensoes_mm": p.get("dimensoes_mm"), "volume_mm3": p.get("volume_mm3"),
+                "validado": bool((p.get("validacao") or {}).get("valida")),
+                "tempo_s": None, "material_g": None,
+            })
+    cortes_ctx = []
+    for c in resultado.get("cortes") or []:
+        ci = c.get("conectores") or {}
+        cortes_ctx.append({
+            "indice": c.get("indice"), "eixo": c.get("eixo"),
+            "posicao_absoluta_mm": c.get("posicao_absoluta_mm"), "normal": c.get("normal"),
+            "tipo_conector": (ci.get("opcoes") or {}).get("tipo") if ci.get("aplicados") else None,
+            "aplicados": bool(ci.get("aplicados")),
+        })
+    hashes = [
+        ("SHA-256 do ficheiro original", plano.get("sha256_original")),
+        ("SHA-256 do plano de divisão", sha_plano),
+    ]
+    for p in partes_aplicadas:
+        if p.get("arquivo_3mf_sha256"):
+            hashes.append((f"SHA-256 3MF preparado — parte {p.get('indice')}", p["arquivo_3mf_sha256"]))
+        for chave, rot in (("arquivo_3mf_pintado", "3MF pintado do fragmento"), ("stl", "STL do fragmento")):
+            cam = p.get(chave)
+            if cam and Path(cam).is_file():
+                try:
+                    hashes.append((f"SHA-256 {rot} — parte {p.get('indice')}", _sha_file(Path(cam))))
+                except OSError:
+                    pass
+    identificacao = [
+        ("Divisão", plano.get("divisao_id")),
+        ("Trabalho / ficheiro", (plano.get("trabalho") or {}).get("nome") or Path(str(plano.get("caminho_entrada") or "")).name),
+        ("Estado", plano.get("estado")),
+        ("Criado em", plano.get("criado_em")),
+        ("Aplicado em", plano.get("aplicado_em") or "—"),
+        ("Pasta de saída", plano.get("pasta_saida") or "—"),
+    ]
+    parametros = [
+        ("Marca", op.get("marca")), ("Impressora", op.get("impressora_rotulo") or op.get("impressora")),
+        ("Bico", f"{op.get('bico_mm')} mm"), ("Objetivo", op.get("objetivo")),
+        ("Suporte candidato", op.get("suporte_variante")),
+        ("Ângulo de saliência", f"{op.get('angulo_suporte_graus')}°"),
+        ("Planos de corte", len(op.get("cortes") or []) or 1),
+        ("Fragmentos", len(partes)),
+        ("Pintura/multicor", "sim — preservada onde seguro" if (resultado.get("pintura") or {}).get("presente") else "não"),
+        ("Ligação à impressora", "nenhuma — nunca imprime nem envia para a impressora"),
+    ]
+    perfis = [
+        ("Tipo de perfis", fonte.get("tipo")), ("Slicer", fonte.get("slicer") or op.get("slicer")),
+        ("Origem dos perfis", fonte.get("fonte_perfis") or "—"),
+        ("Máquina", fonte.get("maquina") or op.get("impressora")),
+        ("Processo", fonte.get("processo") or "—"),
+        ("Filamentos", ", ".join(fonte.get("filamentos") or []) or "—"),
+    ]
+    for p in partes_aplicadas:
+        fat = ((p.get("validacao") or {}).get("fatiamento") or {})
+        if fat.get("printer"):
+            perfis.append((f"Perfis fatiados — parte {p.get('indice')}",
+                           f"{fat.get('printer')} · {fat.get('process')} · {fat.get('filaments')}"))
+    avisos = []
+    for a in list(plano.get("avisos") or []) + list(resultado.get("avisos") or []):
+        if isinstance(a, dict) and a.get("mensagem") and a["mensagem"] not in avisos:
+            avisos.append(a["mensagem"])
+    if rel_div and isinstance(rel_div.get("avisos"), list):
+        for a in rel_div["avisos"]:
+            if isinstance(a, str) and a not in avisos:
+                avisos.append(a)
+    checklist = [
+        "Confirmar que o ficheiro original não foi alterado (SHA-256 acima).",
+        "Abrir cada parte validada no slicer da marca e confirmar a orientação, a primeira camada e os suportes.",
+        "Imprimir uma amostra pequena e testar fisicamente a folga/encaixe dos conectores com este bico, filamento e calibração.",
+        "Confirmar a resistência da união antes de usar a peça final.",
+        "Em 3MF pintado/multicor, confirmar que a pintura original foi preservada e rever/pintar as novas faces de corte.",
+        "Em 3MF com G-code personalizado, confirmar que as pausas/trocas de cor continuam corretas em cada parte.",
+        "Confirmar que nada foi impresso nem enviado para a impressora por esta aplicação.",
+    ]
+    return {
+        "titulo": "Relatório de preparação — divisão",
+        "subtitulo": f"{(plano.get('trabalho') or {}).get('nome') or Path(str(plano.get('caminho_entrada') or '')).name} · {len(partes)} parte(s)",
+        "gerado_em": agora_iso(), "versao_app": VERSAO,
+        "identificacao": identificacao, "parametros": parametros, "perfis": perfis,
+        "cortes": cortes_ctx, "partes": partes, "hashes": hashes,
+        "avisos": avisos, "checklist": checklist, "preview": preview,
+    }
+
+
+def relatorio_preparacao(did: str, formato: str = "html"):
+    """Relatório HTML/PDF imprimível da preparação (parâmetros, perfis, hashes, checklist)."""
+    plano = _ler_divisao(did)
+    sha_plano = _sha_file(_caminho_divisao(did))
+    resultado, malhas = _reexecutar_corte_plano(plano)
+    preview_d = preview_dados(resultado, malhas, largura=720, altura=480) if malhas else None
+    ctx = _contexto_relatorio(plano, sha_plano, resultado, preview_d)
+    if str(formato).lower() == "pdf":
+        nome = f"relatorio_divisao_{did[:8]}.pdf"
+        return pdf_relatorio(ctx, preview_d), "application/pdf", nome
+    nome = f"relatorio_divisao_{did[:8]}.html"
+    return html_relatorio(ctx, preview_d), "text/html; charset=utf-8", nome

@@ -35,21 +35,34 @@ _FATOR_UNIDADE = {
 class Malha:
     vertices: list[tuple[float, float, float]]
     triangulos: list[tuple[int, int, int]]
+    # Atributos 3MF por triângulo (ex.: paint_color), alinhados a ``triangulos``.
+    # ``None`` significa malha sem atributos (STL/simple 3MF).
+    atributos: list[dict[str, str] | None] | None = None
 
     def copia(self) -> "Malha":
-        return Malha(list(self.vertices), list(self.triangulos))
+        attrs = None
+        if self.atributos is not None:
+            attrs = [dict(a) if isinstance(a, dict) else None for a in self.atributos]
+        return Malha(list(self.vertices), list(self.triangulos), attrs)
 
 
 def _chave(p: tuple[float, float, float], casas: int = CASAS_PADRAO) -> tuple[float, float, float]:
     return (round(float(p[0]), casas), round(float(p[1]), casas), round(float(p[2]), casas))
 
 
-def normalizar(vertices, triangulos, casas: int = CASAS_PADRAO) -> Malha:
+def normalizar(vertices, triangulos, casas: int = CASAS_PADRAO, atributos=None,
+               area_minima: float = 1e-18) -> Malha:
     """Solda vértices por coordenada, remove triângulos degenerados e compacta."""
     indice: dict[tuple[float, float, float], int] = {}
     novos_vertices: list[tuple[float, float, float]] = []
     novos_tris: list[tuple[int, int, int]] = []
-    for tri in triangulos:
+    usar_attrs = atributos is not None
+    novos_attrs: list[dict[str, str] | None] = []
+    for ordem, tri in enumerate(triangulos):
+        attr = None
+        if usar_attrs:
+            origem_attr = atributos[ordem] if ordem < len(atributos) else None
+            attr = dict(origem_attr) if isinstance(origem_attr, dict) else None
         try:
             i, j, k = int(tri[0]), int(tri[1]), int(tri[2])
         except (TypeError, ValueError, IndexError):
@@ -76,9 +89,11 @@ def normalizar(vertices, triangulos, casas: int = CASAS_PADRAO) -> Malha:
         ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
         vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
         nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-        if nx * nx + ny * ny + nz * nz <= 1e-18:
+        if nx * nx + ny * ny + nz * nz <= area_minima:
             continue
         novos_tris.append((face[0], face[1], face[2]))
+        if usar_attrs:
+            novos_attrs.append(attr)
     # Remover vértices não usados.
     usados: dict[int, int] = {}
     compactos: list[tuple[float, float, float]] = []
@@ -91,7 +106,8 @@ def normalizar(vertices, triangulos, casas: int = CASAS_PADRAO) -> Malha:
                 compactos.append(novos_vertices[v])
             ff.append(usados[v])
         faces.append((ff[0], ff[1], ff[2]))
-    return Malha(compactos, faces)
+    attrs_final = novos_attrs if (usar_attrs and any(a is not None for a in novos_attrs)) else None
+    return Malha(compactos, faces, attrs_final)
 
 
 def caixa(malha: Malha):
@@ -106,7 +122,8 @@ def caixa(malha: Malha):
 def centrar_na_base(malha: Malha) -> Malha:
     """Devolve uma cópia com Z mínimo em 0 (usada para analisar orientações)."""
     (x0, y0, z0), _ = caixa(malha)
-    return Malha([(p[0] - x0, p[1] - y0, p[2] - z0) for p in malha.vertices], list(malha.triangulos))
+    return Malha([(p[0] - x0, p[1] - y0, p[2] - z0) for p in malha.vertices], list(malha.triangulos),
+                 malha.atributos)
 
 
 def transformar(malha: Malha, matriz: list[list[float]] | tuple[tuple[float, ...], ...]) -> Malha:
@@ -119,7 +136,7 @@ def transformar(malha: Malha, matriz: list[list[float]] | tuple[tuple[float, ...
             r1[0] * x + r1[1] * y + r1[2] * z,
             r2[0] * x + r2[1] * y + r2[2] * z,
         ))
-    return normalizar(out, malha.triangulos)
+    return normalizar(out, malha.triangulos, atributos=malha.atributos)
 
 
 def area_triangulo(a, b, c) -> float:
@@ -487,7 +504,8 @@ def ler_3mf_simples(caminho: str | Path) -> tuple[Malha, dict]:
 
 
 def ler_3mf(caminho: str | Path) -> tuple[Malha, dict]:
-    return ler_3mf_simples(caminho)
+    from .pintura3mf import ler_3mf_divisivel
+    return ler_3mf_divisivel(caminho)
 
 
 def ler_malha(caminho: str | Path) -> tuple[Malha, dict]:
@@ -496,7 +514,8 @@ def ler_malha(caminho: str | Path) -> tuple[Malha, dict]:
     if ext == ".stl":
         return ler_stl(path), {"tipo": "stl", "pintura": False, "cores": False}
     if ext == ".3mf":
-        return ler_3mf_simples(path)
+        from .pintura3mf import ler_3mf_divisivel
+        return ler_3mf_divisivel(path)
     raise ErroPreparacao("extensao-nao-suportada", "A divisão só aceita .stl ou .3mf simples.")
 
 
@@ -545,7 +564,7 @@ def modelo_3mf_xml(malha: Malha, nome: str = "parte") -> str:
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
-        '<metadata name="Application">Preparar 3MF 0.6.0</metadata>'
+        '<metadata name="Application">Preparar 3MF 0.7.0</metadata>'
         f'<resources><object id="1" type="model" name="{escape(nome)}"><mesh>'
         f"<vertices>{vertices}</vertices><triangles>{triangulos}</triangles>"
         "</mesh></object></resources>"

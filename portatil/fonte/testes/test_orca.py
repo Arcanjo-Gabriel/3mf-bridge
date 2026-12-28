@@ -21,6 +21,8 @@ from ambiente import preparar_ambiente  # noqa: E402
 preparar_ambiente("p3mf-orca-")
 
 from motor import impressoras  # noqa: E402
+from motor.comparacao import _gramas, _resumo, _segundos, comparar_plano  # noqa: E402
+from motor.erros import ErroPreparacao  # noqa: E402
 from motor.regras import obter_regras  # noqa: E402
 from ponte_slicer import adaptadores, cli, orca_opc  # noqa: E402
 from ponte_slicer.catalogo import PresetStore  # noqa: E402
@@ -170,10 +172,25 @@ class LeituraOrcaOPC(unittest.TestCase):
 
     def test_versao_desconhecida_falha_fechado(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-opc-ver-") as d:
-            arq = Path(d) / "Creality.opc"
-            arq.write_bytes(b"ZCRO" + struct.pack("<I", 99) + b"\0" * 80)
-            with self.assertRaises(orca_opc.ErroOPC):
-                orca_opc.perfis_orca(Path(d), "Creality")
+            for versao in (0, 1, 3, 99):
+                arq = Path(d) / "Creality.opc"
+                arq.write_bytes(b"ZCRO" + struct.pack("<I", versao) + b"\0" * 80)
+                with self.assertRaises(orca_opc.ErroOPC) as cm:
+                    orca_opc.perfis_orca(Path(d), "Creality")
+                self.assertIn(f"Versão de OPC não suportada: {versao}", str(cm.exception))
+
+    def test_biblioteca_de_filamentos_com_versao_futura_falha_fechado(self):
+        with tempfile.TemporaryDirectory(prefix="p3mf-opc-lib-") as d:
+            raiz = Path(d)
+            _pacote(raiz / "Creality.opc", [
+                _registo("Marca Teste 0.4 nozzle", "machine/Marca Teste 0.4 nozzle.json",
+                         {"printer_model": "Marca Teste", "nozzle_diameter": [0.4]}),
+            ])
+            (raiz / "OrcaFilamentLibrary.opc").write_bytes(
+                b"ZCRO" + struct.pack("<I", 3) + b"\0" * 80)
+            with self.assertRaises(orca_opc.ErroOPC) as cm:
+                orca_opc.perfis_orca(raiz, "Creality")
+            self.assertIn("Versão de OPC não suportada: 3", str(cm.exception))
 
     def test_heranca_em_falta_falha_fechado(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-opc-pai-") as d:
@@ -216,6 +233,161 @@ class CatalogoOrcaSintetico(unittest.TestCase):
                 with self.assertRaises(LookupError):
                     adaptadores.nomes_perfis("creality", "Marca Teste", "0.4", "PLA+", "0.20")
                 self.assertEqual(impressoras.listar_disponiveis()[0]["id"], "Anycubic Kobra S1 Max")
+
+    def test_perfis_em_falta_falha_fechado(self):
+        with tempfile.TemporaryDirectory(prefix="p3mf-orca-falta-") as d:
+            raiz = Path(d)
+            vazia = raiz / "profiles"
+            vazia.mkdir()
+            exe = raiz / "OrcaSlicer.exe"
+            exe.write_bytes(b"fake")
+            env = {
+                "PREPARAR3MF_ORCA_PROFILES": str(vazia),
+                "PREPARAR3MF_CREALITY_EXE": str(exe),
+            }
+            with patch.dict(os.environ, env, clear=False), \
+                    patch("ponte_slicer.marcas._orca_exe_candidates", return_value=[exe]):
+                os.environ.pop("PREPARAR3MF_IGNORAR_SLICER", None)
+                os.environ.pop("PREPARAR3MF_ORCA_EXE", None)
+                os.environ.pop("ORCA_SLICER_EXE", None)
+                store = PresetStore("creality")
+                self.assertIsNotNone(store.exe)
+                self.assertIsNone(store.data)
+                self.assertEqual(sum(len(v) for v in store.presets.values()), 0)
+                with self.assertRaises(LookupError):
+                    adaptadores.nomes_perfis("creality", "Creality K2 Plus", "0.4", "PLA", "0.20")
+                self.assertIsNone(adaptadores.filamento_para("creality", "Creality K2 Plus", "0.4", "PLA"))
+                with self.assertRaises(ErroPreparacao) as cm:
+                    cli.gerar_projeto_oficial(
+                        "Creality K2 Plus 0.4 nozzle",
+                        "0.20mm Standard @Creality K2 Plus 0.4 nozzle",
+                        ["CR-PLA @K2 Plus-all"], modelo=RAIZ / "amostras" / "cubo.stl",
+                        output_dir=raiz / "out", output_name="falta", marca="creality")
+                self.assertEqual(cm.exception.codigo, "perfil-oficial-indisponivel")
+
+    def test_catalogo_orca_configuravel_e_falha_fechada(self):
+        with tempfile.TemporaryDirectory(prefix="p3mf-orca-cfg-") as d:
+            raiz = Path(d)
+            perfis = _perfis_sinteticos(raiz)
+            exe = raiz / "OrcaSlicer.exe"
+            exe.write_bytes(b"fake")
+            base_env = {
+                "PREPARAR3MF_ORCA_PROFILES": str(perfis),
+                "PREPARAR3MF_CREALITY_EXE": str(exe),
+            }
+            with patch.dict(adaptadores.ORCA_MODELOS_VALIDADOS, {"creality": frozenset({"Marca Teste"})}):
+                with patch.dict(os.environ, {**base_env, "PREPARAR3MF_ORCA_MODELOS_VALIDADOS":
+                                             '{"creality": ["Marca Teste"]}'}, clear=False):
+                    os.environ.pop("PREPARAR3MF_IGNORAR_SLICER", None)
+                    os.environ.pop("PREPARAR3MF_ORCA_EXE", None)
+                    os.environ.pop("ORCA_SLICER_EXE", None)
+                    self.assertEqual([x["id"] for x in impressoras.listar_disponiveis(marca="creality")],
+                                     ["Marca Teste"])
+                with patch.dict(os.environ, {**base_env, "PREPARAR3MF_ORCA_MODELOS_VALIDADOS":
+                                             '{"creality": []}'}, clear=False):
+                    self.assertEqual(impressoras.listar_disponiveis(marca="creality"), [])
+                with patch.dict(os.environ, {**base_env, "PREPARAR3MF_ORCA_MODELOS_VALIDADOS":
+                                             '{"creality": ["Outro Modelo"]}'}, clear=False):
+                    self.assertEqual(impressoras.listar_disponiveis(marca="creality"), [])
+                    _filtro, erro = adaptadores.catalogo_orca_configurado()
+                    self.assertIn("não validados", erro)
+                with patch.dict(os.environ, {**base_env, "PREPARAR3MF_ORCA_MODELOS_VALIDADOS":
+                                             'nao-json'}, clear=False):
+                    self.assertEqual(impressoras.listar_disponiveis(marca="creality"), [])
+                    _filtro, erro = adaptadores.catalogo_orca_configurado()
+                    self.assertIn("JSON válido", erro)
+                    self.assertFalse(adaptadores.dentro_do_catalogo("Marca Teste", "creality"))
+                with patch.dict(os.environ, {**base_env, "PREPARAR3MF_ORCA_MODELOS_VALIDADOS":
+                                             '{"marca-inexistente": []}'}, clear=False):
+                    self.assertEqual(impressoras.listar_disponiveis(marca="creality"), [])
+                    _filtro, erro = adaptadores.catalogo_orca_configurado()
+                    self.assertIn("desconhecida", erro)
+
+    def test_versao_futura_do_opc_falha_fechado_no_catalogo(self):
+        with tempfile.TemporaryDirectory(prefix="p3mf-orca-futuro-") as d:
+            raiz = Path(d)
+            perfis = raiz / "profiles"
+            perfis.mkdir()
+            exe = raiz / "OrcaSlicer.exe"
+            exe.write_bytes(b"fake")
+            _pacote(perfis / "Creality.opc", [], versao=3)
+            env = {
+                "PREPARAR3MF_ORCA_PROFILES": str(perfis),
+                "PREPARAR3MF_CREALITY_EXE": str(exe),
+            }
+            with patch.dict(os.environ, env, clear=False):
+                os.environ.pop("PREPARAR3MF_IGNORAR_SLICER", None)
+                os.environ.pop("PREPARAR3MF_ORCA_EXE", None)
+                os.environ.pop("ORCA_SLICER_EXE", None)
+                store = PresetStore("creality")
+                self.assertIsNotNone(store.exe)
+                self.assertIn("Versão de OPC não suportada: 3", store.erro_carga)
+                self.assertEqual(sum(len(v) for v in store.presets.values()), 0)
+                with self.assertRaises(LookupError) as cm:
+                    adaptadores.nomes_perfis("creality", "Creality K2 Pro", "0.4", "PLA", "0.20")
+                self.assertIn("Versão de OPC não suportada", str(cm.exception))
+                with self.assertRaises(ErroPreparacao) as cm:
+                    cli.gerar_projeto_oficial(
+                        "Creality K2 Pro 0.4 nozzle",
+                        "0.20mm Standard @Creality K2 Pro 0.4 nozzle",
+                        ["CR-PLA @K2 Pro-all"], modelo=RAIZ / "amostras" / "cubo.stl",
+                        output_dir=raiz / "out", output_name="futuro", marca="creality")
+                self.assertEqual(cm.exception.codigo, "perfil-oficial-indisponivel")
+
+
+class GcodeOrcaSintetico(unittest.TestCase):
+    def test_metadados_depois_do_bloco_de_configuracao(self):
+        """Regressão: o OrcaSlicer escreve tempo/consumo depois de CONFIG_BLOCK_END."""
+        with tempfile.TemporaryDirectory(prefix="p3mf-gcode-orca-") as d:
+            p = Path(d) / "plate_1.gcode"
+            p.write_text(
+                "; HEADER_BLOCK_START\n"
+                "; generated by OrcaSlicer 2.5.5\n"
+                "; total layer number: 100\n"
+                "; HEADER_BLOCK_END\n"
+                "G1 X0 Y0 E1\n"
+                "; CONFIG_BLOCK_START\n"
+                "; printer_settings_id = Creality K2 Plus 0.4 nozzle\n"
+                "; print_settings_id = 0.20mm Standard @Creality K2 Plus 0.4 nozzle\n"
+                "; filament_settings_id = CR-PLA @K2 Plus-all\n"
+                "; filament_type = PLA\n"
+                "; layer_height = 0.2\n"
+                "; filament used [g] = 999.99\n"
+                "; estimated printing time (normal mode) = 99h 99m 99s\n"
+                "; CONFIG_BLOCK_END\n"
+                "; filament used [mm] = 1287.61\n"
+                "; filament used [cm3] = 3.10\n"
+                "; filament used [g] = 3.84\n"
+                "; filament cost = 0.07\n"
+                "; total filament used [g] = 3.84\n"
+                "; total filament cost = 0.07\n"
+                "; total layers count = 100\n"
+                "; estimated printing time (normal mode) = 9m 4s\n"
+                "; estimated first layer printing time (normal mode) = 43s\n",
+                encoding="utf-8",
+            )
+            st = cli.gcode_stats(p)
+            self.assertEqual(st["time_normal"], "9m 4s")
+            self.assertEqual(st["filament_g"], "3.84")
+            self.assertEqual(st["filament_mm"], "1287.61")
+            self.assertEqual(st["filament_cost"], "0.07")
+            self.assertEqual(st["layers"], 100)
+            self.assertEqual(st["first_layer_time"], "43s")
+            self.assertEqual(st["printer"], "Creality K2 Plus 0.4 nozzle")
+            self.assertEqual(st["process"], "0.20mm Standard @Creality K2 Plus 0.4 nozzle")
+            self.assertEqual(st["filament"], "CR-PLA @K2 Plus-all")
+            self.assertEqual(st["filament_type"], "PLA")
+            self.assertEqual(st["layer_height"], 0.2)
+
+    def test_resumo_da_comparacao_soma_varios_filamentos(self):
+        r = _resumo(
+            [{"time_normal": "9m 4s", "filament_g": "2.50, 1.00", "layers": 100}], "OrcaSlicer")
+        self.assertEqual(_segundos("9m 4s"), 544.0)
+        self.assertEqual(_gramas("2.50, 1.00"), 3.5)
+        self.assertEqual(r["tempo_s"], 544.0)
+        self.assertEqual(r["consumo_g"], 3.5)
+        self.assertEqual(r["camadas"], 100)
+        self.assertIn("OrcaSlicer", r["fonte"])
 
 
 def _orca_real() -> bool:
@@ -265,15 +437,40 @@ class OrcaSlicerReal(unittest.TestCase):
                             self.assertTrue(nomes["filamento"])
                     self.assertIsNone(adaptadores.filamento_para(mid, item["id"], bico, "PLA+"))
 
+    def test_pla_plus_bloqueado_em_todas_as_marcas_orca(self):
+        from motor.preparar import propor
+
+        slots = [{"nome": "preto", "marca": "X", "cor": "#000000", "material": "PLA+"}]
+        for mid, modelo, bico in (
+            ("creality", "Creality K2 Pro", "0.4"),
+            ("voron", "Voron Trident 300", "0.4"),
+            ("voron", "Voron Trident 300", "0.6"),
+            ("prusa", "Prusa MK4", "0.4"),
+        ):
+            self.assertIsNone(adaptadores.filamento_para(mid, modelo, bico, "PLA+"))
+            camada = "0.20" if bico == "0.4" else "0.30"
+            with self.assertRaises(LookupError) as cm:
+                adaptadores.nomes_perfis(mid, modelo, bico, "PLA+", camada)
+            self.assertIn("PLA+", str(cm.exception))
+            p = propor(str(RAIZ / "amostras" / "cubo.stl"), slots, bico, "equilibrado", impressora=modelo)
+            self.assertFalse(p.get("pode_aplicar"), (mid, modelo, bico))
+            self.assertTrue(any(b.get("codigo") == "perfis-indisponiveis" for b in p.get("bloqueios", [])),
+                            (mid, modelo, bico, p.get("bloqueios")))
+
     def test_fatiamento_real_representativo(self):
         casos = [
             ("creality", "Creality K2 Plus", "0.4", "PLA", "0.20"),
             ("creality", "Creality K2 Plus", "0.6", "PLA", "0.30"),
+            ("creality", "Creality K2 Pro", "0.4", "PLA", "0.20"),
+            ("creality", "Creality K2 Pro", "0.6", "PETG", "0.30"),
             ("elegoo", "Elegoo Centauri Carbon", "0.4", "PLA", "0.20"),
             ("elegoo", "Elegoo Centauri Carbon", "0.6", "PLA", "0.30"),
             ("prusa", "Prusa MK4", "0.4", "PLA", "0.20"),
+            ("prusa", "Prusa MK4", "0.4", "PETG", "0.20"),
             ("voron", "Voron 2.4 350", "0.4", "PLA", "0.20"),
             ("voron", "Voron 2.4 350", "0.6", "PLA", "0.30"),
+            ("voron", "Voron Trident 300", "0.4", "PLA", "0.20"),
+            ("voron", "Voron Trident 300", "0.6", "PETG", "0.30"),
         ]
         modelo = RAIZ / "amostras" / "cubo.stl"
         with tempfile.TemporaryDirectory(prefix="p3mf-orca-real-") as d:
@@ -285,7 +482,33 @@ class OrcaSlicerReal(unittest.TestCase):
                 )
                 self.assertTrue(res.get("ok"), (mid, base, bico, res))
                 self.assertTrue(res.get("plates"), (mid, base, bico))
-                self.assertGreaterEqual(res["plates"][0].get("layers", 0), 1)
+                plate = res["plates"][0]
+                self.assertGreaterEqual(plate.get("layers", 0), 1)
+                # Regressão: tempo/consumo no OrcaSlicer ficam depois do
+                # CONFIG_BLOCK_END e têm de ser extraídos do G-code.
+                self.assertTrue(plate.get("time_normal"), (mid, base, bico, material, plate))
+                self.assertGreater(_segundos(plate["time_normal"]) or 0, 0)
+                self.assertIsNotNone(plate.get("filament_g"), (mid, base, bico, material, plate))
+                self.assertGreater(_gramas(plate["filament_g"]) or 0, 0)
+                self.assertEqual(res.get("slicer_nome"), "OrcaSlicer")
+
+    def test_comparacao_real_antes_depois_orca(self):
+        from motor.preparar import propor
+
+        slots = [{"nome": "preto", "marca": "X", "cor": "#000000", "material": "PLA"}]
+        plano = propor(str(RAIZ / "amostras" / "cubo.stl"), slots, "0.4", "equilibrado",
+                       impressora="Creality K2 Pro")
+        self.assertTrue(plano.get("pode_aplicar"), plano.get("bloqueios"))
+        comp = comparar_plano(plano)
+        self.assertTrue(comp.get("disponivel"), comp.get("motivo"))
+        self.assertTrue(comp.get("executado"))
+        for lado in ("antes", "depois"):
+            self.assertGreater(comp[lado]["tempo_s"], 0, (lado, comp[lado]))
+            self.assertIsNotNone(comp[lado]["consumo_g"], (lado, comp[lado]))
+            self.assertGreater(comp[lado]["consumo_g"], 0, (lado, comp[lado]))
+            self.assertIn("OrcaSlicer", comp[lado]["fonte"])
+        self.assertIsNotNone(comp["diferenca"]["tempo_s"]["valor"])
+        self.assertIsNotNone(comp["diferenca"]["consumo_g"]["valor"])
 
 
 if __name__ == "__main__":

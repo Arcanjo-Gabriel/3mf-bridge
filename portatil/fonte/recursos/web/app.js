@@ -1,6 +1,6 @@
 'use strict';
 
-/* Preparar 3MF 0.6.0 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
+/* Preparar 3MF 0.7.0 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => Array.from(raiz.querySelectorAll(sel));
@@ -53,7 +53,8 @@ const estado = {
     construido: false, aba: 'slots', origem: null, paineis: {}, carregados: {}, cargas: {},
     slotsDraft: null, slotsSujo: false, regrasSujo: false, iaSujo: false, maquinaSujo: false,
     calibDirty: false, precisaAtualizarCalib: false,
-    historico: { planos: [], selecionado: null, plano: null, carregando: false, erro: null },
+    historico: { planos: [], selecionado: null, plano: null, carregando: false, erro: null,
+      busca: '', presets: [], trabalhos: [], comparacaoLado: null },
     ligacoes: null, ligacoesErro: null, ligacoesTestando: null, ligacoesResultados: {},
     ligacoesMensagem: null, ligacoesTrabalhando: null,
     dados: null, dadosErro: null,
@@ -1067,7 +1068,7 @@ async function carregarInicial() {
       estado.migracao = (mig && mig.migracao) || {};
     } catch (e) { /* a nota de migração é acessória */ }
     const versao = $('#rodape-versao');
-    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.6.0'}`;
+    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.7.0'}`;
     ajustarObjetivoSeNecessario();
     estado.wizard = { iniciado: false, passo: 1 };
     if (!assistenteConcluido()) iniciarWizard(1);
@@ -4763,9 +4764,13 @@ async function carregarPainelHistorico(painel) {
   const token = iniciarCargaAba('historico');
   mostrarCarregandoPainel(painel, 'A carregar o histórico…');
   try {
-    const resp = await api('GET', '/api/planos');
+    const busca = String((estado.avancado.historico && estado.avancado.historico.busca) || '').trim();
+    const resp = await api('GET', `/api/planos${busca ? `?q=${encodeURIComponent(busca)}` : ''}`);
     if (!cargaAbaValida('historico', token)) return;
     const planos = Array.isArray(resp.planos) ? resp.planos : [];
+    const respPresets = await api('GET', '/api/presets').catch(() => ({ presets: [] }));
+    const respTrabalhos = await api('GET', '/api/trabalhos').catch(() => ({ trabalhos: [] }));
+    if (!cargaAbaValida('historico', token)) return;
     let selecionado = estado.avancado.historico.selecionado;
     if (selecionado && !planos.some((p) => p.plano_id === selecionado)) selecionado = null;
     let plano = null;
@@ -4780,7 +4785,12 @@ async function carregarPainelHistorico(painel) {
         erroDetalhe = e;
       }
     }
-    estado.avancado.historico = { planos, selecionado, plano, carregando: false, erro: erroDetalhe };
+    estado.avancado.historico = {
+      planos, selecionado, plano, carregando: false, erro: erroDetalhe, busca,
+      presets: Array.isArray(respPresets.presets) ? respPresets.presets : [],
+      trabalhos: Array.isArray(respTrabalhos.trabalhos) ? respTrabalhos.trabalhos : [],
+      comparacaoLado: (estado.avancado.historico && estado.avancado.historico.comparacaoLado) || null,
+    };
     renderPainelHistorico(painel);
   } catch (e) {
     if (!cargaAbaValida('historico', token)) return;
@@ -4857,6 +4867,229 @@ function blocoValidacaoHistorico(plano) {
   return caixa;
 }
 
+function blocoSugestoesIA(plano, painel) {
+  const sug = plano && plano.ia_sugestoes && typeof plano.ia_sugestoes === 'object' ? plano.ia_sugestoes : null;
+  if (!sug || !Object.keys(sug).length) return null;
+  const bloco = h('div', { class: 'ia-sugestoes' }, h('h5', {}, 'Sugestões da IA'),
+    h('p', { class: 'nota' }, 'Rejeita sugestões individualmente ou todas; o plano é recalculado sem elas e mantém o mesmo identificador.'));
+  const rejeitar = async (chaves) => {
+    ocupado(true, 'A recalcular o plano sem as sugestões rejeitadas…');
+    try {
+      const corpo = chaves ? { plano_id: plano.plano_id, chaves } : { plano_id: plano.plano_id };
+      const resp = await api('POST', '/api/ia/rejeitar', corpo);
+      estado.avancado.historico.plano = resp.plano || estado.avancado.historico.plano;
+      toast('Plano recalculado sem as sugestões indicadas.', 'ok', 4200);
+      await carregarPainelHistorico(painel);
+    } catch (e) {
+      mostrarErro(e, { contexto: 'historico' });
+    } finally {
+      ocupado(false);
+    }
+  };
+  for (const k of Object.keys(sug)) {
+    const btn = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button' }, `Rejeitar ${k}`);
+    btn.addEventListener('click', () => rejeitar([k]));
+    bloco.append(h('div', { class: 'linha-sugestao' }, h('span', {}, `${k}: ${JSON.stringify(sug[k])}`), btn));
+  }
+  const btnTodas = h('button', { class: 'btn btn-fantasma btn-pequeno', type: 'button' }, 'Rejeitar todas as sugestões da IA');
+  btnTodas.addEventListener('click', () => rejeitar(null));
+  bloco.append(btnTodas);
+  return bloco;
+}
+
+function blocoGestaoHistorico(hist, painel) {
+  const bloco = h('div', { class: 'historico-gestao' });
+  const inpBusca = h('input', { id: 'hist-busca', type: 'search',
+    placeholder: 'Pesquisar por ficheiro, marca, objetivo…', value: String(hist.busca || ''),
+    'aria-label': 'Pesquisar no histórico de planos' });
+  let temporizador = null;
+  inpBusca.addEventListener('input', () => {
+    clearTimeout(temporizador);
+    temporizador = setTimeout(() => {
+      estado.avancado.historico.busca = inpBusca.value;
+      carregarPainelHistorico(painel);
+    }, 350);
+  });
+  bloco.append(h('div', { class: 'campo' }, h('label', { for: 'hist-busca' }, 'Pesquisar no histórico'), inpBusca));
+
+  const presets = Array.isArray(hist.presets) ? hist.presets : [];
+  const blocoP = h('div', { class: 'historico-presets' }, h('h4', {}, 'Presets de trabalho'));
+  if (!presets.length) {
+    blocoP.append(h('p', { class: 'nota' }, 'Ainda não há presets guardados. Guarda a impressora, o bico e o objetivo atuais para os reutilizar.'));
+  }
+  for (const pr of presets) {
+    const op = pr.opcoes || {};
+    const btnUsar = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button' }, 'Usar');
+    btnUsar.addEventListener('click', async () => {
+      ocupado(true, 'A aplicar o preset…');
+      try {
+        const payload = {};
+        if (op.impressora) payload.impressora = op.impressora;
+        if (op.bico_mm) payload.bico_mm = op.bico_mm;
+        if (typeof marcaAtualId === 'function') payload.marca = marcaAtualId();
+        if (op.objetivo) estado.objetivo = op.objetivo;
+        const resp = await api('POST', '/api/assistente', payload);
+        estado.assistente = resp;
+        toast(`Preset «${pr.nome}» aplicado.`, 'ok', 4200);
+        await carregarPainelHistorico(painel);
+      } catch (e) {
+        mostrarErro(e, { contexto: 'historico' });
+      } finally {
+        ocupado(false);
+      }
+    });
+    const btnRem = h('button', { class: 'btn btn-fantasma btn-pequeno', type: 'button' }, 'Remover');
+    btnRem.addEventListener('click', async () => {
+      try {
+        await api('POST', '/api/presets/remover', { id: pr.id });
+        toast('Preset removido.', 'ok', 3000);
+        await carregarPainelHistorico(painel);
+      } catch (e) {
+        mostrarErro(e, { contexto: 'historico' });
+      }
+    });
+    blocoP.append(h('div', { class: 'linha-preset' },
+      h('span', {}, `${pr.nome} · ${op.impressora || 'impressora atual'} · ${op.bico_mm || '0.4'} mm · ${op.objetivo || '—'}`),
+      btnUsar, btnRem));
+  }
+  const inpNome = h('input', { id: 'hist-preset-nome', type: 'text', placeholder: 'Nome do preset', 'aria-label': 'Nome do novo preset' });
+  const btnGuardarPreset = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button' }, 'Guardar definições atuais');
+  btnGuardarPreset.addEventListener('click', async () => {
+    const nome = inpNome.value.trim();
+    if (!nome) { toast('Indica um nome para o preset.', 'aviso', 3200); inpNome.focus(); return; }
+    const a = (estado.assistente && estado.assistente.assistente) || {};
+    const d = (estado.assistente && estado.assistente.deteccao) || {};
+    try {
+      await api('POST', '/api/presets', { nome, opcoes: {
+        impressora: a.impressora_id || d.impressora_id || '',
+        bico_mm: a.bico_mm || bicoAssistente(), objetivo: estado.objetivo || 'equilibrado',
+      } });
+      toast('Preset guardado.', 'ok', 3200);
+      await carregarPainelHistorico(painel);
+    } catch (e) {
+      mostrarErro(e, { contexto: 'historico' });
+    }
+  });
+  blocoP.append(h('div', { class: 'operacao-linha' }, inpNome, btnGuardarPreset));
+  bloco.append(blocoP);
+
+  const blocoC = h('div', { class: 'historico-comparar' }, h('h4', {}, 'Comparação lado a lado'));
+  const opts = (hist.planos || []).map((p) => h('option', { value: p.plano_id },
+    `${(p.nome_ficheiro || String(p.plano_id).slice(0, 8))} · ${p.objetivo || ''} · ${p.bico_mm || ''} mm`));
+  const selA = h('select', { id: 'hist-comp-a', 'aria-label': 'Plano A' }, h('option', { value: '' }, 'Plano A…'), ...opts);
+  const selB = h('select', { id: 'hist-comp-b', 'aria-label': 'Plano B' }, h('option', { value: '' }, 'Plano B…'), ...opts);
+  const btnComp = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', id: 'btn-hist-comparar' }, 'Comparar lado a lado');
+  btnComp.addEventListener('click', async () => {
+    if (!selA.value || !selB.value) { toast('Escolhe dois planos para comparar.', 'aviso', 3600); return; }
+    try {
+      const resp = await api('GET', `/api/planos/comparar?a=${encodeURIComponent(selA.value)}&b=${encodeURIComponent(selB.value)}`);
+      estado.avancado.historico.comparacaoLado = resp.comparacao;
+      renderPainelHistorico(painel);
+    } catch (e) {
+      mostrarErro(e, { contexto: 'historico' });
+    }
+  });
+  blocoC.append(h('div', { class: 'form-grelha tres' },
+    h('div', { class: 'campo' }, selA), h('div', { class: 'campo' }, selB),
+    h('div', { class: 'campo' }, btnComp)));
+  if (hist.comparacaoLado) {
+    const c = hist.comparacaoLado;
+    const corpo = h('tbody');
+    for (const k of Object.keys(c.a || {})) {
+      if (k === 'bloqueios') continue;
+      const va = c.a ? c.a[k] : '—';
+      const vb = c.b ? c.b[k] : '—';
+      const sa = typeof va === 'object' ? JSON.stringify(va) : String(va ?? '—');
+      const sb = typeof vb === 'object' ? JSON.stringify(vb) : String(vb ?? '—');
+      corpo.append(h('tr', {}, h('th', {}, k), h('td', {}, sa), h('td', {}, sb)));
+    }
+    blocoC.append(h('div', { class: 'tabela-rolagem curta' }, h('table', { class: 'tabela' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Campo'), h('th', {}, 'Plano A'), h('th', {}, 'Plano B'))), corpo)));
+    const difs = Array.isArray(c.config_diferencas) ? c.config_diferencas : [];
+    if (difs.length) {
+      const cb = h('tbody');
+      for (const d of difs.slice(0, 40)) {
+        cb.append(h('tr', {}, h('td', {}, String(d.chave)), h('td', {}, String(JSON.stringify(d.a))), h('td', {}, String(JSON.stringify(d.b)))));
+      }
+      blocoC.append(h('details', {}, h('summary', {}, `Diferenças de configuração (${c.config_diferencas_total})`),
+        h('div', { class: 'tabela-rolagem curta' }, h('table', { class: 'tabela' },
+          h('thead', {}, h('tr', {}, h('th', {}, 'Chave'), h('th', {}, 'A'), h('th', {}, 'B'))), cb))));
+    } else {
+      blocoC.append(h('p', { class: 'nota' }, 'Sem diferenças de configuração entre os dois planos.'));
+    }
+  }
+  bloco.append(blocoC);
+
+  const trabalhos = Array.isArray(hist.trabalhos) ? hist.trabalhos : [];
+  const blocoL = h('div', { class: 'historico-lote' }, h('h4', {}, 'Modo lote'));
+  blocoL.append(h('p', { class: 'nota' }, 'Propõe um plano por ficheiro carregado, com o bico e o objetivo atuais. Cada plano continua a exigir revisão e confirmação individual (não aplica nem imprime).'));
+  if (!trabalhos.length) blocoL.append(h('p', { class: 'nota' }, 'Não há ficheiros carregados.'));
+  const checks = [];
+  for (const t of trabalhos.slice(0, 20)) {
+    const chk = h('input', { type: 'checkbox', value: t.trabalho_id, id: `lote-${t.trabalho_id}` });
+    checks.push(chk);
+    blocoL.append(h('label', { class: 'lote-item', for: `lote-${t.trabalho_id}` }, chk,
+      h('span', {}, `${t.nome} · ${fmtDataHora(t.carregado_em)}`)));
+  }
+  const btnLote = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', id: 'btn-hist-lote' }, 'Propor em lote');
+  btnLote.addEventListener('click', async () => {
+    const ids = checks.filter((c) => c.checked).map((c) => c.value);
+    if (!ids.length) { toast('Seleciona pelo menos um ficheiro.', 'aviso', 3400); return; }
+    ocupado(true, 'A propor planos em lote…');
+    try {
+      const resp = await api('POST', '/api/lote/propor', {
+        trabalho_ids: ids, bico_mm: bicoAssistente(), objetivo: estado.objetivo || 'equilibrado', usar_ia: false,
+      });
+      const l = resp.lote || {};
+      toast(`Lote: ${l.ok || 0}/${l.total || 0} planos propostos; revê no histórico.`, (l.falhas ? 'aviso' : 'ok'), 5200);
+      await carregarPainelHistorico(painel);
+    } catch (e) {
+      mostrarErro(e, { contexto: 'historico' });
+    } finally {
+      ocupado(false);
+    }
+  });
+  blocoL.append(h('div', { class: 'acoes' }, btnLote));
+  bloco.append(blocoL);
+  return bloco;
+}
+
+function mostrarAjudaAtalhos() {
+  const existente = document.getElementById('ajuda-atalhos');
+  if (existente) { existente.remove(); return; }
+  const caixa = h('div', { id: 'ajuda-atalhos', class: 'ajuda-atalhos', role: 'dialog', 'aria-modal': 'true',
+    'aria-label': 'Atalhos de teclado' },
+    h('h3', {}, 'Atalhos de teclado'),
+    h('ul', {},
+      h('li', {}, h('kbd', {}, '/'), ' — focar a pesquisa do histórico'),
+      h('li', {}, h('kbd', {}, '?'), ' — mostrar ou fechar esta ajuda'),
+      h('li', {}, h('kbd', {}, 'Esc'), ' — fechar esta ajuda')),
+    h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', id: 'fechar-ajuda-atalhos' }, 'Fechar'));
+  caixa.querySelector('#fechar-ajuda-atalhos').addEventListener('click', () => caixa.remove());
+  document.body.append(caixa);
+  const btn = caixa.querySelector('button');
+  if (btn) btn.focus();
+}
+
+document.addEventListener('keydown', (ev) => {
+  const alvo = ev.target;
+  const digitando = alvo && (alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA'
+    || alvo.tagName === 'SELECT' || alvo.isContentEditable);
+  if (ev.key === 'Escape') {
+    const caixa = document.getElementById('ajuda-atalhos');
+    if (caixa) caixa.remove();
+    return;
+  }
+  if (digitando || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (ev.key === '/') {
+    const inp = document.getElementById('hist-busca');
+    if (inp) { ev.preventDefault(); inp.focus(); }
+  } else if (ev.key === '?') {
+    ev.preventDefault();
+    mostrarAjudaAtalhos();
+  }
+});
+
 function renderPainelHistorico(painel) {
   limpar(painel);
   const hist = estado.avancado.historico || { planos: [], selecionado: null, plano: null, carregando: false, erro: null };
@@ -4865,6 +5098,7 @@ function renderPainelHistorico(painel) {
       h('div', {},
         h('h3', {}, 'Histórico de planos'),
         h('p', { class: 'aba-ajuda', style: { marginBottom: '0' } }, 'Todos os planos ficam guardados neste computador, com o estado da aplicação, validação e abertura. Escolhe um para ver os detalhes.'))));
+  painel.append(blocoGestaoHistorico(hist, painel));
 
   const esquerda = h('div', { class: 'historico-lista' });
   if (!hist.planos.length) {
@@ -4901,6 +5135,8 @@ function renderPainelHistorico(painel) {
     direita.append(h('p', { class: 'estado-vazio' }, 'Escolhe um plano da lista para veres as diferenças, a validação e o estado.'));
   } else {
     const p = hist.plano;
+    const iaBloco = blocoSugestoesIA(p, painel);
+    if (iaBloco) direita.append(iaBloco);
     const nome = (p.analise && p.analise.ficheiro && p.analise.ficheiro.nome) || (p.ficheiro_original && p.ficheiro_original.nome) || 'Ficheiro sem nome';
     direita.append(
       h('h4', {}, String(nome)),
@@ -4945,6 +5181,9 @@ function renderPainelHistorico(painel) {
     btnPasta.addEventListener('click', abrirPasta);
 
     const acoes = h('div', { class: 'historico-acoes' }, btnPasta);
+    const baseRel = `/api/planos/${encodeURIComponent(p.plano_id)}`;
+    acoes.append(h('a', { class: 'btn btn-secundario btn-pequeno', href: `${baseRel}/relatorio.html`, target: '_blank', rel: 'noopener' }, 'Relatório HTML'));
+    acoes.append(h('a', { class: 'btn btn-secundario btn-pequeno', href: `${baseRel}/relatorio.pdf`, target: '_blank', rel: 'noopener' }, 'Relatório PDF'));
     if (p.aplicado_em && !(p.validacao && p.validacao.valido === true)) {
       const btnValidar = h('button', { class: 'btn btn-primario btn-pequeno', type: 'button' }, p.validacao ? 'Validar outra vez' : 'Validar ficheiro');
       btnValidar.addEventListener('click', () => validarPlanoHistorico(p, painel));
@@ -5602,6 +5841,37 @@ function motivoDivisaoTexto(codigo) {
   return mapa[String(codigo || '')] || '';
 }
 
+const PRESETS_CONECTORES_UI = {
+  pino_pla: { rotulo: 'Pino PLA (Ø3,0 mm · folga 0,20 mm)', tipo: 'pino', numero: 2, diametro: 3.0, folga: 0.2, profundidade: 3.0 },
+  pino_petg: { rotulo: 'Pino PETG (Ø3,0 mm · folga 0,25 mm)', tipo: 'pino', numero: 2, diametro: 3.0, folga: 0.25, profundidade: 3.0 },
+  cauda_andorinha_8: { rotulo: 'Cauda de andorinha 8 mm', tipo: 'cauda_andorinha', numero: 1, diametro: 8.0, folga: 0.2, profundidade: 4.0, angulo: 10, comprimento: 8.0 },
+  encaixe_l_4: { rotulo: 'Encaixe em L 4 mm', tipo: 'encaixe_L', numero: 1, diametro: 4.0, folga: 0.2, profundidade: 4.0, comprimento: 8.0, espessura: 1.5 },
+  iman_6x2: { rotulo: 'Íman Ø6 × 2 mm', tipo: 'iman', numero: 2, diametro: 6.0, folga: 0.1, profundidade: 2.0 },
+  parafuso_m3_inserto: { rotulo: 'Parafuso/inserto M3 (Ø4 × 4 mm)', tipo: 'parafuso', numero: 2, diametro: 4.0, folga: 0.1, profundidade: 4.0 },
+};
+
+const TIPOS_CONECTOR_UI = [
+  ['pino', 'Pino e buraco (cilíndrico)'],
+  ['cauda_andorinha', 'Cauda de andorinha'],
+  ['encaixe_L', 'Encaixe em L'],
+  ['iman', 'Bolsos para ímanes'],
+  ['parafuso', 'Alojamentos para parafuso/inserto'],
+];
+
+function rotuloPapelConectores(papel) {
+  const mapa = {
+    pinos: 'Pinos', buracos: 'Buracos', bolsos: 'Bolsos (ímanes)',
+    alojamentos: 'Alojamentos (parafuso)', misto: 'Misto', nenhum: 'Sem conectores',
+  };
+  return mapa[String(papel || 'nenhum')] || 'Sem conectores';
+}
+
+function rotuloDiametroConector(tipo) {
+  if (tipo === 'iman' || tipo === 'parafuso') return 'Diâmetro do alojamento (mm)';
+  if (tipo === 'pino') return 'Diâmetro do pino (mm)';
+  return 'Largura nominal (mm)';
+}
+
 function formDivisaoInicial(diag) {
   const dims = (diag && diag.dimensoes_atuais_mm) || { x: 0, y: 0, z: 0 };
   const sug = diag && diag.corte_sugerido && Array.isArray(diag.corte_sugerido.planos) ? diag.corte_sugerido.planos[0] : null;
@@ -5612,10 +5882,17 @@ function formDivisaoInicial(diag) {
     eixo,
     posicao: Number.isFinite(pos) ? String(Math.round(pos * 100) / 100) : '0',
     conectores: true,
+    tipo: 'pino',
+    preset: '',
     numero: 2,
     diametro: 3.0,
     folga: 0.2,
     profundidade: 3.0,
+    angulo: 10,
+    comprimento: 6.0,
+    espessura: 1.5,
+    rotacao: '',
+    extras: [],
     suporte: 'auto',
   };
 }
@@ -5711,21 +5988,50 @@ async function planearDivisao(tid) {
   }
   const conectores = {
     ativo: Boolean(f.conectores),
+    tipo: f.tipo || 'pino',
     numero: Number(f.numero) || 2,
     diametro_mm: Number(String(f.diametro).replace(',', '.')) || 3,
     folga_mm: Number(String(f.folga).replace(',', '.')) || 0.2,
     profundidade_mm: Number(String(f.profundidade).replace(',', '.')) || 3,
+    angulo_graus: Number(String(f.angulo).replace(',', '.')) || 0,
+    comprimento_mm: Number(String(f.comprimento).replace(',', '.')) || 6,
+    espessura_mm: Number(String(f.espessura).replace(',', '.')) || 1.5,
   };
+  if (String(f.rotacao || '').trim() !== '') {
+    const rot = Number(String(f.rotacao).replace(',', '.'));
+    if (Number.isFinite(rot)) conectores.rotacao_graus = rot;
+  }
+  const extras = Array.isArray(f.extras) ? f.extras : [];
+  const cortes = extras.length ? [
+    { eixo: f.eixo, posicao_mm: pos, conectores },
+    ...extras.map((ex) => ({
+      eixo: ex.eixo || 'x',
+      posicao_mm: Number(String(ex.posicao).replace(',', '.')),
+      conectores,
+    })),
+  ] : null;
+  const corpo = {
+    trabalho_id: tid, bico_mm: divisaoBicoAtual(), objetivo: divisaoObjetivoAtual(),
+    impressora: impressoraBaseAtual(), conectores, suporte_variante: f.suporte || 'auto',
+    angulo_suporte_graus: 45,
+  };
+  if (cortes) {
+    if (cortes.some((c) => !Number.isFinite(Number(c.posicao_mm)))) {
+      d.erroPlano = new Error('Indica uma posição válida para cada corte adicional, em milímetros.');
+      renderRevisao();
+      return;
+    }
+    corpo.cortes = cortes;
+  } else {
+    corpo.eixo = f.eixo;
+    corpo.posicao_mm = pos;
+  }
   d.planeando = true;
   d.erroPlano = null;
   renderRevisao();
   ocupado(true, 'A planear o corte e a validar a geometria das peças…');
   try {
-    const dados = await api('POST', '/api/divisao/planear', {
-      trabalho_id: tid, bico_mm: divisaoBicoAtual(), objetivo: divisaoObjetivoAtual(),
-      impressora: impressoraBaseAtual(), eixo: f.eixo, posicao_mm: pos,
-      conectores, suporte_variante: f.suporte || 'auto', angulo_suporte_graus: 45,
-    });
+    const dados = await api('POST', '/api/divisao/planear', corpo);
     d.planoDivisao = dados.divisao || null;
     if (!d.planoDivisao) throw Object.assign(new Error('O programa não devolveu o plano de corte.'), { codigo: 'resposta-invalida' });
     toast('Plano de corte pronto para rever. Nada foi alterado ainda.', 'ok', 5200);
@@ -5825,6 +6131,38 @@ function campoNumeroDivisao(id, rotulo, valor, passo, min, max, aoMudar, desativ
   const inp = h('input', { id, type: 'number', value: String(valor), step: String(passo), min: String(min), max: String(max), disabled: Boolean(desativado) });
   inp.addEventListener('change', () => { aoMudar(inp.value); });
   return h('div', { class: 'campo' }, h('label', { for: id }, rotulo), inp);
+}
+
+function aplicarPresetDivisao(presetId) {
+  const f = obterFormDivisao();
+  const p = PRESETS_CONECTORES_UI[presetId];
+  if (!p) return;
+  f.tipo = p.tipo;
+  f.numero = p.numero;
+  f.diametro = p.diametro;
+  f.folga = p.folga;
+  f.profundidade = p.profundidade;
+  if (p.angulo !== undefined) f.angulo = p.angulo;
+  if (p.comprimento !== undefined) f.comprimento = p.comprimento;
+  if (p.espessura !== undefined) f.espessura = p.espessura;
+  f.preset = presetId;
+  marcarFormAlteradoDivisao(true);
+}
+
+function linhaCorteExtraDivisao(idx) {
+  const f = obterFormDivisao();
+  const extra = f.extras[idx];
+  const sel = h('select', { id: `div-extra-eixo-${idx}`, 'aria-label': `Eixo do corte extra ${idx + 1}` },
+    ['x', 'y', 'z'].map((e) => h('option', { value: e, selected: String(extra.eixo) === e }, e.toUpperCase())));
+  sel.addEventListener('change', () => { extra.eixo = sel.value; marcarFormAlteradoDivisao(false); });
+  const inp = h('input', { id: `div-extra-pos-${idx}`, type: 'number', step: '0.1', min: '0', value: String(extra.posicao), 'aria-label': `Posição do corte extra ${idx + 1} em mm` });
+  inp.addEventListener('change', () => { extra.posicao = inp.value; marcarFormAlteradoDivisao(false); });
+  const btn = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button' }, 'Remover');
+  btn.addEventListener('click', () => { f.extras.splice(idx, 1); marcarFormAlteradoDivisao(true); });
+  return h('div', { class: 'form-grelha tres' },
+    h('div', { class: 'campo' }, h('label', { for: `div-extra-eixo-${idx}` }, `Corte ${idx + 2} · eixo`), sel),
+    h('div', { class: 'campo' }, h('label', { for: `div-extra-pos-${idx}` }, 'Posição relativa à caixa (mm)'), inp),
+    h('div', { class: 'campo' }, h('label', {}, ' '), btn));
 }
 
 function blocoDiagnosticoDivisao(diag, tid) {
@@ -5968,14 +6306,49 @@ function blocoFormularioCorteDivisao(diag, tid) {
   bloco.append(g1);
   const chk = h('input', { id: 'div-conectores', type: 'checkbox', checked: Boolean(f.conectores) });
   chk.addEventListener('change', () => { f.conectores = chk.checked; marcarFormAlteradoDivisao(true); });
-  bloco.append(h('label', { class: 'divisao-check', for: 'div-conectores' }, chk, h('span', {}, 'Adicionar conectores de união (pinos numa parte, buracos na outra)')));
+  bloco.append(h('label', { class: 'divisao-check', for: 'div-conectores' }, chk, h('span', {}, 'Adicionar conectores de união entre as partes')));
+  const tipoAtual = String(f.tipo || 'pino');
+  const selTipo = h('select', { id: 'div-tipo', disabled: !f.conectores },
+    TIPOS_CONECTOR_UI.map(([v, rot]) => h('option', { value: v, selected: tipoAtual === v }, rot)));
+  selTipo.addEventListener('change', () => { f.tipo = selTipo.value; f.preset = ''; marcarFormAlteradoDivisao(true); });
+  const selPreset = h('select', { id: 'div-preset', disabled: !f.conectores },
+    [h('option', { value: '' }, 'Personalizado')].concat(
+      Object.keys(PRESETS_CONECTORES_UI).map((k) => h('option', { value: k, selected: String(f.preset || '') === k }, PRESETS_CONECTORES_UI[k].rotulo))));
+  selPreset.addEventListener('change', () => {
+    if (selPreset.value) aplicarPresetDivisao(selPreset.value);
+    else { f.preset = ''; marcarFormAlteradoDivisao(false); }
+  });
+  bloco.append(h('div', { class: 'form-grelha dois', style: { marginTop: '10px' } },
+    h('div', { class: 'campo' }, h('label', { for: 'div-tipo' }, 'Tipo de conector'), selTipo),
+    h('div', { class: 'campo' }, h('label', { for: 'div-preset' }, 'Preset (preenche os valores abaixo)'), selPreset)));
   const g2 = h('div', { class: 'form-grelha quatro' },
     campoNumeroDivisao('div-numero', 'Número de conectores', f.numero, 1, 1, 8, (v) => { f.numero = v; marcarFormAlteradoDivisao(false); }, !f.conectores),
-    campoNumeroDivisao('div-diametro', 'Diâmetro do pino (mm)', f.diametro, 0.1, 1, 30, (v) => { f.diametro = v; marcarFormAlteradoDivisao(false); }, !f.conectores),
+    campoNumeroDivisao('div-diametro', rotuloDiametroConector(tipoAtual), f.diametro, 0.1, 1, 30, (v) => { f.diametro = v; marcarFormAlteradoDivisao(false); }, !f.conectores),
     campoNumeroDivisao('div-folga', 'Folga radial (mm)', f.folga, 0.05, 0, 1, (v) => { f.folga = v; marcarFormAlteradoDivisao(false); }, !f.conectores),
-    campoNumeroDivisao('div-profundidade', 'Profundidade do pino (mm)', f.profundidade, 0.5, 0.5, 100, (v) => { f.profundidade = v; marcarFormAlteradoDivisao(false); }, !f.conectores));
+    campoNumeroDivisao('div-profundidade', 'Profundidade (mm)', f.profundidade, 0.5, 0.5, 100, (v) => { f.profundidade = v; marcarFormAlteradoDivisao(false); }, !f.conectores));
   bloco.append(g2);
-  bloco.append(h('p', { class: 'nota' }, 'Valores conservadores por omissão: pino Ø3,0 mm, folga radial 0,20 mm (buraco Ø3,4 mm), profundidade 3,0 mm. O encaixe depende do bico, do filamento e da calibração e precisa de teste físico.'));
+  const inpRot = h('input', { id: 'div-rotacao', type: 'number', step: '5', min: '-180', max: '180', value: String(f.rotacao ?? ''), disabled: !f.conectores, placeholder: 'automático' });
+  inpRot.addEventListener('change', () => { f.rotacao = inpRot.value; marcarFormAlteradoDivisao(false); });
+  bloco.append(h('details', { class: 'nota', style: { marginTop: '8px' } },
+    h('summary', {}, 'Opções avançadas do conector (cauda de andorinha / encaixe em L)'),
+    h('div', { class: 'form-grelha quatro', style: { marginTop: '10px' } },
+      campoNumeroDivisao('div-angulo', 'Ângulo da cauda de andorinha (°)', f.angulo ?? 10, 1, 0, 35, (v) => { f.angulo = v; marcarFormAlteradoDivisao(false); }, !f.conectores),
+      campoNumeroDivisao('div-comprimento', 'Comprimento do conector (mm)', f.comprimento ?? 6, 0.5, 1, 100, (v) => { f.comprimento = v; marcarFormAlteradoDivisao(false); }, !f.conectores),
+      campoNumeroDivisao('div-espessura', 'Espessura do lábio em L (mm)', f.espessura ?? 1.5, 0.1, 0.5, 50, (v) => { f.espessura = v; marcarFormAlteradoDivisao(false); }, !f.conectores),
+      h('div', { class: 'campo' }, h('label', { for: 'div-rotacao' }, 'Rotação na face (°, vazio = automático)'), inpRot))));
+  bloco.append(h('p', { class: 'nota' }, 'Valores conservadores por omissão: pino Ø3,0 mm, folga radial 0,20 mm (buraco Ø3,4 mm), profundidade 3,0 mm. A cauda de andorinha e o encaixe em L usam um tenon com folga explícita; os ímanes e os parafusos usam alojamentos cegos dos dois lados (ímanes colados com polaridade confirmada; parafuso/inserto roscado, não é furo passante). A parede local é validada e a profundidade é reduzida ou o conector bloqueado se for demasiado fina. O encaixe depende do bico, do filamento e da calibração e precisa de teste físico.'));
+  const blocoExtras = h('div', { class: 'divisao-cortes-extra', style: { marginTop: '12px' } },
+    h('h5', {}, 'Cortes adicionais (opcional)'),
+    h('p', { class: 'nota' }, 'Cada corte adicional é aplicado depois do primeiro, a todas as partes que atravessa (ex.: X=10 e X=20 dão 3 fragmentos; X e Y dão 4). As posições são relativas à caixa original do modelo. Limites: 6 planos e 12 fragmentos. Os conectores escolhidos acima aplicam-se a cada nova superfície de corte.'));
+  if (!Array.isArray(f.extras)) f.extras = [];
+  for (let i = 0; i < f.extras.length; i += 1) blocoExtras.append(linhaCorteExtraDivisao(i));
+  const btnAddCorte = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', id: 'div-add-corte' }, 'Adicionar corte');
+  btnAddCorte.addEventListener('click', () => {
+    f.extras.push({ eixo: f.eixo === 'x' ? 'y' : 'x', posicao: '' });
+    marcarFormAlteradoDivisao(true);
+  });
+  blocoExtras.append(h('div', { class: 'acoes', style: { marginTop: '8px' } }, btnAddCorte));
+  bloco.append(blocoExtras);
   const variantes = [
     ['auto', 'Automático (recomendado)'], ['perfil', 'Perfil oficial (sem alterar suportes)'],
     ['sem_suportes', 'Sem suportes'], ['tree_30', 'Tree/organic · 30°'], ['normal_30', 'Normal · 30°'],
@@ -5994,20 +6367,68 @@ function blocoFormularioCorteDivisao(diag, tid) {
   return bloco;
 }
 
+let previewDivisaoCache = { did: null, svg: '' };
+
+function montarPreviewDivisao(plano) {
+  const did = plano && plano.divisao_id ? String(plano.divisao_id) : '';
+  const caixa = h('div', { class: 'divisao-preview', id: 'divisao-preview' });
+  if (!did) return caixa;
+  if (previewDivisaoCache.did === did && previewDivisaoCache.svg) {
+    caixa.innerHTML = previewDivisaoCache.svg;
+    return caixa;
+  }
+  caixa.append(h('p', { class: 'nota' }, 'A carregar a pré-visualização 3D local…'));
+  api('GET', `/api/divisao/${encodeURIComponent(did)}/preview`).then((dados) => {
+    if (dados && dados.svg) {
+      previewDivisaoCache = { did, svg: dados.svg };
+      if (caixa.isConnected) caixa.innerHTML = dados.svg;
+    }
+  }).catch(() => {
+    caixa.textContent = 'Pré-visualização 3D indisponível para este plano.';
+  });
+  return caixa;
+}
+
+function linksRelatorioDivisao(plano) {
+  const did = plano && plano.divisao_id ? String(plano.divisao_id) : '';
+  if (!did) return null;
+  const base = `/api/divisao/${encodeURIComponent(did)}`;
+  return h('div', { class: 'acoes', style: { marginTop: '10px' } },
+    h('a', { class: 'btn btn-secundario btn-pequeno', href: `${base}/relatorio.html`, target: '_blank', rel: 'noopener' }, 'Abrir relatório de preparação (HTML)'),
+    h('a', { class: 'btn btn-secundario btn-pequeno', href: `${base}/relatorio.pdf`, target: '_blank', rel: 'noopener' }, 'Abrir relatório de preparação (PDF)'));
+}
+
 function blocoPlanoDivisaoAplicado(plano) {
   const d = estado.divisao;
   const corte = plano.corte || {};
   const con = corte.conectores || {};
+  const cortesLista = Array.isArray(corte.cortes) ? corte.cortes : [];
+  const numeroCortes = cortesLista.length || 1;
+  const tipoCon = String(con.tipo || (cortesLista[0] && cortesLista[0].conectores && cortesLista[0].conectores.tipo) || 'pino');
+  const textoConectores = (() => {
+    if (!con.aplicados) return 'Sem conectores';
+    if (!con.opcoes) return 'Por plano (ver detalhe abaixo)';
+    const n = con.opcoes.numero !== undefined ? con.opcoes.numero : '';
+    if (tipoCon === 'iman' || tipoCon === 'parafuso') {
+      return `${n} × Ø${fmtNum(con.diametro_buraco_mm, 2)} mm · prof. ${fmtNum(con.profundidade_alojamento_mm, 2)} mm`;
+    }
+    if (tipoCon === 'cauda_andorinha' || tipoCon === 'encaixe_L') {
+      return `${n} × ${tipoCon === 'cauda_andorinha' ? 'cauda de andorinha' : 'encaixe em L'} ${fmtNum(con.diametro_pino_mm, 2)} mm`;
+    }
+    return `${n} × Ø${fmtNum(con.diametro_pino_mm, 2)} mm`;
+  })();
   const aplicado = plano.estado === 'aplicado' && Array.isArray(plano.partes) && plano.partes.length;
   const bloco = h('div', { class: 'divisao-plano-corte', id: 'divisao-plano' });
   bloco.append(h('h4', {}, aplicado ? 'Peças cortadas, preparadas e validadas' : 'Pré-visualização do plano de corte'));
+  bloco.append(montarPreviewDivisao(plano));
   if (!aplicado) {
     const partes = Array.isArray(corte.partes) ? corte.partes : [];
     bloco.append(h('div', { class: 'metricas' },
+      metricaDivisao('Planos de corte', String(numeroCortes), corte.multiplo ? 'planos sequenciais' : 'plano único'),
       metricaDivisao('Eixo', String(corte.eixo || '—'), ''),
       metricaDivisao('Posição relativa à caixa (mm)', fmtNum(corte.posicao_relativa_mm, 2), ''),
       metricaDivisao('Posição absoluta (mm)', fmtNum(corte.posicao_absoluta_mm, 2), ''),
-      metricaDivisao('Conectores', con.aplicados ? `${con.opcoes ? con.opcoes.numero : ''} × Ø${fmtNum(con.diametro_pino_mm, 2)} mm` : 'Sem conectores', '')));
+      metricaDivisao('Conectores', textoConectores, '')));
     const corpo = h('tbody');
     for (const p of partes) {
       const val = p.validacao || {};
@@ -6016,7 +6437,7 @@ function blocoPlanoDivisaoAplicado(plano) {
         h('td', {}, String(p.lado_eixo || p.lado || '')),
         h('td', { class: 'col-num' }, `${fmtNum(p.dimensoes_mm && p.dimensoes_mm.x, 1)} × ${fmtNum(p.dimensoes_mm && p.dimensoes_mm.y, 1)} × ${fmtNum(p.dimensoes_mm && p.dimensoes_mm.z, 1)}`),
         h('td', { class: 'col-num' }, fmtNum(p.volume_mm3, 1)),
-        h('td', {}, p.papel_conectores === 'pinos' ? 'Pinos' : (p.papel_conectores === 'buracos' ? 'Buracos' : 'Nenhum')),
+        h('td', {}, rotuloPapelConectores(p.papel_conectores)),
         h('td', {}, val.valida ? badge('Estanque e manifold', 'ok') : badge('Falhou', 'erro'))));
     }
     bloco.append(h('div', { class: 'tabela-rolagem' }, h('table', { class: 'tabela' },
@@ -6025,16 +6446,47 @@ function blocoPlanoDivisaoAplicado(plano) {
         h('th', {}, 'Conectores'), h('th', {}, 'Verificação'))),
       corpo)));
     if (con.aplicados) {
-      bloco.append(h('div', { class: 'divisao-conectores' },
-        h('strong', {}, 'Conectores de união'),
-        h('p', {}, `Pino Ø${fmtNum(con.diametro_pino_mm, 3)} mm · buraco Ø${fmtNum(con.diametro_buraco_mm, 3)} mm · ` +
-          `folga radial ${fmtNum(con.folga_radial_mm, 3)} mm (diametral ${fmtNum(con.folga_diametral_mm, 3)} mm)`),
-        h('p', {}, `Profundidade do pino ${fmtNum(con.profundidade_pino_mm, 2)} mm · profundidade do buraco ${fmtNum(con.profundidade_buraco_mm, 2)} mm · ` +
-          `folga de fundo ${fmtNum(con.folga_fundo_mm, 2)} mm`),
-        h('p', {}, `Parede local mínima ${fmtNum(con.espessura_local_minima_mm, 2)} mm · margem de parede ${fmtNum(con.margem_parede_mm, 2)} mm · ` +
-          `pinos na parte ${con.pinos_na_parte} · buracos na parte ${con.buracos_na_parte}`),
+      const detalhesCon = h('div', { class: 'divisao-conectores' }, h('strong', {}, 'Conectores de união'));
+      if (tipoCon === 'iman' || tipoCon === 'parafuso') {
+        detalhesCon.append(
+          h('p', {}, `${tipoCon === 'iman' ? 'Bolsos para ímanes' : 'Alojamentos para parafuso/inserto'} · Ø${fmtNum(con.diametro_buraco_mm, 3)} mm · ` +
+            `profundidade ${fmtNum(con.profundidade_alojamento_mm, 2)} mm · folga radial ${fmtNum(con.folga_radial_mm, 3)} mm`),
+          h('p', {}, `Parede local mínima ${fmtNum(con.espessura_local_minima_mm, 2)} mm · margem de parede ${fmtNum(con.margem_parede_mm, 2)} mm · ` +
+            'alojamentos cegos nos dois lados (não é um furo passante)'));
+      } else if (tipoCon === 'cauda_andorinha' || tipoCon === 'encaixe_L') {
+        detalhesCon.append(
+          h('p', {}, `${tipoCon === 'cauda_andorinha' ? 'Cauda de andorinha' : 'Encaixe em L'} · largura nominal ${fmtNum(con.diametro_pino_mm, 2)} mm · ` +
+            `buraco ${fmtNum(con.diametro_buraco_mm, 2)} mm · folga radial ${fmtNum(con.folga_radial_mm, 3)} mm`),
+          h('p', {}, `Profundidade do tenon ${fmtNum(con.profundidade_pino_mm, 2)} mm · profundidade do buraco ${fmtNum(con.profundidade_buraco_mm, 2)} mm · ` +
+            `folga de fundo ${fmtNum(con.folga_fundo_mm, 2)} mm · comprimento ${fmtNum(con.comprimento_mm, 2)} mm · rotação ${fmtNum(con.rotacao_graus, 1)}°` +
+            (tipoCon === 'cauda_andorinha' ? ` · ângulo ${fmtNum(con.angulo_graus, 1)}°` : ` · espessura do lábio ${fmtNum(con.espessura_mm, 2)} mm`)),
+          h('p', {}, `Parede local mínima ${fmtNum(con.espessura_local_minima_mm, 2)} mm · margem de parede ${fmtNum(con.margem_parede_mm, 2)} mm · ` +
+            `tenon na parte ${con.pinos_na_parte} · buraco na parte ${con.buracos_na_parte}`));
+      } else {
+        detalhesCon.append(
+          h('p', {}, `Pino Ø${fmtNum(con.diametro_pino_mm, 3)} mm · buraco Ø${fmtNum(con.diametro_buraco_mm, 3)} mm · ` +
+            `folga radial ${fmtNum(con.folga_radial_mm, 3)} mm (diametral ${fmtNum(con.folga_diametral_mm, 3)} mm)`),
+          h('p', {}, `Profundidade do pino ${fmtNum(con.profundidade_pino_mm, 2)} mm · profundidade do buraco ${fmtNum(con.profundidade_buraco_mm, 2)} mm · ` +
+            `folga de fundo ${fmtNum(con.folga_fundo_mm, 2)} mm`),
+          h('p', {}, `Parede local mínima ${fmtNum(con.espessura_local_minima_mm, 2)} mm · margem de parede ${fmtNum(con.margem_parede_mm, 2)} mm · ` +
+            `pinos na parte ${con.pinos_na_parte} · buracos na parte ${con.buracos_na_parte}`));
+      }
+      detalhesCon.append(
         con.profundidade_ajustada ? h('p', { class: 'nota' }, 'A profundidade foi ajustada automaticamente para não atravessar a parede; confirma os valores acima.') : null,
-        h('p', { class: 'nota' }, 'A folga é explícita. O encaixe real depende do bico, do filamento e da calibração: imprime uma amostra e testa fisicamente.')));
+        h('p', { class: 'nota' }, 'A folga é explícita. O encaixe real depende do bico, do filamento e da calibração: imprime uma amostra e testa fisicamente.'));
+      if (cortesLista.length > 1) {
+        detalhesCon.append(h('details', {}, h('summary', {}, `Detalhe por plano de corte (${cortesLista.length})`),
+          h('ul', {}, cortesLista.map((c) => {
+            const ci = c.conectores || {};
+            return h('li', {}, `Corte ${c.indice} · ${String(c.eixo)} · posição ${fmtNum(c.posicao_absoluta_mm, 2)} mm · ` +
+              (ci.aplicados ? `${String(ci.tipo || 'pino')} × ${ci.opcoes ? ci.opcoes.numero : ''}` : 'sem conectores'));
+          }))));
+      }
+      bloco.append(detalhesCon);
+    }
+    if (corte.pintura && corte.pintura.presente) {
+      bloco.append(h('p', { class: 'nota' },
+        '3MF pintado/multicor: a pintura original e o G-code personalizado são preservados; as novas faces de corte (tampas e conectores) usam o material/extrusor base do objeto e devem ser revistas no slicer.'));
     }
     const avisos = normalizarMensagens(plano.avisos || [], 'info');
     if (avisos.length) {
@@ -6047,6 +6499,7 @@ function blocoPlanoDivisaoAplicado(plano) {
       d.aplicando ? 'A cortar e a validar as peças…' : 'Confirmar e aplicar corte');
     btnAplicar.addEventListener('click', confirmarAplicarDivisao);
     bloco.append(h('div', { class: 'acoes', style: { marginTop: '14px' } }, btnAplicar));
+    bloco.append(linksRelatorioDivisao(plano));
     return bloco;
   }
   // Estado aplicado
@@ -6064,7 +6517,7 @@ function blocoPlanoDivisaoAplicado(plano) {
     const sup = p.suporte_estimado_gcode || {};
     const cartao = h('div', { class: 'divisao-parte', id: `divisao-parte-${p.indice}` });
     cartao.append(h('div', { class: 'linha-titulo' },
-      h('h4', {}, `Parte ${p.indice} · ${p.papel_conectores === 'pinos' ? 'pinos' : (p.papel_conectores === 'buracos' ? 'buracos' : 'sem conectores')}`),
+      h('h4', {}, `Parte ${p.indice} · ${rotuloPapelConectores(p.papel_conectores)}`),
       valida ? badge('Validada e fatiada', 'ok') : badge('Validação falhou', 'erro')));
     cartao.append(h('p', { class: 'nota' },
       `${fmtNum(p.dimensoes_mm && p.dimensoes_mm.x, 1)} × ${fmtNum(p.dimensoes_mm && p.dimensoes_mm.y, 1)} × ${fmtNum(p.dimensoes_mm && p.dimensoes_mm.z, 1)} mm · ` +
@@ -6093,6 +6546,7 @@ function blocoPlanoDivisaoAplicado(plano) {
   const btnNovo = h('button', { class: 'btn btn-fantasma', type: 'button', id: 'btn-div-novo' }, 'Novo corte');
   btnNovo.addEventListener('click', novaTentativaDivisao);
   bloco.append(h('div', { class: 'acoes', style: { marginTop: '14px' } }, btnRevalidar, btnNovo));
+  bloco.append(linksRelatorioDivisao(plano));
   bloco.append(h('p', { class: 'resultado-nota' }, 'Nunca imprimi nem enviei nada para a impressora. O original ficou intacto. O encaixe real, a remoção dos suportes e a resistência da união exigem confirmação física.'));
   return bloco;
 }

@@ -66,7 +66,7 @@ class AplicacaoHTTP(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Preparar3MF/0.6.0"
+    server_version = "Preparar3MF/0.7.0"
     sys_version = ""
 
     # Não registar a linha de pedido: o URL de arranque contém o token.
@@ -136,6 +136,19 @@ class Handler(BaseHTTPRequestHandler):
         if detalhes:
             erro["detalhes"] = detalhes
         self._enviar_json(status, {"ok": False, "erro": erro})
+
+    def _enviar_bytes(self, status: int, dados: bytes, content_type: str, nome_ficheiro: str | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(dados)))
+        if nome_ficheiro:
+            self.send_header("Content-Disposition", f'inline; filename="{nome_ficheiro}"')
+        self._cors_seguro()
+        self.end_headers()
+        try:
+            self.wfile.write(dados)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def _erro_preparacao(self, e: ErroPreparacao) -> None:
         status = 409 if e.codigo in _ERROS_409 else 400
@@ -296,9 +309,24 @@ class Handler(BaseHTTPRequestHandler):
             if rota == "/api/ia/config":
                 self._enviar_json(200, {"ok": True, "config": servico.config_publica()}); return
             if rota == "/api/planos":
-                self._enviar_json(200, {"ok": True, "planos": servico.listar_planos()}); return
+                q = (urllib.parse.parse_qs(u.query).get("q") or [""])[0]
+                self._enviar_json(200, {"ok": True, "planos": servico.listar_planos(q=q)}); return
+            if rota == "/api/planos/comparar":
+                qs = urllib.parse.parse_qs(u.query)
+                a, b = (qs.get("a") or [""])[0], (qs.get("b") or [""])[0]
+                if not a or not b:
+                    raise ErroPreparacao("pedido-invalido", "Indica dois planos (a e b) para comparar.")
+                self._enviar_json(200, {"ok": True, "comparacao": servico.comparar_planos_lado_a_lado(a, b)}); return
             if rota.startswith("/api/planos/"):
-                pid = rota[len("/api/planos/"):]
+                resto = rota[len("/api/planos/"):]
+                if resto.endswith("/relatorio.html") or resto.endswith("/relatorio.pdf"):
+                    if resto.endswith("/relatorio.pdf"):
+                        corpo, ctype, nome = servico.relatorio_plano(resto[:-len("/relatorio.pdf")], "pdf")
+                    else:
+                        corpo, ctype, nome = servico.relatorio_plano(resto[:-len("/relatorio.html")], "html")
+                    self._enviar_bytes(200, corpo.encode("utf-8") if isinstance(corpo, str) else corpo, ctype, nome)
+                    return
+                pid = resto
                 self._enviar_json(200, {"ok": True, "plano": servico.obter_plano_publico(pid)}); return
             if rota.startswith("/api/saida/"):
                 self._ficheiro_saida(rota[len("/api/saida/"):]); return
@@ -306,9 +334,24 @@ class Handler(BaseHTTPRequestHandler):
                 tid = rota[len("/api/trabalho/"):]
                 self._enviar_json(200, {"ok": True, "trabalho": servico.obter_trabalho(tid)}); return
             if rota == "/api/divisoes":
-                self._enviar_json(200, {"ok": True, "divisoes": divisao_servico.listar()}); return
+                q = (urllib.parse.parse_qs(u.query).get("q") or [""])[0]
+                self._enviar_json(200, {"ok": True, "divisoes": divisao_servico.listar(q=q)}); return
+            if rota == "/api/presets":
+                self._enviar_json(200, {"ok": True, "presets": servico.listar_presets_trabalho()}); return
+            if rota == "/api/trabalhos":
+                self._enviar_json(200, {"ok": True, "trabalhos": servico.listar_trabalhos()}); return
             if rota.startswith("/api/divisao/"):
-                did = rota[len("/api/divisao/"):]
+                resto = rota[len("/api/divisao/"):]
+                if resto.endswith("/preview"):
+                    self._enviar_json(200, {"ok": True, **divisao_servico.preview(resto[:-len("/preview")])}); return
+                if resto.endswith("/relatorio.html") or resto.endswith("/relatorio.pdf"):
+                    if resto.endswith("/relatorio.pdf"):
+                        corpo, ctype, nome = divisao_servico.relatorio_preparacao(resto[:-len("/relatorio.pdf")], "pdf")
+                    else:
+                        corpo, ctype, nome = divisao_servico.relatorio_preparacao(resto[:-len("/relatorio.html")], "html")
+                    self._enviar_bytes(200, corpo.encode("utf-8") if isinstance(corpo, str) else corpo, ctype, nome)
+                    return
+                did = resto
                 self._enviar_json(200, {"ok": True, "divisao": divisao_servico.obter(did)}); return
             self._enviar_erro(404, "rota-desconhecida", "Rota desconhecida.")
         except ErroPreparacao as e:
@@ -389,6 +432,24 @@ class Handler(BaseHTTPRequestHandler):
                 self._enviar_json(200, {"ok": True, **divisao_servico.validar_divisao(dados)}); return
             if rota == "/api/divisao/abrir":
                 self._enviar_json(200, {"ok": True, **divisao_servico.abrir_parte(dados)}); return
+            if rota == "/api/presets":
+                self._enviar_json(200, {"ok": True, **servico.guardar_preset_trabalho(dados)}); return
+            if rota == "/api/presets/remover":
+                self._enviar_json(200, {"ok": True, **servico.remover_preset_trabalho(str(dados.get("id") or ""))}); return
+            if rota == "/api/lote/propor":
+                self._enviar_json(200, {"ok": True, "lote": servico.propor_lote(
+                    dados.get("trabalho_ids"), str(dados.get("bico_mm") or "0.4"),
+                    str(dados.get("objetivo") or "equilibrado"), bool(dados.get("usar_ia", False)),
+                    dados.get("impressora"))}); return
+            if rota == "/api/ia/rejeitar":
+                chaves = dados.get("chaves") if isinstance(dados.get("chaves"), list) else None
+                self._enviar_json(200, {"ok": True, **servico.rejeitar_sugestoes_ia(
+                    str(dados.get("plano_id") or ""), chaves)}); return
+            if rota == "/api/migracao/backup":
+                self._enviar_json(200, {"ok": True, "backup": servico.backup_migracao(str(dados.get("motivo") or "manual"))}); return
+            if rota == "/api/migracao/rollback":
+                self._enviar_json(200, {"ok": True, **servico.rollback_migracao(
+                    dados.get("confirmado") is True, dados.get("backup") if isinstance(dados.get("backup"), str) else None)}); return
             if rota == "/api/sair":
                 self._enviar_json(200, {"ok": True, "mensagem": "Servidor local a encerrar. Podes fechar o separador."})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
