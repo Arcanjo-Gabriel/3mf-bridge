@@ -27,6 +27,7 @@ from motor.ficheiro import escrever_texto_atomico
 from motor.caminhos import navegador_dir
 
 _STDIO = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "stdin": subprocess.DEVNULL}
+_WIN = os.name == "nt"
 
 
 def _paths_win() -> list[tuple[str, Path, str]]:
@@ -88,7 +89,7 @@ def _candidatos() -> list[tuple[str, Path, str]]:
             nome = p.stem.lower()
             motor = "firefox" if "firefox" in nome else "chromium"
             return [(nome, p, motor)]
-    if os.name == "nt":
+    if _WIN:
         return _paths_win()
     if sys.platform == "darwin":
         return []
@@ -103,7 +104,7 @@ def _perfil(nome: str) -> Path:
 
 def _popen(cmd: list[str]) -> subprocess.Popen:
     kwargs = dict(_STDIO)
-    if os.name == "nt":
+    if _WIN:
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     else:
         kwargs["start_new_session"] = True
@@ -119,7 +120,7 @@ def _url_app_de_cmd(cmd: str) -> str:
 
 
 def _browsers_perfil(perfil: Path, exe: Path) -> list[dict]:
-    if os.name != "nt":
+    if not _WIN:
         return []
     from . import win_janela
     return win_janela.browsers_do_perfil(str(perfil), str(exe))
@@ -127,7 +128,7 @@ def _browsers_perfil(perfil: Path, exe: Path) -> list[dict]:
 
 def janela_visivel(pid: int) -> bool:
     """True se o processo ainda existe e tem uma janela top-level visível."""
-    if os.name != "nt" or int(pid) <= 0:
+    if not _WIN or int(pid) <= 0:
         return False
     from . import win_janela
     return win_janela.janela_visivel(int(pid))
@@ -139,7 +140,7 @@ def janela_da_app_visivel(perfil: str, exe: str, url: str = "", pid: int = 0) ->
     Quando ``url`` é indicado, só conta uma janela desse perfil cujo ``--app``
     seja esse URL (a sessão HTTP atual). Em sistemas não-Windows usa o PID.
     """
-    if os.name != "nt":
+    if not _WIN:
         return janela_visivel(pid) if int(pid or 0) > 0 else True
     try:
         browsers = _browsers_perfil(Path(perfil), Path(exe))
@@ -156,14 +157,14 @@ def janela_da_app_visivel(perfil: str, exe: str, url: str = "", pid: int = 0) ->
 
 def encerrar_browser(pid: int, espera: float = 2.0) -> bool:
     """Termina o browser do perfil isolado (nunca o Edge pessoal)."""
-    if os.name != "nt" or int(pid) <= 0:
+    if not _WIN or int(pid) <= 0:
         return False
     from . import win_janela
     return win_janela.encerrar_processo(int(pid), espera=espera)
 
 
 def focar_janela(pid: int) -> bool:
-    if os.name != "nt" or int(pid) <= 0:
+    if not _WIN or int(pid) <= 0:
         return False
     from . import win_janela
     return win_janela.focar_janela(int(pid))
@@ -175,7 +176,7 @@ def _preparar_preferencias_win(perfil: Path) -> None:
     É chamado apenas quando não há processos do perfil vivos. Preserva todo o
     conteúdo existente do ficheiro Preferences do perfil da aplicação.
     """
-    if os.name != "nt":
+    if not _WIN:
         return
     try:
         d = perfil / "Default"
@@ -329,7 +330,7 @@ def abrir_janela(url: str) -> dict:
         try:
             if motor == "chromium":
                 perfil = _perfil(nome)
-                if os.name == "nt":
+                if _WIN:
                     res = _abrir_chromium_windows(url, nome, Path(exe), perfil)
                     if res.get("ok"):
                         return res
@@ -348,7 +349,7 @@ def abrir_janela(url: str) -> dict:
         except Exception as e:
             ultimo_erro = f"Não consegui lançar o browser ({type(e).__name__})."
             continue
-    if os.name == "nt" and falha_controlada:
+    if _WIN and falha_controlada:
         # Não cair no browser pessoal do sistema quando o browser dedicado
         # existe mas falhou a abrir a janela: evita servidores sem janela.
         return {"ok": False, "browser": "", "motor": "", "perfil": "", "isolado": False,

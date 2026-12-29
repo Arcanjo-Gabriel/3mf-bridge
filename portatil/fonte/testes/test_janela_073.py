@@ -62,7 +62,7 @@ class PreferenciasPerfilTests(_ComDadosTemporarios):
         default.mkdir(parents=True)
         pref = default / "Preferences"
         pref.write_text('{"background_mode":{"enabled":true},"outra":123}', encoding="utf-8")
-        with patch.object(navegador.os, "name", "nt"):
+        with patch.object(navegador, "_WIN", True):
             navegador._preparar_preferencias_win(perfil)
         import json
         obj = json.loads(pref.read_text(encoding="utf-8"))
@@ -75,7 +75,7 @@ class PreferenciasPerfilTests(_ComDadosTemporarios):
         default.mkdir(parents=True)
         pref = default / "Preferences"
         pref.write_text("{invalido", encoding="utf-8")
-        with patch.object(navegador.os, "name", "nt"):
+        with patch.object(navegador, "_WIN", True):
             navegador._preparar_preferencias_win(perfil)
         self.assertEqual(pref.read_text(encoding="utf-8"), "{invalido")
 
@@ -114,7 +114,7 @@ class AbrirChromiumWindowsTests(_ComDadosTemporarios):
         perfil = self.dados / "navegador" / "edge"
         perfil.mkdir(parents=True)
         exe = Path("C:/fake/msedge.exe")
-        with patch.object(navegador.os, "name", "nt"), \
+        with patch.object(navegador, "_WIN", True), \
                 patch.object(navegador, "_browsers_perfil", side_effect=_browsers), \
                 patch.object(navegador, "janela_visivel", side_effect=_visivel), \
                 patch.object(navegador, "encerrar_browser", side_effect=_enc), \
@@ -167,7 +167,7 @@ class AbrirChromiumWindowsTests(_ComDadosTemporarios):
 class AbrirJanelaFallbackTests(_ComDadosTemporarios):
     def test_falha_controlada_nao_abre_browser_pessoal(self):
         with patch.object(navegador, "_candidatos", return_value=[("edge", Path("C:/fake/msedge.exe"), "chromium")]), \
-                patch.object(navegador.os, "name", "nt"), \
+                patch.object(navegador, "_WIN", True), \
                 patch.object(navegador, "_abrir_chromium_windows",
                              return_value={"ok": False, "mensagem": "sem janela"}), \
                 patch.object(navegador.webbrowser, "open") as abrir_padrao:
@@ -181,14 +181,14 @@ class JanelaDaAppVisivelTests(_ComDadosTemporarios):
     def test_url_errado_nao_conta_como_janela_da_sessao(self):
         url = "http://127.0.0.1:1/?token=t"
         procs = [{"pid": 42, "cmd": "msedge.exe --app=http://127.0.0.1:OLD/?token=x --user-data-dir=p"}]
-        with patch.object(navegador.os, "name", "nt"), \
+        with patch.object(navegador, "_WIN", True), \
                 patch.object(navegador, "_browsers_perfil", return_value=procs), \
                 patch.object(navegador, "janela_visivel", return_value=True):
             self.assertFalse(navegador.janela_da_app_visivel("p", "C:/fake/msedge.exe", url))
             self.assertTrue(navegador.janela_da_app_visivel("p", "C:/fake/msedge.exe", url,
                                                              pid=42) is False)
         procs2 = [{"pid": 43, "cmd": f"msedge.exe --app={url} --user-data-dir=p"}]
-        with patch.object(navegador.os, "name", "nt"), \
+        with patch.object(navegador, "_WIN", True), \
                 patch.object(navegador, "_browsers_perfil", return_value=procs2), \
                 patch.object(navegador, "janela_visivel", return_value=True):
             self.assertTrue(navegador.janela_da_app_visivel("p", "C:/fake/msedge.exe", url))
