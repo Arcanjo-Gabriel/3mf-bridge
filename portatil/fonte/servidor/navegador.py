@@ -12,12 +12,17 @@ servidor local funcionar; é só a janela.
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import time
 import webbrowser
 from pathlib import Path
+
+from motor.ficheiro import escrever_texto_atomico
 
 from motor.caminhos import navegador_dir
 
@@ -105,14 +110,232 @@ def _popen(cmd: list[str]) -> subprocess.Popen:
     return subprocess.Popen(cmd, **kwargs)
 
 
+def _url_app_de_cmd(cmd: str) -> str:
+    """Extrai o valor de ``--app=`` de uma linha de comando do browser."""
+    m = re.search(r'(?:^|\s)--app\s*=\s*(?:"([^"]+)"|([^\s"]+))', cmd or "", re.I)
+    if not m:
+        return ""
+    return (m.group(1) or m.group(2) or "").strip()
+
+
+def _browsers_perfil(perfil: Path, exe: Path) -> list[dict]:
+    if os.name != "nt":
+        return []
+    from . import win_janela
+    return win_janela.browsers_do_perfil(str(perfil), str(exe))
+
+
+def janela_visivel(pid: int) -> bool:
+    """True se o processo ainda existe e tem uma janela top-level visível."""
+    if os.name != "nt" or int(pid) <= 0:
+        return False
+    from . import win_janela
+    return win_janela.janela_visivel(int(pid))
+
+
+def janela_da_app_visivel(perfil: str, exe: str, url: str = "", pid: int = 0) -> bool:
+    """True se existe uma janela visível de um browser do perfil isolado.
+
+    Quando ``url`` é indicado, só conta uma janela desse perfil cujo ``--app``
+    seja esse URL (a sessão HTTP atual). Em sistemas não-Windows usa o PID.
+    """
+    if os.name != "nt":
+        return janela_visivel(pid) if int(pid or 0) > 0 else True
+    try:
+        browsers = _browsers_perfil(Path(perfil), Path(exe))
+    except Exception:
+        return janela_visivel(pid) if int(pid or 0) > 0 else True
+    for b in browsers:
+        bpid = int(b.get("pid") or 0)
+        if bpid <= 0 or not janela_visivel(bpid):
+            continue
+        if not url or _url_app_de_cmd(str(b.get("cmd") or "")) == url:
+            return True
+    return False
+
+
+def encerrar_browser(pid: int, espera: float = 2.0) -> bool:
+    """Termina o browser do perfil isolado (nunca o Edge pessoal)."""
+    if os.name != "nt" or int(pid) <= 0:
+        return False
+    from . import win_janela
+    return win_janela.encerrar_processo(int(pid), espera=espera)
+
+
+def focar_janela(pid: int) -> bool:
+    if os.name != "nt" or int(pid) <= 0:
+        return False
+    from . import win_janela
+    return win_janela.focar_janela(int(pid))
+
+
+def _preparar_preferencias_win(perfil: Path) -> None:
+    """Desliga o modo de fundo no perfil isolado, se for seguro escrever.
+
+    É chamado apenas quando não há processos do perfil vivos. Preserva todo o
+    conteúdo existente do ficheiro Preferences do perfil da aplicação.
+    """
+    if os.name != "nt":
+        return
+    try:
+        d = perfil / "Default"
+        d.mkdir(parents=True, exist_ok=True)
+        pref = d / "Preferences"
+        obj: dict = {}
+        if pref.is_file():
+            try:
+                parsed = json.loads(pref.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return
+            if not isinstance(parsed, dict):
+                return
+            obj = parsed
+        bg = obj.get("background_mode")
+        if not isinstance(bg, dict):
+            bg = {}
+        if pref.is_file() and bg.get("enabled") is False:
+            return
+        bg["enabled"] = False
+        obj["background_mode"] = bg
+        escrever_texto_atomico(pref, json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
+    except OSError:
+        pass
+
+
+def _abrir_chromium_windows(url: str, nome: str, exe: Path, perfil: Path,
+                           timeout: float = 15.0, tentativas: int = 2) -> dict:
+    """Abre a janela Chromium num perfil isolado e confirma que ela existe.
+
+    - Se já houver uma janela visível deste perfil com o MESMO URL, reutiliza-a.
+    - Processos antigos do mesmo perfil (URL antigo/de servidor morto, ou em
+      segundo plano sem janela) são terminados antes de lançar.
+    - O processo lançado pode delegar a um browser já existente e sair com 0;
+      por isso o sucesso é decidido pela janela visível, nunca pelo Popen.
+    """
+    perfil = Path(perfil)
+    ultima_msg = ""
+    for _ in range(max(1, int(tentativas))):
+        existentes = _browsers_perfil(perfil, exe)
+        # 1) Mesma sessão/URL com janela visível: reutilizar e trazer para a frente.
+        for b in existentes:
+            pid = int(b.get("pid") or 0)
+            if pid > 0 and _url_app_de_cmd(str(b.get("cmd") or "")) == url and janela_visivel(pid):
+                try:
+                    focar_janela(pid)
+                except Exception:
+                    pass
+                return {"ok": True, "browser": nome, "motor": "chromium", "perfil": str(perfil),
+                        "exe": str(exe), "isolado": True, "pid": pid, "reutilizada": True}
+        # Se há um browser do perfil com o mesmo URL mas a janela ainda não está
+        # visível, dar uma pequena espera (arranque em curso) antes de o tratar
+        # como resíduo.
+        espera_existente = min(2.0, max(0.0, float(timeout) / 4.0))
+        for b in existentes:
+            pid = int(b.get("pid") or 0)
+            if pid <= 0 or _url_app_de_cmd(str(b.get("cmd") or "")) != url:
+                continue
+            limite = time.monotonic() + espera_existente
+            while time.monotonic() < limite:
+                if janela_visivel(pid):
+                    try:
+                        focar_janela(pid)
+                    except Exception:
+                        pass
+                    return {"ok": True, "browser": nome, "motor": "chromium",
+                            "perfil": str(perfil), "exe": str(exe), "isolado": True, "pid": pid,
+                            "reutilizada": True}
+                time.sleep(0.15)
+        # 2) Resíduos do perfil isolado: terminar só estes processos.
+        for b in existentes:
+            pid = int(b.get("pid") or 0)
+            if pid > 0:
+                try:
+                    encerrar_browser(pid, espera=2.0)
+                except Exception:
+                    pass
+        # Esperar que os processos antigos do perfil desapareçam para evitar
+        # que o novo lançamento seja entregue a um processo a morrer.
+        limite_limpeza = time.monotonic() + 3.0
+        while time.monotonic() < limite_limpeza:
+            try:
+                if not _browsers_perfil(perfil, exe):
+                    break
+            except Exception:
+                break
+            time.sleep(0.1)
+        _preparar_preferencias_win(perfil)
+        cmd = [str(exe), f"--app={url}", f"--user-data-dir={perfil}", "--no-first-run",
+               "--no-default-browser-check", "--disable-sync", "--disable-extensions",
+               "--disable-features=Translate,TranslateUI", "--disable-translate",
+               "--lang=pt-PT", "--accept-lang=pt-PT,pt",
+               "--disable-background-mode"]
+        try:
+            proc = _popen(cmd)
+        except Exception as e:
+            return {"ok": False, "browser": nome, "motor": "chromium", "perfil": str(perfil),
+                    "exe": str(exe), "isolado": True,
+                    "mensagem": f"Não consegui lançar o browser ({type(e).__name__})."}
+        lancado = int(getattr(proc, "pid", 0) or 0)
+        limite = time.monotonic() + max(0.2, float(timeout))
+        rc = None
+        while time.monotonic() < limite:
+            if lancado > 0 and janela_visivel(lancado):
+                return {"ok": True, "browser": nome, "motor": "chromium", "perfil": str(perfil),
+                        "exe": str(exe), "isolado": True, "pid": lancado, "reutilizada": False}
+            # O Edge/Chromium pode re-executar-se noutro processo: procurar a
+            # janela visível entre os browsers deste perfil com o URL pedido.
+            for b in _browsers_perfil(perfil, exe):
+                pid = int(b.get("pid") or 0)
+                if pid > 0 and _url_app_de_cmd(str(b.get("cmd") or "")) == url and janela_visivel(pid):
+                    return {"ok": True, "browser": nome, "motor": "chromium",
+                            "perfil": str(perfil), "exe": str(exe), "isolado": True, "pid": pid,
+                            "reutilizada": False}
+            try:
+                rc = proc.poll() if rc is None else rc
+            except Exception:
+                pass
+            time.sleep(0.15)
+        # Falhou esta tentativa: limpar apenas processos do perfil isolado.
+        try:
+            rc = proc.poll() if rc is None else rc
+        except Exception:
+            pass
+        if lancado > 0 and rc is None:
+            try:
+                encerrar_browser(lancado, espera=1.0)
+            except Exception:
+                pass
+        for b in _browsers_perfil(perfil, exe):
+            pid = int(b.get("pid") or 0)
+            if pid > 0 and pid != lancado:
+                try:
+                    encerrar_browser(pid, espera=1.0)
+                except Exception:
+                    pass
+        ultima_msg = ("O browser fechou sem abrir a janela do Preparar 3MF." if rc == 0
+                      else f"O browser não abriu a janela do Preparar 3MF a tempo (código {rc}).")
+    return {"ok": False, "browser": nome, "motor": "chromium", "perfil": str(perfil),
+            "exe": str(exe), "isolado": True,
+            "mensagem": ultima_msg + " Fecha os processos do Preparar 3MF no Gestor de Tarefas e tenta outra vez."}
+
+
 def abrir_janela(url: str) -> dict:
     """Abre a janela da app. Devolve o browser e o perfil usado (para diagnóstico)."""
     if not url:
         return {"ok": False, "mensagem": "URL local inválido."}
+    ultimo_erro = ""
+    falha_controlada = False
     for nome, exe, motor in _candidatos():
         try:
             if motor == "chromium":
                 perfil = _perfil(nome)
+                if os.name == "nt":
+                    res = _abrir_chromium_windows(url, nome, Path(exe), perfil)
+                    if res.get("ok"):
+                        return res
+                    ultimo_erro = str(res.get("mensagem") or "")
+                    falha_controlada = True
+                    continue
                 cmd = [str(exe), f"--app={url}", f"--user-data-dir={perfil}", "--no-first-run",
                        "--no-default-browser-check", "--disable-sync", "--disable-extensions",
                        "--disable-features=Translate,TranslateUI", "--disable-translate",
@@ -122,12 +345,18 @@ def abrir_janela(url: str) -> dict:
                 cmd = [str(exe), "-no-remote", "-profile", str(perfil), "-new-window", url]
             _popen(cmd)
             return {"ok": True, "browser": nome, "motor": motor, "perfil": str(perfil), "isolado": True}
-        except Exception:
+        except Exception as e:
+            ultimo_erro = f"Não consegui lançar o browser ({type(e).__name__})."
             continue
+    if os.name == "nt" and falha_controlada:
+        # Não cair no browser pessoal do sistema quando o browser dedicado
+        # existe mas falhou a abrir a janela: evita servidores sem janela.
+        return {"ok": False, "browser": "", "motor": "", "perfil": "", "isolado": False,
+                "mensagem": ultimo_erro}
     # Fallback: browser por omissão. Pode não isolar o perfil.
     try:
         abriu = webbrowser.open(url)
         return {"ok": bool(abriu), "browser": "sistema", "motor": "default", "perfil": "", "isolado": False}
     except Exception as e:
         return {"ok": False, "browser": "", "motor": "", "perfil": "", "isolado": False,
-                "mensagem": f"Não consegui abrir a janela ({type(e).__name__})."}
+                "mensagem": ultimo_erro or f"Não consegui abrir a janela ({type(e).__name__})."}

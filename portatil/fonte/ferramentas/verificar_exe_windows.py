@@ -85,7 +85,7 @@ def main() -> int:
         post = {"Cookie": cookie, "X-Preparar3mf": "1"}
         conn = http.client.HTTPConnection("127.0.0.1", porta, timeout=300)
         st, _, d = req(conn, "GET", "/api/saude", base); saude = json.loads(d)
-        assert st == 200 and saude["ok"] and saude["versao"] == "0.7.2", saude
+        assert st == 200 and saude["ok"] and saude["versao"] == "0.7.3", saude
         assert saude["nunca_imprime"] and saude["nunca_altera_original"] and saude["nunca_escreve_no_slicer"]
         dados_dir = Path(saude["dados_dir"]).resolve()
         assert dados_dir == (copia / "dados").resolve(), f"dados não estão ao lado do EXE: {dados_dir}"

@@ -1,4 +1,4 @@
-Preparar 3MF 0.7.2 — Linux (AppImage)
+Preparar 3MF 0.7.3 — Linux (AppImage)
 =====================================
 
 Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
@@ -13,7 +13,7 @@ ou Français. A escolha fica guardada para as próximas aberturas.
 
 FICHEIROS
 ---------
-- Preparar3MF-0.7.2-x86_64.AppImage — a aplicação.
+- Preparar3MF-0.7.3-x86_64.AppImage — a aplicação.
 - Preparar3MF-MCP — executável de consola para o servidor MCP (faz parte da
   aplicação; não é preciso abri-lo à mão).
 - _internal_mcp/ — runtime do executável MCP; tem de ficar ao lado dele.
@@ -262,4 +262,4 @@ LIMITAÇÕES DESTA ENTREGA
   a impressão física e o comportamento CFS/MMU/multicor continuam por validar.
 - O browser é um componente do sistema; o instalador não traz nenhum.
 
-Versão 0.7.2 — ver HANDOFF.md e estado.md para evidências e testes.
+Versão 0.7.3 — ver HANDOFF.md e estado.md para evidências e testes.

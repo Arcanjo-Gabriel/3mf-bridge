@@ -1,6 +1,6 @@
 'use strict';
 
-/* Preparar 3MF 0.7.2 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
+/* Preparar 3MF 0.7.3 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => Array.from(raiz.querySelectorAll(sel));
@@ -340,6 +340,46 @@ function marcasDeteccao(det) {
     slicer_instalado: Boolean(s.slicer_instalado), versao: s.versao || '', exe: s.exe || '',
     fonte_perfis: s.fonte_perfis || '', perfis: s.perfis || {},
   }];
+}
+
+function agruparSlicersDeteccao(det) {
+  // Uma linha por slicer real: Creality, Prusa, Elegoo e Voron usam todos o
+  // mesmo OrcaSlicer (mesmo backend e executável) e aparecem uma só vez, com
+  // as marcas associadas. A escolha de marca/impressora continua separada.
+  const marcas = marcasDeteccao(det);
+  const chaveDe = (m) => {
+    const backend = String((m && m.backend) || '').trim().toLowerCase();
+    const exe = String((m && m.exe) || '').trim().replace(/\\/g, '/').toLowerCase();
+    if (backend) return backend + '|' + (exe || 'sem-exe');
+    return String((m && (m.slicer_nome || m.marca_nome || m.marca_id)) || 'slicer').toLowerCase();
+  };
+  const grupos = [];
+  for (const m of marcas) {
+    const chave = chaveDe(m);
+    let g = grupos.find((x) => x.chave === chave);
+    if (!g) {
+      g = { chave, principal: m, marcas: [m] };
+      grupos.push(g);
+    } else {
+      g.marcas.push(m);
+    }
+  }
+  return grupos.map((g) => {
+    const p = g.principal || {};
+    const comExe = g.marcas.find((x) => x.slicer_instalado && x.exe) ||
+      g.marcas.find((x) => x.exe) || p;
+    return {
+      ...p,
+      exe: String(comExe.exe || p.exe || ''),
+      versao: String(comExe.versao || p.versao || ''),
+      slicer_instalado: g.marcas.some((x) => Boolean(x.slicer_instalado)),
+      fonte_perfis: String(comExe.fonte_perfis || p.fonte_perfis || ''),
+      perfis: comExe.perfis || p.perfis || {},
+      marcas: g.marcas,
+      marca_ids: g.marcas.map((x) => x.marca_id),
+      marcas_nomes: g.marcas.map((x) => x.marca_nome || x.marca_id),
+    };
+  });
 }
 
 function marcaAtualId() {
@@ -1196,7 +1236,7 @@ async function carregarInicial() {
       estado.migracao = (mig && mig.migracao) || {};
     } catch (e) { /* a nota de migração é acessória */ }
     const versao = $('#rodape-versao');
-    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.7.2'}`;
+    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.7.3'}`;
     ajustarObjetivoSeNecessario();
     estado.wizard = { iniciado: false, passo: 1 };
     if (!assistenteConcluido()) iniciarWizard(1);
@@ -1553,14 +1593,17 @@ function renderWizardPasso1() {
   const bicos = bicosDaImpressora(det, impressoraId);
   if (!bicos.includes(String(estado.wizard.bico))) estado.wizard.bico = bicos.includes('0.4') ? '0.4' : bicos[0];
   const marcas = marcasDeteccao(det);
+  const slicersLista = agruparSlicersDeteccao(det);
   const itemSel = impressoras.find((x) => x.id === impressoraId) || {};
   const btnProcurar = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', id: 'btn-procurar-slicer' }, 'Procurar de novo');
   btnProcurar.addEventListener('click', procurarSlicerNovamente);
 
-  const itensSlicer = marcas.map((m, idx) => {
+  const itensSlicer = slicersLista.map((m, idx) => {
     const instalado = Boolean(m.slicer_instalado);
     const versao = String(m.versao || '').trim();
     const nome = String(m.slicer_nome || m.marca_nome || 'Slicer');
+    const usadosPor = Array.isArray(m.marcas_nomes) && m.marcas_nomes.length > 1
+      ? `Usado por: ${m.marcas_nomes.join(', ')}.` : '';
     return h('div', { class: `deteccao-item${instalado ? '' : ' aviso'}` },
       h('span', { class: `deteccao-icone${instalado ? '' : ' aviso'}`, 'aria-hidden': 'true' }, instalado ? '✓' : '!'),
       h('div', { class: 'deteccao-corpo' },
@@ -1569,6 +1612,7 @@ function renderWizardPasso1() {
           ? [h('span', {}, `${nome}${versao ? ' ' + versao : ''}`), ' ', badge('detetado', 'ok')]
           : 'Não encontrei o slicer neste computador.'),
         instalado && m.exe ? h('code', { class: 'caminho' }, m.exe) : null,
+        usadosPor ? h('p', { class: 'deteccao-extra' }, usadosPor) : null,
         h('p', { class: 'deteccao-extra' }, instalado
           ? 'A deteção é automática. Os perfis oficiais são lidos do slicer instalado e nunca são escritos por esta aplicação.'
           : (m.marca_id === 'anycubic'
@@ -4681,6 +4725,7 @@ function renderPainelMaquina(painel) {
   const det = dados.deteccao || {};
   const cfg = dados.assistente || {};
   const marcas = marcasDeteccao(det);
+  const slicersLista = agruparSlicersDeteccao(det);
   const impressoras = impressorasDeteccao(det);
   let marcaId = String(cfg.marca_id || det.marca_id || 'anycubic');
   if (!marcas.some((m) => m.marca_id === marcaId)) marcaId = det.marca_id || 'anycubic';
@@ -4700,20 +4745,23 @@ function renderPainelMaquina(painel) {
   painel.append(h('p', { class: 'aba-ajuda' }, 'São oferecidas as impressoras com perfis oficiais completos de cada slicer instalado, agrupadas por marca. Por omissão: Anycubic Kobra S1 Max Combo + ACE 2 Pro. A compatibilidade física com sistemas multicor (AMS/CFS/MMU) não foi validada por esta aplicação; o slicer só é aberto depois de o ficheiro passar a validação.'));
 
   const lista = h('div', { class: 'maquina-deteccao' },
-    ...marcas.map((m) => {
+    ...slicersLista.map((m) => {
       const instalado = Boolean(m.slicer_instalado);
       const nome = String(m.slicer_nome || m.marca_nome || 'Slicer');
       const versao = String(m.versao || '').trim();
       const perfis = m.perfis || {};
       const contagem = `${fmtNum(Number(perfis.machine || 0), 0)} máquinas, ${fmtNum(Number(perfis.process || 0), 0)} processos e ${fmtNum(Number(perfis.filament || 0), 0)} filamentos`;
+      const marcasNomes = Array.isArray(m.marcas_nomes) ? m.marcas_nomes : [];
+      const titulo = marcasNomes.length > 1 ? nome : `${m.marca_nome || 'Marca'} — ${nome}`;
       return h('div', { class: `deteccao-item${instalado ? '' : ' aviso'}` },
         h('span', { class: `deteccao-icone${instalado ? '' : ' aviso'}`, 'aria-hidden': 'true' }, instalado ? '✓' : '!'),
         h('div', { class: 'deteccao-corpo' },
-          h('p', { class: 'deteccao-rotulo' }, `${m.marca_nome || 'Marca'} — ${nome}`),
+          h('p', { class: 'deteccao-rotulo' }, titulo),
           h('p', { class: 'deteccao-valor' }, instalado
             ? [h('span', {}, `${nome}${versao ? ' ' + versao : ''}`), ' ', badge('detetado', 'ok')]
             : 'Não encontrei o slicer neste computador.'),
           instalado && m.exe ? h('code', { class: 'caminho' }, m.exe) : null,
+          marcasNomes.length > 1 ? h('p', { class: 'deteccao-extra' }, `Usado por: ${marcasNomes.join(', ')}.`) : null,
           h('p', { class: 'deteccao-extra' }, 'Origem dos perfis: ', String(m.fonte_perfis || '—'), ' · Perfis visíveis: ', contagem),
           h('p', { class: 'deteccao-extra' }, instalado
             ? 'A validação e a abertura usam este executável. O slicer é lido e chamado diretamente; os perfis oficiais nunca são escritos por esta aplicação.'

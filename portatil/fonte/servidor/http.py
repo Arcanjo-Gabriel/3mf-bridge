@@ -625,3 +625,20 @@ class ServidorLocal:
             self.httpd.shutdown()
         finally:
             self.httpd.server_close()
+
+    def parar(self, timeout: float = 5.0) -> None:
+        """Encerra o servidor local de forma idempotente (usado pela janela)."""
+        fio = self.thread
+        if fio is not None and fio.is_alive():
+            try:
+                self.httpd.shutdown()
+            except Exception:
+                pass
+            try:
+                fio.join(timeout)
+            except Exception:
+                pass
+        try:
+            self.httpd.server_close()
+        except Exception:
+            pass

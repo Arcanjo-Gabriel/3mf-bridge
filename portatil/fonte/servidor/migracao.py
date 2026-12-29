@@ -1,4 +1,4 @@
-"""Migração segura de dados para a pasta portátil 0.7.2.
+"""Migração segura de dados para a pasta portátil 0.7.3.
 
 O que é migrado, por esta ordem de preferência:
 

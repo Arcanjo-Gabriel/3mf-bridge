@@ -1,4 +1,4 @@
-"""Entrada do Preparar 3MF 0.7.2 (janela + servidor local).
+"""Entrada do Preparar 3MF 0.7.3 (janela + servidor local).
 
 Duplo clique: garante os dados ao lado do programa, migra os dados antigos na
 primeira abertura, arranca o servidor em 127.0.0.1 e abre a janela no browser
@@ -12,6 +12,7 @@ import argparse
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -60,6 +61,56 @@ def _gravar_url_file(caminho: str, url: str) -> Path:
             pass
         raise
     return uf
+
+
+def _esperar_com_janela(srv, janela: dict, navegador_mod, url: str = "") -> None:
+    """Mantém o servidor enquanto a janela do browser existir.
+
+    Se a janela for fechada (ou o browser desaparecer), encerra o servidor
+    local para não deixar um processo órfão no Gestor de Tarefas. Quando o
+    browser não devolve PID (ex.: fallback do sistema), mantém o comportamento
+    antigo de esperar apenas pelo servidor.
+    """
+    try:
+        pid = int(janela.get("pid") or 0) if isinstance(janela, dict) else 0
+    except (TypeError, ValueError):
+        pid = 0
+    perfil = str(janela.get("perfil") or "") if isinstance(janela, dict) else ""
+    exe = str(janela.get("exe") or "") if isinstance(janela, dict) else ""
+    usar_perfil = bool(perfil and exe and hasattr(navegador_mod, "janela_da_app_visivel"))
+    if pid <= 0 and not usar_perfil:
+        srv.esperar()
+        return
+    try:
+        while True:
+            fio = getattr(srv, "thread", None)
+            if fio is not None and not fio.is_alive():
+                break
+            try:
+                if usar_perfil:
+                    viva = navegador_mod.janela_da_app_visivel(perfil, exe, url, pid)
+                else:
+                    viva = navegador_mod.janela_visivel(pid)
+                if not viva:
+                    break
+            except Exception:
+                # Se não for possível consultar a janela, continua a servir em
+                # vez de encerrar por engano.
+                time.sleep(0.5)
+                continue
+            time.sleep(0.4)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        try:
+            srv.parar()
+        except Exception:
+            pass
+        try:
+            if not usar_perfil and pid > 0:
+                navegador_mod.encerrar_browser(pid, espera=1.5)
+        except Exception:
+            pass
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -168,8 +219,16 @@ def main(argv: list[str] | None = None) -> int:
         try:
             janela = navegador.abrir_janela(srv.url_arranque)
             if not janela.get("ok"):
-                _erro_arranque("O servidor local está pronto, mas não consegui abrir a janela do browser. Abre o Edge/Chrome/Firefox e usa o URL local indicado em Avançado > Dados.")
-            srv.esperar()
+                _erro_arranque(
+                    "O servidor local está pronto, mas não consegui abrir a janela do browser. "
+                    + (str(janela.get("mensagem") or "") + " " if janela.get("mensagem") else "")
+                    + "Abre o Edge/Chrome/Firefox e usa o URL local indicado em Avançado > Dados.")
+                try:
+                    srv.parar()
+                except Exception:
+                    pass
+                return 1
+            _esperar_com_janela(srv, janela, navegador, srv.url_arranque)
             return 0
         finally:
             _remover_sessao_do_servidor(srv)

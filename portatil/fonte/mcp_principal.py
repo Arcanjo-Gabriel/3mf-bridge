@@ -1,4 +1,4 @@
-"""Entrada do executável de consola MCP do Preparar 3MF 0.7.2.
+"""Entrada do executável de consola MCP do Preparar 3MF 0.7.3.
 
 Uso normal (pelo harness, por stdio)::
 

@@ -2,7 +2,7 @@
 
 **English** | [Português](README.pt.md)
 
-Preparar 3MF **0.7.2 (revision 9)** is a local tool for getting `.3mf` and `.stl` files ready for 3D
+Preparar 3MF **0.7.3** is a local tool for getting `.3mf` and `.stl` files ready for 3D
 printers. It supports **Anycubic** through official profiles from Anycubic Slicer Next (bundled copies
 are used as a fallback; the default is the Kobra S1 Max Combo with ACE 2 Pro) and **Bambu Lab**
 through official profiles from a local Bambu Studio installation. It also supports **Creality**,
@@ -24,11 +24,12 @@ project. Slicing the final job and printing are actions you take in the slicer.
 
 ## Download
 
-The latest published prebuilt packages are v0.7.2 (revision 9), available on the
-[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.2): a Windows
+The latest published prebuilt packages are v0.7.3, available on the
+[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.3): a Windows
 x64 ZIP, a Linux x64 AppImage and tar, and `SHA256SUMS.txt`. The release notes list the SHA-256
-hashes. The packages do not include user data. Earlier v0.7.1 (revision 8), v0.7.0 (revision 7),
-v0.6.0 (revision 6) and v0.5.0 (revision 5) releases remain available on their own release pages.
+hashes. The packages do not include user data. Earlier v0.7.2 (revision 9), v0.7.1 (revision 8),
+v0.7.0 (revision 7), v0.6.0 (revision 6) and v0.5.0 (revision 5) releases remain available on
+their own release pages.
 
 ## Documentation languages
 

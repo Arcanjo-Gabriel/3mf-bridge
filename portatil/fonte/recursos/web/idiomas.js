@@ -1,4 +1,4 @@
-/* Preparar 3MF 0.7.2 — interface em português, inglês e francês. */
+/* Preparar 3MF 0.7.3 — interface em português, inglês e francês. */
 (function () {
   'use strict';
 

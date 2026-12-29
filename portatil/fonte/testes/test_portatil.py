@@ -435,7 +435,8 @@ class LigacoesComMocks(unittest.TestCase):
         if dsh is None:
             self.skipTest("DeepSeek Harness não instalado nesta máquina")
         # Cria um perfil temporário com o plugin 0.3.0 ligado.
-        r = self.lig._dsh_exec(dsh, ["add", "link:" + (RAIZ.parent.parent / "programa" / "plugins" / "dsh-3mf-prep").as_posix()], timeout=240)
+        legado = RAIZ.parent.parent / "arquivo" / "legado" / "programa-0.3.0"
+        r = self.lig._dsh_exec(dsh, ["add", "link:" + (legado / "plugins" / "dsh-3mf-prep").as_posix()], timeout=240)
         self.assertEqual(r["rc"], 0, r["stderr"][-500:])
         self.assertTrue(self.lig._dsh_antigo_presente())
         # O ficheiro de configuração do plugin no lab tem de apontar para o stub.
@@ -451,7 +452,7 @@ class LigacoesComMocks(unittest.TestCase):
         txt = (self.plugin / "cordis.patch.yml").read_text(encoding="utf-8")
         self.assertIn(self.mcp.as_posix(), txt)
         # Plugin 0.3.0 original continua na pasta antiga.
-        self.assertTrue((RAIZ.parent.parent / "programa" / "plugins" / "dsh-3mf-prep" / "package.json").is_file())
+        self.assertTrue((legado / "plugins" / "dsh-3mf-prep" / "package.json").is_file())
         res2, est2 = self.lig.executar("dsh", "desligar", True)
         self.assertTrue(res2["ok"], res2.get("mensagem"))
         deps2, bundles2, _ = self.lig._dsh_deps_bundles()
