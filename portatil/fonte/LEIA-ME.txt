@@ -1,4 +1,4 @@
-Preparar 3MF 0.7.3 — Windows portátil
+Preparar 3MF 0.7.4 — Windows portátil
 ======================================
 
 Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
@@ -311,4 +311,4 @@ TESTES E LIMITAÇÕES CONHECIDAS
 - O browser usado como janela é um componente do sistema; no Windows é o Edge
   já incluído. No Linux é preciso haver Firefox/Chromium (ver LEIA-ME-Linux).
 
-Versão 0.7.3 — ver HANDOFF.md e estado.md para o registo de testes e escritas.
+Versão 0.7.4 — ver HANDOFF.md e estado.md para o registo de testes e escritas.

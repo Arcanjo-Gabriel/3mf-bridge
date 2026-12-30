@@ -2,7 +2,7 @@
 
 **English** | [Português](README.pt.md)
 
-Preparar 3MF **0.7.3** is a local tool for getting `.3mf` and `.stl` files ready for 3D
+Preparar 3MF **0.7.4** is a local tool for getting `.3mf` and `.stl` files ready for 3D
 printers. It supports **Anycubic** through official profiles from Anycubic Slicer Next (bundled copies
 are used as a fallback; the default is the Kobra S1 Max Combo with ACE 2 Pro) and **Bambu Lab**
 through official profiles from a local Bambu Studio installation. It also supports **Creality**,
@@ -24,10 +24,10 @@ project. Slicing the final job and printing are actions you take in the slicer.
 
 ## Download
 
-The latest published prebuilt packages are v0.7.3, available on the
-[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.3): a Windows
+The latest published prebuilt packages are v0.7.4, available on the
+[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.4): a Windows
 x64 ZIP, a Linux x64 AppImage and tar, and `SHA256SUMS.txt`. The release notes list the SHA-256
-hashes. The packages do not include user data. Earlier v0.7.2 (revision 9), v0.7.1 (revision 8),
+hashes. The packages do not include user data. Earlier v0.7.3, v0.7.2 (revision 9), v0.7.1 (revision 8),
 v0.7.0 (revision 7), v0.6.0 (revision 6) and v0.5.0 (revision 5) releases remain available on
 their own release pages.
 
@@ -56,6 +56,12 @@ and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) rem
 - **Files and plans.** For 3MF and STL input, the app analyses geometry, colour, materials, painting,
   supports and custom G-code, matches colours with CIEDE2000, maps materials to filament slots and
   selects official process and filament profiles. Each plan reports current value → proposed → reason.
+- **Filament colours from the slicer.** In **Advanced > Spools and slots** (and in the first-run
+  assistant) the button **Read colors from slicer** reads, read-only, the filament colours stored by
+  the installed slicer: Anycubic Slicer Next (ACE 2 Pro), Bambu Studio (AMS) or OrcaSlicer
+  (Creality/Prusa/Elegoo/Voron). The program shows a notice that it reads these colours
+  automatically: keep them up to date in the slicer, or enter different colours manually in the
+  slots. Nothing is written to the slicer; the user still has to confirm and save the slots.
 - **Support preparation and model splitting.** The review screen checks whether the model fits the
   selected printer's printable volume, measures overhang/support-contact area and compares up to 24
   candidate orientations. It can slice those orientations and support variants (no supports;

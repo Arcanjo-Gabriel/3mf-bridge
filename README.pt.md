@@ -2,7 +2,7 @@
 
 [English](README.md) | **Português**
 
-O Preparar 3MF **0.7.3** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
+O Preparar 3MF **0.7.4** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
 para impressoras 3D. Suporta **Anycubic** através dos perfis oficiais do Anycubic Slicer Next (as
 cópias incluídas são usadas como alternativa; por omissão, a Kobra S1 Max Combo com ACE 2 Pro) e
 **Bambu Lab** através dos perfis oficiais de uma instalação local do Bambu Studio. Também suporta
@@ -26,10 +26,11 @@ ações que tomas no slicer.
 
 ## Download
 
-Os pacotes pré-compilados **publicados** mais recentes são os da v0.7.3, disponíveis na
-[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.3):
+Os pacotes pré-compilados **publicados** mais recentes são os da v0.7.4, disponíveis na
+[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.4):
 um ZIP para Windows x64, um AppImage e um tar para Linux x64, e `SHA256SUMS.txt`. As notas da release
-listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.7.2
+listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.7.3,
+v0.7.2
 (revisão 9), v0.7.1 (revisão 8), v0.7.0 (revisão 7), v0.6.0 (revisão 6) e v0.5.0 (revisão 5)
 continuam disponíveis nas suas próprias páginas de release.
 
@@ -60,6 +61,12 @@ em português.
   materiais, a pintura, os suportes e o G-code personalizado, compara cores com CIEDE2000, mapeia
   materiais para slots de filamento e seleciona perfis oficiais de processo e de filamento. Cada plano
   indica valor atual → proposto → motivo.
+- **Cores dos filamentos a partir do slicer.** Em **Avançado > Bobinas e slots** (e no assistente
+  inicial) o botão **Ler cores do slicer** lê, em modo só leitura, as cores dos filamentos guardadas
+  pelo slicer instalado: Anycubic Slicer Next (ACE 2 Pro), Bambu Studio (AMS) ou OrcaSlicer
+  (Creality/Prusa/Elegoo/Voron). O programa mostra um aviso de que lê essas cores automaticamente:
+  mantém-nas atualizadas no slicer, ou introduz cores diferentes manualmente nos slots. Nada é
+  escrito no slicer; o utilizador continua a ter de confirmar e guardar os slots.
 - **Preparação para suportes e divisão de modelos.** O ecrã de revisão verifica se o modelo cabe no
   volume de impressão da impressora selecionada, mede a área de saliência (sobrehang)/contacto com suporte e
   compara até 24 orientações candidatas. Pode fatiar essas orientações e variantes de suporte (sem

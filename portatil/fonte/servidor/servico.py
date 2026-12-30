@@ -41,7 +41,7 @@ from motor.regras import _validar as validar_regras, caminho_regras, ler_yaml, l
 from motor.tempo import agora_iso
 from ponte_slicer import cli
 from ponte_slicer.marcas import marca_de_impressora
-from . import assistente, escritas
+from . import assistente, cores_slicer, escritas
 from .listagem import listar_recentes
 from .migracao import normalizar_slots
 
@@ -179,6 +179,34 @@ def guardar_slots(dados) -> list[dict]:
             s["cor"] = ""
     _escrita_atomica(dados_dir() / "slots.json", _json(slots))
     return slots
+
+
+def ler_cores_do_slicer(impressora=None, bico=None, marca=None) -> dict:
+    """Cores das bobinas lidas do slicer da marca (só leitura, nunca grava).
+
+    Não altera ``slots.json`` nem qualquer pasta do Slicer. A UI mostra o
+    resultado ao utilizador, que decide se o aplica e guarda.
+    """
+    try:
+        cfg = None
+        if not impressora:
+            cfg = assistente.ler()
+            impressora = cfg.get("impressora") or cfg.get("impressora_id")
+        if not bico:
+            try:
+                cfg = cfg or assistente.ler()
+                bico = cfg.get("bico_mm")
+            except Exception:
+                bico = None
+        if not marca:
+            try:
+                cfg = cfg or assistente.ler()
+                marca = cfg.get("marca_id") or "anycubic"
+            except Exception:
+                marca = "anycubic"
+        return cores_slicer.ler_cores_slicer(impressora=impressora, bico=bico, marca=marca)
+    except Exception as e:  # só leitura: falha fechado, nunca rebenta a rota
+        return {"disponivel": False, "motivo": f"Não consegui ler as cores do slicer ({type(e).__name__}).", "slots": []}
 
 
 def ler_regras_texto() -> dict:

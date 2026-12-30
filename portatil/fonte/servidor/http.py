@@ -381,6 +381,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._enviar_json(200, {"ok": True, "pendentes": pendentes.listar()}); return
             if rota == "/api/slots":
                 self._enviar_json(200, {"ok": True, "slots": servico.ler_slots()}); return
+            if rota == "/api/slots/do-slicer":
+                qs = urllib.parse.parse_qs(u.query)
+                imp = (qs.get("impressora") or [""])[0] or None
+                boc = (qs.get("bico") or qs.get("bico_mm") or [""])[0] or None
+                marca_q = (qs.get("marca") or [""])[0] or None
+                self._enviar_json(200, {"ok": True, **servico.ler_cores_do_slicer(impressora=imp, bico=boc, marca=marca_q)}); return
             if rota == "/api/regras":
                 self._enviar_json(200, {"ok": True, **servico.ler_regras_texto()}); return
             if rota == "/api/calibracoes/perfil-oficial":

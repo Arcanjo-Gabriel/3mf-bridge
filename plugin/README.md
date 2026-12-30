@@ -48,7 +48,7 @@ Anycubic Slicer Next, Bambu Studio or OrcaSlicer profiles.
 
 ## Requirements
 
-- Preparar 3MF portable 0.7.3 with the `Preparar3MF-MCP` executable next to it.
+- Preparar 3MF portable 0.7.4 with the `Preparar3MF-MCP` executable next to it.
 - DeepSeek Harness 0.4.0-rc.1 (or compatible with `^0.4.0-rc.1`), `cad3d` profile.
 
 ## Testing

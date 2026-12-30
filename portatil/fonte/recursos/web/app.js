@@ -1,6 +1,6 @@
 'use strict';
 
-/* Preparar 3MF 0.7.3 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
+/* Preparar 3MF 0.7.4 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => Array.from(raiz.querySelectorAll(sel));
@@ -1236,7 +1236,7 @@ async function carregarInicial() {
       estado.migracao = (mig && mig.migracao) || {};
     } catch (e) { /* a nota de migração é acessória */ }
     const versao = $('#rodape-versao');
-    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.7.3'}`;
+    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.7.4'}`;
     ajustarObjetivoSeNecessario();
     estado.wizard = { iniciado: false, passo: 1 };
     if (!assistenteConcluido()) iniciarWizard(1);
@@ -1794,6 +1794,8 @@ function renderWizardPasso2() {
   estado.wizard.camposSlots = campos;
 
   const corpo = h('div', {},
+    h('div', { class: 'aviso-inline aviso', id: 'wiz-aviso-slicer', role: 'note' },
+      h('p', {}, 'O programa lê automaticamente as cores dos filamentos do slicer instalado (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer). Mantém essas cores atualizadas no slicer; se quiseres cores diferentes, podes introduzi-las manualmente aqui.')),
     h('p', { class: 'nota', style: { marginBottom: '14px' } },
       'Diz-me só o que está em cada slot. Podes deixar slots vazios. Se a cor de uma bobina não mudar, mantenho o nome que já tinha; se mudar, o nome fica vazio.'),
     datalist,
@@ -3335,6 +3337,8 @@ function renderPainelSlots(painel) {
         h('h3', {}, 'Bobinas e slots'),
         h('p', { class: 'aba-ajuda', style: { marginBottom: '0' } }, 'Diz o que está em cada um dos quatro slots. A marca e a cor ligam as calibrações à bobina física.'))));
   painel.append(h('p', { class: 'aba-ajuda' }, 'Escolhe «Sem bobina» para deixar um slot vazio. Se mudares a cor ou o material de uma bobina, as calibrações antigas podem ficar inativas.'));
+  painel.append(h('div', { class: 'aviso-inline aviso', id: 'slots-aviso-slicer', role: 'note' },
+    h('p', {}, 'O programa lê automaticamente as cores dos filamentos do slicer instalado (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer). Mantém essas cores atualizadas no slicer; se quiseres cores diferentes, podes introduzi-las manualmente aqui.')));
   painel.append(h('div', { class: 'aviso-inline aviso oculto', id: 'slots-avisos-calib', 'aria-live': 'polite' }));
   painel.append(h('div', { class: 'aviso-inline oculto', id: 'slots-mensagem', role: 'status', 'aria-live': 'polite' }));
   painel.append(h('datalist', { id: 'marcas-slots' }, MARCAS_SUGERIDAS.map((m) => h('option', { value: m }))));
@@ -3403,11 +3407,66 @@ function renderPainelSlots(painel) {
   btnGuardar.addEventListener('click', guardarSlotsAvancado);
   const btnRepor = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-repor-slots-av', disabled: !estado.avancado.slotsSujo }, 'Repor alterações');
   btnRepor.addEventListener('click', reporSlotsAvancado);
+  const btnSlicer = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-ler-cores-slicer' }, 'Ler cores do slicer');
+  btnSlicer.addEventListener('click', lerCoresDoSlicer);
   painel.append(h('div', { class: 'operacao-linha' },
-    btnGuardar, btnRepor,
+    btnGuardar, btnRepor, btnSlicer,
     h('span', { class: 'estado-operacao', id: 'slots-estado', role: 'status', 'aria-live': 'polite' },
       estado.avancado.slotsSujo ? 'Tens alterações por guardar.' : '')));
   if (estado.avancado.slotsSujo) atualizarAvisoSlots();
+}
+
+async function lerCoresDoSlicer() {
+  if (estado.avancado.slotsLendoSlicer) return;
+  const btn = $('#btn-ler-cores-slicer');
+  if (btn) { btn.disabled = true; btn.textContent = 'A ler do slicer…'; btn.setAttribute('aria-busy', 'true'); }
+  estado.avancado.slotsLendoSlicer = true;
+  try {
+    const det = (estado.assistente && estado.assistente.deteccao) || {};
+    const imp = String(det.impressora_id || IMPRESSORA_BASE_PADRAO);
+    const bico = String((estado.assistente && estado.assistente.assistente && estado.assistente.assistente.bico_mm) || det.bico_habitual || '0.4');
+    const marca = String(det.marca_id || 'anycubic');
+    const resp = await api('GET', `/api/slots/do-slicer?impressora=${encodeURIComponent(imp)}&bico=${encodeURIComponent(bico)}&marca=${encodeURIComponent(marca)}`);
+    if (!resp || !resp.disponivel) {
+      mostrarMensagemSlots('aviso', 'Não encontrei cores no slicer', limparMensagem(resp && resp.motivo) || 'Confirma que abriste o projeto no slicer da marca.');
+      return;
+    }
+    const draft = estado.avancado.slotsDraft || [];
+    let mudou = false;
+    for (const s of (resp.slots || [])) {
+      const i = Number(s.indice) - 1;
+      if (i < 0 || i >= 4) continue;
+      const atual = draft[i] || slotVazio(i + 1);
+      if (hexValido(s.cor) && String(atual.cor || '').toLowerCase() !== String(s.cor).toLowerCase()) {
+        atual.cor = String(s.cor).toLowerCase();
+        mudou = true;
+      }
+      if (!atual.material && ['PLA', 'PLA+', 'PETG'].includes(String(s.material || '').toUpperCase())) {
+        atual.material = String(s.material).toUpperCase();
+        mudou = true;
+      }
+      draft[i] = atual;
+    }
+    estado.avancado.slotsDraft = draft;
+    const painel = estado.avancado.paineis.slots;
+    if (painel) renderPainelSlots(painel);
+    if (mudou) marcarSlotsAlterados();
+    const maquina = resp.maquina ? ` (${resp.maquina})` : '';
+    const quando = resp.atualizado_em ? ` · ${fmtDataHora(resp.atualizado_em)}` : '';
+    mostrarMensagemSlots('ok', 'Cores lidas do slicer',
+      `Confirma e guarda os slots para as usar${maquina}${quando}. Nada foi alterado no slicer.`);
+    toast('Cores lidas do slicer. Revê e guarda os slots.');
+  } catch (e) {
+    if (e && e.codigo === 'sem-servidor') {
+      mostrarErro(e, { contexto: 'slots', tentar: lerCoresDoSlicer });
+    } else {
+      mostrarMensagemSlots('erro', 'Não consegui ler as cores do slicer', limparMensagem(e && e.message) || 'Tenta outra vez.');
+    }
+  } finally {
+    estado.avancado.slotsLendoSlicer = false;
+    const b = $('#btn-ler-cores-slicer');
+    if (b) { b.disabled = false; b.textContent = 'Ler cores do slicer'; b.removeAttribute('aria-busy'); }
+  }
 }
 
 function marcarSlotsAlterados() {
