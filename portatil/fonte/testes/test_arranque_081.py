@@ -282,8 +282,8 @@ class CaminhosLinux(unittest.TestCase):
                     patch.object(caminhos, "_pasta_gravavel",
                                  side_effect=lambda p: "Preparar3MF" in str(p)):
                 alvo = caminhos.dados_dir()
-                self.assertEqual(alvo, (base / "xdg" / "Preparar3MF" / "dados").resolve())
-                self.assertEqual(caminhos.navegador_dir(), alvo / "navegador")
+                self.assertEqual(alvo.resolve(), (base / "xdg" / "Preparar3MF" / "dados").resolve())
+                self.assertEqual(caminhos.navegador_dir().resolve(), (alvo / "navegador").resolve())
 
     def test_linux_home_quando_nao_ha_xdg(self):
         from motor import caminhos
@@ -295,7 +295,7 @@ class CaminhosLinux(unittest.TestCase):
                     patch.object(caminhos, "_pasta_gravavel",
                                  side_effect=lambda p: "Preparar3MF" in str(p)):
                 alvo = caminhos.dados_dir()
-                self.assertEqual(alvo, (base / "home" / ".local" / "share" / "Preparar3MF" / "dados").resolve())
+                self.assertEqual(alvo.resolve(), (base / "home" / ".local" / "share" / "Preparar3MF" / "dados").resolve())
 
     def test_linux_dados_ao_lado_quando_gravavel(self):
         from motor import caminhos

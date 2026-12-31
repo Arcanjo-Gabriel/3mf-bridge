@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -46,10 +47,18 @@ from servidor import servico  # noqa: E402
 
 
 class ArranqueEGravacao(unittest.TestCase):
+    @staticmethod
+    def _os_falso(nome: str):
+        # Invólucro só para `caminhos.os` (nunca o módulo `os` global: no Linux
+        # isso faria o pathlib do stdlib instanciar WindowsPath).
+        falso = types.SimpleNamespace(**{k: getattr(os, k) for k in dir(os) if not k.startswith("__")})
+        falso.name = nome
+        return falso
+
     def test_navegador_em_localappdata_e_nao_na_pasta_do_pacote(self):
         # Pasta LOCALAPPDATA temporária real (sem caminhos literais de utilizador).
         with tempfile.TemporaryDirectory(prefix="p3mf-local-") as la:
-            with patch.object(caminhos.os, "name", "nt"), \
+            with patch.object(caminhos, "os", self._os_falso("nt")), \
                     patch.dict(os.environ, {"LOCALAPPDATA": la,
                                             "PREPARAR3MF_DADOS": "", "DSH_3MF_DADOS": ""}):
                 p = caminhos.navegador_dir()
@@ -61,7 +70,7 @@ class ArranqueEGravacao(unittest.TestCase):
     def test_dados_com_env_explicito_mantem_se_a_dados_do_programa(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-local2-") as la, \
                 tempfile.TemporaryDirectory(prefix="p3mf-dados-exp-") as dados:
-            with patch.object(caminhos.os, "name", "nt"), \
+            with patch.object(caminhos, "os", self._os_falso("nt")), \
                     patch.dict(os.environ, {"LOCALAPPDATA": la,
                                             "PREPARAR3MF_DADOS": dados, "DSH_3MF_DADOS": ""}):
                 self.assertEqual(caminhos.navegador_dir(),
