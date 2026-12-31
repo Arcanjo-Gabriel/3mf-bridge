@@ -1,4 +1,4 @@
-# Direct dependencies for rebuilding the Preparar 3MF 0.8.0 executables and MCP server
+# Direct dependencies for rebuilding the Preparar 3MF 0.8.1 executables and MCP server
 # (tested on Windows with Python 3.12.10). Install with:
 #   python -m pip install -r requirements-build.txt
 # The packaged runtime is self-contained; these packages are only needed to rebuild.

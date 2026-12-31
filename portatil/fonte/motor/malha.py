@@ -31,12 +31,55 @@ _FATOR_UNIDADE = {
 }
 
 
-def fator_unidade_3mf(raiz) -> tuple[str, float]:
-    """Lê ``unit`` de um ``<model>`` e devolve (unidade, fator para mm)."""
-    unidade = str(raiz.attrib.get("unit", "millimeter")).strip().lower()
+def fator_unidade_3mf(raiz, *, tolerar_desconhecida: bool = False) -> tuple[str, float]:
+    """Lê ``unit`` de um ``<model>`` e devolve (unidade, fator para mm).
+
+    Sem ``unit`` (ou vazio) assume milímetro, como a especificação 3MF. Aceita
+    as variantes de grafia (millimetre, metre, micron..., e símbolos mm/cm/m/in/ft/um)
+    e o valor numérico 1.0 (escrito por alguns exportadores e equivalente a
+    milímetro). Unidades realmente diferentes (inch, centimeter, meter, foot,
+    micron) são convertidas para milímetros.
+
+    Com ``tolerar_desconhecida=True``, um nome/fator desconhecido não levanta
+    erro: devolve o nome original (sem o alterar) e fator 1.0, para a análise
+    medir os valores tal como estão e emitir o aviso de unidade; nunca inventa
+    escala. Por omissão (False) recusa, como antes.
+    """
+    bruto = str(raiz.attrib.get("unit", "") or "").strip().lower()
+    unidade = bruto or "millimeter"
+    equivalencias = {
+        "millimeter": "millimeter", "millimetre": "millimeter", "millimetres": "millimeter",
+        "millimeters": "millimeter", "mm": "millimeter",
+        "centimeter": "centimeter", "centimetre": "centimeter", "centimetres": "centimeter",
+        "centimeters": "centimeter", "cm": "centimeter",
+        "meter": "meter", "metre": "meter", "metres": "meter", "meters": "meter", "m": "meter",
+        "inch": "inch", "inches": "inch", "in": "inch",
+        "foot": "foot", "feet": "foot", "ft": "foot",
+        "micron": "micron", "microns": "micron", "micrometer": "micron",
+        "micrometre": "micron", "micrometres": "micron", "um": "micron",
+    }
+    if unidade in equivalencias:
+        unidade = equivalencias[unidade]
+    elif _FATOR_UNIDADE.get(unidade) is None:
+        try:
+            fator_num = float(unidade)
+        except ValueError:
+            fator_num = None
+        if fator_num is not None and abs(fator_num - 1.0) <= 1e-9:
+            unidade = "millimeter"
+        elif tolerar_desconhecida:
+            return (bruto or "desconhecida"), 1.0
+        else:
+            raise ErroPreparacao(
+                "3mf-unidade-nao-suportada",
+                f"Unidade 3MF não suportada: {bruto!r}. Só 1.0 equivale a milímetro; "
+                "confirma a unidade no slicer.",
+            )
     fator = _FATOR_UNIDADE.get(unidade)
     if fator is None:
-        raise ErroPreparacao("3mf-unidade-nao-suportada", f"Unidade 3MF não suportada: {unidade!r}.")
+        if tolerar_desconhecida:
+            return (bruto or "desconhecida"), 1.0
+        raise ErroPreparacao("3mf-unidade-nao-suportada", f"Unidade 3MF não suportada: {bruto!r}.")
     return unidade, fator
 
 

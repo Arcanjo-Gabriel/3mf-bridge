@@ -54,6 +54,9 @@ MATERIAIS = ("", "PLA", "PLA+", "PETG")
 _ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
+# URL da sessão HTTP local em curso (definido por ServidorLocal.iniciar).
+_SESSAO_HTTP_ATUAL: dict = {}
+
 def _agora() -> str:
     return agora_iso()
 
@@ -427,6 +430,22 @@ def estado() -> dict:
     }
 
 
+def _url_local_arranque() -> str:
+    """URL local da sessão em curso (com o token de confirmação), se conhecido.
+
+    A página de Avançado > Dados mostra-o para o utilizador poder abrir a
+    janela noutro browser. É o mesmo URL que o arranque usa; nunca é escrito em
+    logs, planos ou sessao.json. Fora de uma sessão HTTP (testes/CLI) devolve "".
+    """
+    try:
+        atual = _SESSAO_HTTP_ATUAL
+        if isinstance(atual, dict) and atual.get("url_arranque"):
+            return str(atual["url_arranque"])
+    except Exception:
+        pass
+    return ""
+
+
 def assistente_publico() -> dict:
     return assistente.publico()
 
@@ -564,7 +583,25 @@ def relatorio_plano(pid: str, formato: str = "html"):
     ]
     pintura = (plano.get("analise") or {}).get("pintura") or {}
     sugestao_tipo = (plano.get("analise") or {}).get("sugestao_tipo") or {}
+    cabimento = plano.get("cabimento") if isinstance(plano.get("cabimento"), dict) else {}
+    dims_mm = cabimento.get("dimensoes_mm") if isinstance(cabimento.get("dimensoes_mm"), list) else None
+    dims_cm = cabimento.get("dimensoes_cm") if isinstance(cabimento.get("dimensoes_cm"), list) else None
+    mesa = cabimento.get("mesa") if isinstance(cabimento.get("mesa"), dict) else {}
+    dim_info = []
+    if dims_mm and len(dims_mm) == 3:
+        dim_info.append(("Dimensões (mm)", " × ".join(f"{float(v):.1f}" for v in dims_mm)))
+    if dims_cm and len(dims_cm) == 3:
+        dim_info.append(("Dimensões (cm)", " × ".join(f"{float(v):.2f}" for v in dims_cm)))
+    if mesa.get("disponivel"):
+        dim_info.append(("Mesa real da impressora (mm)", f"{mesa.get('x_mm')} × {mesa.get('y_mm')} × {mesa.get('z_mm')}"))
+    if cabimento.get("excede"):
+        dim_info.append(("Cabe na mesa", "Não — excede em " + ", ".join(cabimento.get("excede") or [])))
+    elif cabimento.get("cabe") is True:
+        dim_info.append(("Cabe na mesa", "Sim (X, Y e Z)"))
+    elif cabimento:
+        dim_info.append(("Cabe na mesa", "Não foi possível confirmar: " + str(cabimento.get("motivo_cabimento") or "")))
     parametros = [
+        *dim_info,
         ("Marca", op.get("marca")), ("Impressora", op.get("impressora_rotulo") or op.get("impressora")),
         ("Bico", f"{op.get('bico_mm')} mm"), ("Objetivo", op.get("objetivo")),
         ("Tipo de peça", rotulo_tipo_peca(op.get("tipo_peca"))),
@@ -626,6 +663,7 @@ def relatorio_plano(pid: str, formato: str = "html"):
     rotulos_origem = {
         "perfil_oficial": "Perfil oficial", "regra_receita": "Receita determinística",
         "calibracao_bobina": "Calibração aceite da bobina", "ia_validada": "IA validada",
+        "correcao_opcional": "Correção opcional pedida",
     }
     for item in (diff.get("alteracoes") or []):
         if not isinstance(item, dict):
@@ -633,18 +671,39 @@ def relatorio_plano(pid: str, formato: str = "html"):
         exp = item.get("explicacao") if isinstance(item.get("explicacao"), dict) else {}
         alteracoes_rel.append({
             "chave": item.get("rotulo") or item.get("chave") or "—",
+            "chave_tecnica": item.get("chave") or "",
             "de": item.get("de"), "para": item.get("para"), "unidade": item.get("unidade") or "",
+            "resumo_de": item.get("resumo_de") or "",
+            "resumo_para": item.get("resumo_para") or "",
+            "completo_de": item.get("completo_de") or "",
+            "completo_para": item.get("completo_para") or "",
+            "valor_longo": bool(item.get("valor_longo")),
+            "tabela_interna": bool(item.get("tabela_interna")),
             "origem": rotulos_origem.get(str(item.get("origem") or ""), "Perfil oficial"),
             "origem_codigo": item.get("origem"),
             "o_que": exp.get("o_que") or "", "porque": exp.get("porque") or "",
             "compromisso": exp.get("compromisso") or "",
             "motivo": item.get("motivo") or "",
         })
+    try:
+        from motor.glossario import termos_relevantes_para_plano, termos_relevantes_para_texto
+
+        gl = termos_relevantes_para_plano(plano)
+        texto_rel = " ".join(str(x) for x in avisos) + " " + " ".join(f"{k} {v}" for k, v in parametros)
+        for t in termos_relevantes_para_texto(texto_rel):
+            if t not in gl:
+                gl.append(t)
+        if not gl:
+            gl = []
+        glossario_rel = gl[:10]
+    except Exception:
+        glossario_rel = []
     ctx = {
         "titulo": "Relatório de preparação",
         "subtitulo": f"{(plano.get('ficheiro_original') or {}).get('nome') or Path(str(plano.get('caminho_entrada') or '')).name} · plano {str(pid)[:8]}",
         "gerado_em": agora_iso(), "versao_app": VERSAO,
         "identificacao": identificacao, "parametros": parametros, "perfis": perfis,
+        "glossario": glossario_rel,
         "cortes": [], "partes": [{
             "indice": 1, "papel": "3MF" if plano.get("tipo") == "3mf" else "STL",
             "dimensoes_mm": (preview["partes"][0].get("dimensoes_mm") if preview else None),
@@ -1051,12 +1110,88 @@ def propor_trabalho(tid: str, bico: str, objetivo: str, usar_ia: bool = True,
     return pub
 
 
-def aplicar_plano(pid: str, confirmado: bool, sha256_plano: str) -> dict:
+def aplicar_plano(pid: str, confirmado: bool, sha256_plano: str, correcoes=None, remocoes=None) -> dict:
     with bloquear(f"plano:{_caminho_plano(pid).resolve()}", timeout=120.0, descricao="aplicação do plano"):
-        return _aplicar_plano_sem_lock(pid, confirmado, sha256_plano)
+        return _aplicar_plano_sem_lock(pid, confirmado, sha256_plano, correcoes, remocoes)
 
 
-def _aplicar_plano_sem_lock(pid: str, confirmado: bool, sha256_plano: str) -> dict:
+def _anotar_remocao_gcode_no_diff(plano: dict, remocoes: dict, info: dict | None) -> None:
+    """Regista a remoção do G-code personalizado estrangeiro em «o que muda no ficheiro»."""
+    if not remocoes.get("gcode_personalizado_estrangeiro"):
+        return
+    diff = plano.setdefault("diff", {})
+    alt = diff.setdefault("alteracoes", [])
+    existentes = {item.get("chave") for item in alt if isinstance(item, dict)}
+    info = info if isinstance(info, dict) else {}
+    removidos = info.get("removidos") or []
+    if "gcode_personalizado_estrangeiro_removido" in existentes:
+        return
+    antes_txt = f"{len(removidos)} membro(s) de G-code personalizado da marca original" if removidos else "G-code personalizado da marca original"
+    alt.append({
+        "chave": "gcode_personalizado_estrangeiro_removido", "rotulo": "G-code personalizado da marca original",
+        "de": antes_txt, "para": "removido da cópia nova", "unidade": "",
+        "motivo": "Remoção opcional pedida na revisão: o G-code vinha de outra família de slicer ou de origem indeterminada.",
+        "origem": "correcao_opcional",
+        "explicacao": {
+            "o_que": "Os blocos de G-code personalizado da marca original foram retirados da cópia nova.",
+            "porque": "Comandos escritos para outra marca ou impressora podem causar pausas estranhas ou falhas na impressora de destino.",
+            "compromisso": "A geometria, a pintura, as placas e os perfis mantêm-se; o G-code de máquina do perfil oficial de destino não é afetado. O original não foi alterado.",
+        },
+    })
+    diff["contagem"] = {
+        "alteradas": len(alt),
+        "adicionadas": len(diff.get("adicionadas") or []),
+        "removidas": len(diff.get("removidas") or []),
+        "mantidas": len(diff.get("mantidas") or []),
+    }
+
+
+def _anotar_correcoes_no_diff(plano: dict, correcoes: dict, info: dict | None) -> None:
+    """Regista as correções geométricas aplicadas no resumo «o que muda no ficheiro»."""
+    diff = plano.setdefault("diff", {})
+    alt = diff.setdefault("alteracoes", [])
+    existentes = {item.get("chave") for item in alt if isinstance(item, dict)}
+    info = info if isinstance(info, dict) else {}
+    if correcoes.get("escala_polegadas"):
+        before = info.get("dimensoes_originais_mm") or []
+        after = info.get("dimensoes_transformadas_mm") or []
+        if "geometria_escala_polegadas" not in existentes:
+            alt.append({
+                "chave": "geometria_escala_polegadas", "rotulo": "Escala (polegadas para milímetros)",
+                "de": " × ".join(f"{float(x):.1f}" for x in before) + " mm" if len(before) == 3 else "escala original",
+                "para": " × ".join(f"{float(x):.1f}" for x in after) + " mm" if len(after) == 3 else "×25,4",
+                "unidade": "", "motivo": "Correção opcional pedida na revisão: a peça parecia estar em polegadas; a cópia nova foi convertida (×25,4).",
+                "origem": "correcao_opcional",
+                "explicacao": {
+                    "o_que": "A geometria da cópia nova foi multiplicada por 25,4 para passar de polegadas para milímetros.",
+                    "porque": "A maior dimensão era inferior a 10 mm, o que costuma indicar um erro de unidades.",
+                    "compromisso": "O original não foi alterado; confirma as dimensões finais e o perfil do slicer.",
+                },
+            })
+    if correcoes.get("assentar_mesa"):
+        z0 = info.get("z_min_antes_mm")
+        if "geometria_assentar_mesa" not in existentes:
+            alt.append({
+                "chave": "geometria_assentar_mesa", "rotulo": "Assento na mesa (Z=0)",
+                "de": f"Z mínimo {float(z0):.2f} mm" if isinstance(z0, (int, float)) else "base fora de Z=0",
+                "para": "Z mínimo 0,00 mm", "unidade": "",
+                "motivo": "Correção opcional pedida na revisão: a cópia nova foi deslocada em Z para a base tocar na mesa.",
+                "origem": "correcao_opcional",
+                "explicacao": {
+                    "o_que": "A cópia nova foi deslocada verticalmente para o ponto mais baixo ficar em Z=0.",
+                    "porque": "A base da peça estava fora da mesa (Z mínimo diferente de 0).",
+                    "compromisso": "As dimensões em X, Y e Z mantêm-se; só a posição vertical mudou na cópia.",
+                },
+            })
+    diff["contagem"] = {
+        "alteradas": len(alt),
+        "adicionadas": len(diff.get("adicionadas") or []),
+        "removidas": len(diff.get("removidas") or []),
+        "mantidas": len(diff.get("mantidas") or []),
+    }
+
+
+def _aplicar_plano_sem_lock(pid: str, confirmado: bool, sha256_plano: str, correcoes=None, remocoes=None) -> dict:
     plano = carregar_plano(pid)
     p = _caminho_plano(pid)
     if plano.get("aplicado_em"):
@@ -1068,7 +1203,15 @@ def _aplicar_plano_sem_lock(pid: str, confirmado: bool, sha256_plano: str) -> di
         raise ErroPreparacao("confirmacao-desatualizada", "O plano mudou depois de ter sido mostrado. Atualiza e revê antes de aplicar; nada foi alterado.")
     run = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     saida_dir = (dados_dir() / "saidas" / pid / run).resolve()
+    from motor.ajustes_geometria import normalizar_correcoes
+    from motor.gcode_estrangeiro import normalizar_remocoes
+    correcoes_norm = normalizar_correcoes(correcoes, plano.get("cabimento"))
+    remocoes_norm = normalizar_remocoes(remocoes, plano.get("gcode_estrangeiro"))
     confirmacao = {"aplicar": True, "plano_id": pid, "sha256_plano": sha_atual}
+    if any(correcoes_norm.values()):
+        confirmacao["correcoes"] = dict(correcoes_norm)
+    if any(remocoes_norm.values()):
+        confirmacao["remocoes"] = dict(remocoes_norm)
     res = aplicar(str(p), str(saida_dir), confirmacao=confirmacao)
     # Guardar cópia do plano confirmado na pasta de saída (sem _interno).
     try:
@@ -1096,6 +1239,18 @@ def _aplicar_plano_sem_lock(pid: str, confirmado: bool, sha256_plano: str) -> di
             "aplicado_em": plano["aplicado_em"], "saida_3mf": res["arquivo_saida"], "pasta_saida": res["pasta_saida"],
             "sha256": sha_saida_gravada,
         }]
+        if any(correcoes_norm.values()):
+            plano["correcoes_geom_aplicadas"] = dict(correcoes_norm)
+            plano["correcoes_geom"] = res.get("correcoes_geom")
+            if isinstance(res.get("membros_protegidos"), list):
+                plano.setdefault("_interno", {})["membros_protegidos"] = res["membros_protegidos"]
+            _anotar_correcoes_no_diff(plano, correcoes_norm, res.get("correcoes_geom"))
+        if any(remocoes_norm.values()):
+            plano["remocoes_gcode_aplicadas"] = dict(remocoes_norm)
+            plano["remocoes_gcode"] = res.get("remocoes_gcode")
+            if isinstance(res.get("membros_protegidos"), list):
+                plano.setdefault("_interno", {})["membros_protegidos"] = res["membros_protegidos"]
+            _anotar_remocao_gcode_no_diff(plano, remocoes_norm, res.get("remocoes_gcode"))
         for k in ("validacao", "validado_em", "aberto_em"):
             plano.pop(k, None)
         p, _ = salvar_plano(plano)

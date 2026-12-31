@@ -105,6 +105,17 @@ def comparar_plano(plano: dict, perfil_dir: str | None = None) -> dict:
     slicer_curto = "Slicer Next" if marca_id == "anycubic" else marca_obj.slicer_nome
     if localizar_exe(marca_id) is None:
         return _indisponivel(f"Sem {slicer_curto} instalado: o ficheiro pode ser preparado, mas não houve fatiamento de teste nem comparação antes/depois.")
+    if plano["tipo"] == "3mf":
+        try:
+            from motor.analisar import info_fatiamento_3mf
+
+            _guarda_comp = info_fatiamento_3mf(plano.get("caminho_entrada") or "")
+        except Exception:
+            _guarda_comp = None
+        if isinstance(_guarda_comp, dict) and _guarda_comp.get("seguro_para_cli") is False:
+            return _indisponivel(
+                "A comparação antes/depois não foi executada para evitar um fecho inesperado do slicer. "
+                + str(_guarda_comp.get("motivo") or ""), codigo="slicer-crash-prevenido")
     pid = str(plano.get("plano_id") or uuid.uuid4())
     base = (dados_dir() / "cache" / "comparacao" / (pid + "-" + uuid.uuid4().hex[:6])).resolve()
     base.mkdir(parents=True, exist_ok=True)

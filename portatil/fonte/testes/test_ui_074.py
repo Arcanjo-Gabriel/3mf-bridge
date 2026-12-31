@@ -67,7 +67,10 @@ class LerCoresDoSlicerUI(unittest.TestCase):
         self.assertNotIn(antigo, painel)
         wizard = bloco_funcao(self.app, "renderWizardPasso2")
         self.assertIn("wiz-aviso-slicer", wizard)
-        self.assertIn(aviso, wizard)
+        # No assistente inicial o botão está no próprio passo 2 (Lote A).
+        self.assertIn("«Ler cores do slicer»", wizard)
+        self.assertIn("btn-ler-cores-slicer-wizard", wizard)
+        self.assertIn("só preenche este rascunho", wizard)
         self.assertNotIn(antigo, wizard)
         catalogo = (WEB / "idiomas.js").read_text(encoding="utf-8")
         self.assertIn(aviso, catalogo)

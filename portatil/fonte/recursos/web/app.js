@@ -1,6 +1,6 @@
 'use strict';
 
-/* Preparar 3MF 0.8.0 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
+/* Preparar 3MF 0.8.1 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => Array.from(raiz.querySelectorAll(sel));
@@ -853,6 +853,14 @@ function diagnosticarErro(erro, opcoes) {
       mostrarAvancado = true;
       avancado = 'maquina';
     }
+  } else if (codigo === 'slicer-crash' || codigo === 'slicer-crash-prevenido') {
+    titulo = 'O slicer fechou inesperadamente';
+    texto = codigo === 'slicer-crash-prevenido'
+      ? 'O fatiamento de teste foi evitado por segurança: este 3MF tem muitos tabuleiros/instâncias de outra marca e o slicer de destino pode fechar ao carregá-lo. O 3MF preparado não foi alterado, o original fica intacto e nada foi impresso nem enviado para a impressora. Abre o 3MF manualmente no slicer para confirmar.'
+      : 'O Anycubic Slicer Next fechou durante o fatiamento. Nada foi impresso nem enviado para a impressora e o original não foi alterado. Isto costuma acontecer em 3MF com vários tabuleiros/peças de outra marca. Podes tentar outra vez, abrir o 3MF manualmente no slicer ou reportar o erro; o detalhe técnico fica guardado no resultado.';
+    icone = 'aviso';
+    mostrarAvancado = true;
+    avancado = 'maquina';
   } else if (codigo === 'slicer-nao-encontrado') {
     titulo = 'Não encontrei o slicer nesse caminho';
     texto = servidor || 'Confirma que escolheste o executável do slicer e tenta outra vez.';
@@ -1237,12 +1245,12 @@ async function carregarInicial() {
   renderCarregando();
   try {
     const [saude, assistente, ia, slots, regras, calib] = await Promise.all([
-      api('GET', '/api/saude'),
-      api('GET', '/api/assistente'),
-      api('GET', '/api/ia/config'),
-      api('GET', '/api/slots'),
-      api('GET', '/api/regras'),
-      api('GET', '/api/calibracoes'),
+      api('GET', '/api/saude', undefined, undefined, { timeoutMs: 15000 }),
+      api('GET', '/api/assistente', undefined, undefined, { timeoutMs: 15000 }),
+      api('GET', '/api/ia/config', undefined, undefined, { timeoutMs: 15000 }),
+      api('GET', '/api/slots', undefined, undefined, { timeoutMs: 15000 }),
+      api('GET', '/api/regras', undefined, undefined, { timeoutMs: 15000 }),
+      api('GET', '/api/calibracoes', undefined, undefined, { timeoutMs: 15000 }),
     ]);
     estado.saude = saude;
     estado.assistente = assistente;
@@ -1257,7 +1265,7 @@ async function carregarInicial() {
       estado.migracao = (mig && mig.migracao) || {};
     } catch (e) { /* a nota de migração é acessória */ }
     const versao = $('#rodape-versao');
-    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.8.0'}`;
+    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.8.1'}`;
     ajustarObjetivoSeNecessario();
     estado.wizard = { iniciado: false, passo: 1 };
     if (!assistenteConcluido()) iniciarWizard(1);
@@ -1506,6 +1514,9 @@ async function reverResumo() {
     });
     if (!dados || !dados.plano) throw Object.assign(new Error('O programa não devolveu a proposta.'), { codigo: 'resposta-invalida' });
     estado.plano = dados.plano;
+    estado.plano.correcoes_ui_escala = false;
+    estado.plano.correcoes_ui_assentar = false;
+    estado.plano.remocoes_ui_gcode = false;
     estado.divisao = {
       carregando: false, erro: null, diagnostico: null, comparacao: null, comparando: false,
       planoDivisao: null, planeando: false, aplicando: false, validando: false, relatorio: null,
@@ -1824,11 +1835,15 @@ function renderWizardPasso2() {
   }
   estado.wizard.camposSlots = campos;
 
+  const btnLerSlicerWizard = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-ler-cores-slicer-wizard' }, 'Ler cores do slicer');
+  btnLerSlicerWizard.addEventListener('click', lerCoresDoSlicerWizard);
   const corpo = h('div', {},
     h('div', { class: 'aviso-inline aviso', id: 'wiz-aviso-slicer', role: 'note' },
-      h('p', {}, 'Podes ler as cores dos filamentos do slicer instalado (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer) com o botão «Ler cores do slicer» em Avançado > Bobinas e slots; a leitura só preenche o rascunho e só fica guardada quando clicares em «Guardar slots». Mantém essas cores atualizadas no slicer; se quiseres cores diferentes, podes introduzi-las ou editá-las manualmente aqui.')),
+      h('p', {}, 'Podes ler as cores dos filamentos do slicer instalado (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer) com o botão «Ler cores do slicer». A leitura só preenche este rascunho: nada é guardado nem alterado no slicer até clicares em «Continuar». Também podes introduzir ou editar as cores manualmente aqui.')),
+    h('div', { class: 'operacao-linha' }, btnLerSlicerWizard),
+    h('div', { class: 'aviso-inline oculto', id: 'wiz-mensagem-slicer', role: 'status', 'aria-live': 'polite' }),
     h('p', { class: 'nota', style: { marginBottom: '14px' } },
-      'Diz-me só o que está em cada slot. Podes deixar slots vazios. Se a cor de uma bobina não mudar, mantenho o nome que já tinha; se mudar, o nome fica vazio.'),
+      'Diz-me só o que está em cada slot. Podes deixar slots vazios. A leitura do slicer só preenche o rascunho; só fica guardada quando clicares em «Continuar».'),
     datalist,
     h('div', { class: 'slots-wizard' }, cartoes));
 
@@ -1846,6 +1861,71 @@ function renderWizardPasso2() {
       h('span', { class: 'estado-inline', id: 'wizard-estado', 'aria-live': 'polite' }),
       btnContinuar));
   molduraWizard(2, 'O que está na tua ACE?', 'Cada slot corresponde a uma bobina física. A cor e o material ajudam-me a escolher o perfil certo.', corpo, acoes);
+}
+
+async function lerCoresDoSlicerWizard() {
+  if (estado.wizard.lendoSlicer) return;
+  const btn = $('#btn-ler-cores-slicer-wizard');
+  if (btn) { btn.disabled = true; btn.textContent = 'A ler do slicer…'; btn.setAttribute('aria-busy', 'true'); }
+  estado.wizard.lendoSlicer = true;
+  const box = $('#wiz-mensagem-slicer');
+  const mostrar = (tipo, titulo, texto) => {
+    if (!box) return;
+    limpar(box);
+    box.className = `aviso-inline ${tipo}`;
+    if (titulo) box.append(h('strong', {}, titulo));
+    if (texto) box.append(h('p', {}, texto));
+  };
+  try {
+    const det = (estado.assistente && estado.assistente.deteccao) || {};
+    const imp = String(estado.wizard.impressora || det.impressora_id || IMPRESSORA_BASE_PADRAO);
+    const bico = String(estado.wizard.bico || bicoAssistente() || '0.4');
+    const marca = String((impressorasDeteccao(det).find((x) => x.id === imp) || {}).marca_id || det.marca_id || 'anycubic');
+    const resp = await api('GET', `/api/slots/do-slicer?impressora=${encodeURIComponent(imp)}&bico=${encodeURIComponent(bico)}&marca=${encodeURIComponent(marca)}`);
+    if (!resp || !resp.disponivel) {
+      mostrar('aviso', 'Não encontrei cores no slicer', limparMensagem(resp && resp.motivo) || 'Confirma que abriste o projeto no slicer da marca.');
+      return;
+    }
+    if (!Array.isArray(estado.wizard.slots)) estado.wizard.slots = clonarSlots(estado.slots);
+    let mudou = false;
+    for (const s of (resp.slots || [])) {
+      const i = Number(s.indice) - 1;
+      if (i < 0 || i >= 4) continue;
+      const atual = estado.wizard.slots[i] || slotVazio(i + 1);
+      if (hexValido(s.cor) && String(atual.cor || '').toLowerCase() !== String(s.cor).toLowerCase()) {
+        atual.cor = String(s.cor).toLowerCase();
+        mudou = true;
+      }
+      if (!atual.material && ['PLA', 'PLA+', 'PETG'].includes(String(s.material || '').toUpperCase())) {
+        atual.material = String(s.material).toUpperCase();
+        mudou = true;
+      }
+      estado.wizard.slots[i] = atual;
+    }
+    // Atualizar os controlos do assistente (não guardar nada).
+    const campos = estado.wizard.camposSlots || {};
+    for (let i = 1; i <= 4; i += 1) {
+      const q = campos[i];
+      const d = estado.wizard.slots[i - 1] || slotVazio(i);
+      if (!q) continue;
+      q.matSel.value = d.material || '';
+      q.marca.disabled = !d.material;
+      q.picker.disabled = !d.material;
+      q.hex.disabled = !d.material;
+      q.marca.value = d.material ? (d.marca || '') : '';
+      q.hex.value = d.material ? (d.cor || '') : '';
+      q.picker.value = corPicker(d.cor);
+    }
+    mostrar(mudou ? 'ok' : 'info', mudou ? 'Cores lidas do slicer (rascunho)' : 'O rascunho já tem as cores do slicer',
+      'Revê os campos e clica em «Continuar» para guardar. Nada foi guardado agora nem alterado no slicer.');
+    toast('Cores lidas do slicer. Revê o rascunho antes de continuar.');
+  } catch (e) {
+    mostrar('erro', 'Não consegui ler as cores do slicer', limparMensagem(e && e.message) || 'Tenta outra vez.');
+  } finally {
+    estado.wizard.lendoSlicer = false;
+    const b = $('#btn-ler-cores-slicer-wizard');
+    if (b) { b.disabled = false; b.textContent = 'Ler cores do slicer'; b.removeAttribute('aria-busy'); }
+  }
 }
 
 function slotsParaGuardarWizard() {
@@ -2357,7 +2437,31 @@ function rotuloOrigemAlteracao(origem) {
   if (o === 'regra_receita') return 'Receita determinística';
   if (o === 'calibracao_bobina' || o === 'calibracao_usuario') return 'Calibração aceite da bobina';
   if (o === 'ia_validada') return 'IA validada';
+  if (o === 'correcao_opcional') return 'Correção opcional pedida';
   return 'Perfil oficial';
+}
+
+function valorDiffChave(item, campo) {
+  // Devolve o elemento seguro da célula: resumo curto e «Ver valor completo»
+  // quando o valor for longo/tabela interna. O texto integral nunca é HTML.
+  if (!item || typeof item !== 'object') return fmtValor(item);
+  const ehRemovida = campo === 'de' && item.valor_anterior !== undefined && item.para === undefined && item.de === undefined;
+  const resumo = campo === 'de'
+    ? (item.resumo_de || (item.de !== undefined ? fmtValor(item.de) : (ehRemovida ? fmtValor(item.valor_anterior) : '—')))
+    : (item.resumo_para || fmtValor(item.para));
+  const completo = campo === 'de' ? (item.completo_de || item.de) : (item.completo_para || item.para);
+  const longo = campo === 'de' ? Boolean(item.completo_de || item.resumo_de) : Boolean(item.completo_para || item.resumo_para);
+  if (!longo) return resumo;
+  const det = h('details', { class: 'valor-completo' },
+    h('summary', {}, 'Ver valor completo'),
+    h('pre', { class: 'valor-bruto' }, String(completo === undefined || completo === null ? '' : completo)));
+  return h('div', { class: 'valor-resumo' }, h('span', {}, String(resumo)), det);
+}
+
+function motivoDiff(item) {
+  if (!item || typeof item !== 'object') return '';
+  if (item.tabela_interna) return String(item.motivo || 'Valor do perfil oficial guardado como está; regula o fluxo de plástico nas acelerações e curvas.');
+  return String(item.motivo || '—');
 }
 
 function construirTabelaDiff(plano, opcoes = {}) {
@@ -2382,23 +2486,23 @@ function construirTabelaDiff(plano, opcoes = {}) {
         h('td', {}, h('strong', { class: 'quebrado' }, String(nome)),
           x.rotulo && x.chave && x.rotulo !== x.chave ? h('div', { class: 'ajuda' }, String(x.chave)) : null,
           x.categoria === 'adicionada' ? h('div', { class: 'ajuda' }, badge('nova', 'info')) : null),
-        h('td', { class: 'valor-atual quebrado' }, fmtValor(x.de)),
-        h('td', { class: 'valor-proposto quebrado' }, fmtValor(x.para)),
+        h('td', { class: 'valor-atual quebrado' }, valorDiffChave(x, 'de')),
+        h('td', { class: 'valor-proposto quebrado' }, valorDiffChave(x, 'para')),
         h('td', { class: 'motivo-cell quebrado' },
           x.origem ? h('div', { class: 'ajuda' }, 'Origem: ', h('span', {}, rotuloOrigemAlteracao(x.origem))) : null,
           x.explicacao && x.explicacao.o_que ? h('div', { class: 'ajuda' }, String(x.explicacao.o_que)) : null,
           x.explicacao && x.explicacao.porque ? h('div', { class: 'ajuda' }, String(x.explicacao.porque)) : null,
           x.explicacao && x.explicacao.compromisso ? h('div', { class: 'ajuda' }, String(x.explicacao.compromisso)) : null,
-          x.motivo || '—',
+          motivoDiff(x),
           x.motivo_ia ? h('div', { class: 'ajuda' }, 'IA: ' + String(x.motivo_ia)) : null)));
     }
     for (const item of rem) {
       const x = item && typeof item === 'object' ? item : { chave: String(item || '') };
       linhas.push(h('tr', {},
         h('td', {}, h('strong', { class: 'quebrado' }, String(x.chave || '—')), h('div', { class: 'ajuda' }, badge('removida', 'aviso'))),
-        h('td', { class: 'valor-atual quebrado' }, fmtValor(x.valor_anterior)),
+        h('td', { class: 'valor-atual quebrado' }, valorDiffChave(x, 'de')),
         h('td', { class: 'valor-proposto quebrado' }, '—'),
-        h('td', { class: 'motivo-cell quebrado' }, x.motivo || '—')));
+        h('td', { class: 'motivo-cell quebrado' }, motivoDiff(x))));
     }
     const tabela = h('table', { class: 'tabela' },
       h('thead', {}, h('tr', {}, h('th', {}, 'Definição'), h('th', {}, 'Atual'), h('th', {}, 'Proposto'), h('th', {}, 'Motivo'))),
@@ -2532,6 +2636,11 @@ function blocoMapeamento(plano) {
 
 function blocoComparacao(plano) {
   const comp = plano.comparacao;
+  if (comp && comp.disponivel !== true && (comp.codigo === 'slicer-crash-prevenido' || comp.codigo === 'comparacao-multi-grupo' || comp.codigo === 'comparacao-sem-encaixe')) {
+    return h('section', { class: 'bloco-revisao', 'aria-labelledby': 'comparacao-titulo' },
+      h('h3', { id: 'comparacao-titulo' }, 'Tempo e consumo estimados'),
+      h('p', { class: 'nota' }, String(comp.motivo || 'A comparação antes/depois não foi executada.')));
+  }
   if (!comp || comp.disponivel !== true || comp.executado === false) return null;
   const antes = comp.antes || {};
   const depois = comp.depois || {};
@@ -2576,6 +2685,163 @@ function blocoIARevisao(plano) {
     raiz.append(h('p', { class: 'nota' }, 'A IA não foi usada nesta proposta. O plano foi feito com as regras e as calibrações guardadas.'));
   }
   return raiz;
+}
+
+function blocoCabimentoMesa(plano) {
+  const cab = plano && plano.cabimento;
+  if (!cab) return null;
+  const mm = Array.isArray(cab.dimensoes_mm) && cab.dimensoes_mm.length >= 3 ? cab.dimensoes_mm : null;
+  const cm = mm ? (Array.isArray(cab.dimensoes_cm) ? cab.dimensoes_cm : mm.map((v) => Number(v) / 10)) : null;
+  const mesa = cab.mesa || {};
+  const excede = Array.isArray(cab.excede) ? cab.excede : [];
+  const sec = h('section', { class: 'bloco-revisao bloco-cabimento', id: 'revisao-cabimento', 'aria-labelledby': 'cabimento-titulo' },
+    h('h3', { id: 'cabimento-titulo' }, 'Tamanho da peça e mesa da impressora'));
+  sec.append(h('p', {}, mm ? `Peça: ${mm.map((v) => fmtNum(Number(v), 1)).join(' × ')} mm (${cm.map((v) => fmtNum(Number(v), 2)).join(' × ')} cm).` : 'Não foi possível medir as dimensões da peça.'));
+  if (cab.multi_grupo === true) {
+    const infoG = cab.grupos && typeof cab.grupos === 'object' ? cab.grupos : {};
+    const qtd = Number(infoG.quantidade || 0);
+    const tipo = infoG.tipo === 'tabuleiros' ? 'tabuleiros' : 'objetos/peças';
+    const glob = Array.isArray(cab.dimensoes_globais_mm) ? cab.dimensoes_globais_mm : null;
+    sec.append(h('p', {}, `Este 3MF tem ${qtd} ${tipo} no mesmo ficheiro. A verificação de mesa é feita por tabuleiro/objeto (o maior mede ${mm ? mm.map((v) => fmtNum(Number(v), 1)).join(' × ') + ' mm' : '—'}); não somo a distância entre tabuleiros diferentes.`));
+    if (glob) sec.append(h('p', { class: 'ajuda' }, `Caixa global ilustrativa de todos os tabuleiros juntos: ${glob.map((v) => fmtNum(Number(v), 1)).join(' × ')} mm (não é uma peça única).`));
+  }
+  if (mesa.disponivel) {
+    sec.append(h('p', {}, `Mesa real de ${mesa.rotulo || mesa.impressora || 'impressora escolhida'}: ${fmtNum(Number(mesa.x_mm), 1)} × ${fmtNum(Number(mesa.y_mm), 1)} × ${fmtNum(Number(mesa.z_mm), 1)} mm.`));
+    if (excede.length) {
+      sec.append(h('p', { class: 'bloco-erro-inline' }, `A peça excede a mesa em ${excede.join(', ')}.`));
+    } else if (cab.cabe === true) {
+      sec.append(h('p', {}, 'A peça cabe na mesa nas dimensões X, Y e Z.'));
+    } else {
+      sec.append(h('p', {}, 'Não foi possível confirmar se a peça cabe na mesa.'));
+    }
+  } else {
+    sec.append(h('p', {}, `Não foi possível confirmar se a peça cabe na mesa: ${mesa.motivo || 'o perfil da impressora não declara as dimensões úteis'}.`));
+  }
+  if (excede.length) {
+    const btn = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', id: 'btn-ir-divisao' }, 'Abrir Suportes e divisão do modelo');
+    btn.addEventListener('click', () => {
+      const alvo = document.getElementById('bloco-divisao');
+      if (alvo) {
+        alvo.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        const titulo = alvo.querySelector('h3');
+        if (titulo) { titulo.setAttribute('tabindex', '-1'); try { titulo.focus({ preventScroll: true }); } catch (e) { /* opcional */ } }
+      }
+    });
+    sec.append(btn);
+  }
+  const esc = cab.escala_polegadas || {};
+  if (esc.detectada) {
+    const conv = Array.isArray(esc.dimensoes_convertidas_mm) ? esc.dimensoes_convertidas_mm : [];
+    sec.append(h('p', { class: 'ajuda' }, `A maior dimensão tem menos de 10 mm — provável erro de polegadas. Convertida para milímetros (×25,4): ${conv.map((v) => fmtNum(Number(v), 1)).join(' × ')} mm.`));
+  }
+  const ass = cab.assento || {};
+  if (ass.fora_da_mesa) {
+    sec.append(h('p', { class: 'ajuda' }, `A base não assenta na mesa: Z mínimo ${fmtNum(Number(ass.min_z_mm), 2)} mm (tolerância ${fmtNum(Number(ass.tolerancia_mm), 2)} mm).`));
+  }
+  const corr = cab.correcoes_disponiveis || {};
+  if (!corr.escala_polegadas && !corr.assentar_mesa) {
+    if (corr.motivo) sec.append(h('p', { class: 'ajuda' }, String(corr.motivo)));
+    return sec;
+  }
+  const aplicado = Boolean(plano.aplicado_em);
+  const caixas = h('div', { class: 'cabimento-correcoes' });
+  if (corr.escala_polegadas) {
+    const id = 'corr-escala-polegadas';
+    const corrAplic = plano.correcoes_geom_aplicadas || {};
+    const chk = h('input', { type: 'checkbox', id, checked: Boolean(plano.correcoes_ui_escala || corrAplic.escala_polegadas) });
+    chk.addEventListener('change', () => { plano.correcoes_ui_escala = chk.checked; });
+    const prev = (cab.correcoes_previstas || {}).escala_polegadas || {};
+    const dims = Array.isArray(prev.dimensoes_mm) ? prev.dimensoes_mm : [];
+    caixas.append(h('label', { for: id, class: 'campo-check' }, chk, ' Converter escala de polegadas para milímetros (×25,4) na cópia nova'),
+      h('p', { class: 'ajuda' }, dims.length ? `Dimensões previstas: ${dims.map((v) => fmtNum(Number(v), 1)).join(' × ')} mm${prev.cabe === false ? ' — continua a exceder a mesa.' : (prev.cabe === true ? ' — cabe na mesa.' : '')}` : 'A cópia nova será convertida ×25,4; o original não é alterado.'));
+  }
+  if (corr.assentar_mesa) {
+    const id = 'corr-assentar-mesa';
+    const corrAplic2 = plano.correcoes_geom_aplicadas || {};
+    const chk = h('input', { type: 'checkbox', id, checked: Boolean(plano.correcoes_ui_assentar || corrAplic2.assentar_mesa) });
+    chk.addEventListener('change', () => { plano.correcoes_ui_assentar = chk.checked; });
+    caixas.append(h('label', { for: id, class: 'campo-check' }, chk, ' Assentar a peça na mesa (base em Z=0) na cópia nova'),
+      h('p', { class: 'ajuda' }, 'A cópia nova é deslocada em Z para a base tocar na mesa; as dimensões mantêm-se.'));
+  }
+  if (aplicado) {
+    caixas.querySelectorAll('input[type="checkbox"]').forEach((c) => { c.disabled = true; });
+    caixas.append(h('p', { class: 'ajuda' }, 'Este plano já criou o ficheiro novo; estas opções aplicam-se ao confirmar, antes de aplicar.'));
+  }
+  sec.append(caixas);
+  return sec;
+}
+
+const GLOSSARIO_TERMOS = [
+  { id: 'altura_camada', nome: 'Altura de camada', definicao: 'Espessura de cada camada de plástico. Camadas mais finas dão mais detalhe, mas demoram mais tempo a imprimir.' },
+  { id: 'paredes_exteriores', nome: 'Paredes exteriores', definicao: 'Contornos de plástico que formam a superfície da peça. Mais paredes tornam a peça mais resistente; menos poupam plástico e tempo.' },
+  { id: 'enchimento', nome: 'Enchimento', definicao: 'Percentagem de plástico no interior da peça. Mais enchimento significa mais resistência e peso; menos significa uma peça mais leve e rápida de imprimir.' },
+  { id: 'bico', nome: 'Bico', definicao: 'A ponta por onde sai o plástico aquecido. O tamanho do bico muda o detalhe e a velocidade de impressão.' },
+  { id: 'brim', nome: 'Brim (aba de aderência)', definicao: 'Anel extra de plástico à volta da base da peça. Ajuda a peça a agarrar-se à mesa e a não descolar durante a impressão.' },
+  { id: 'suportes', nome: 'Suportes', definicao: 'Estruturas temporárias de plástico por baixo de partes que ficam no ar. Seguram o que ainda não tem base e são retiradas no fim.' },
+  { id: 'saliencia', nome: 'Saliência (overhang)', definicao: 'Parte da peça que avança sem apoio por baixo. Saliências grandes precisam de suportes ou de uma orientação diferente.' },
+  { id: 'malha_aberta', nome: 'Malha aberta / não manifold', definicao: 'A superfície da peça tem buracos ou faces mal ligadas. Pode gerar um ficheiro inválido no programa de fatiamento ou uma peça com falhas.' },
+  { id: 'parede_fina', nome: 'Parede fina', definicao: 'Zona da peça mais estreita do que o bico consegue desenhar com segurança. Pode ficar frágil ou desaparecer na impressão.' },
+  { id: 'modo_vaso', nome: 'Modo vaso (espiral)', definicao: 'Imprime a peça como uma única parede contínua, sem enchimento. Serve para vasos e recipientes leves; a peça fica frágil.' },
+  { id: 'gcode_personalizado', nome: 'G-code personalizado', definicao: 'Comandos extra escritos para uma marca ou impressora específica. Podem provocar pausas ou movimentos estranhos na impressora de destino.' },
+  { id: 'modificador', nome: 'Modificador', definicao: 'Objeto extra no 3MF que muda as definições só numa zona da peça (por exemplo, mais paredes). É preservado e não deve ser removido sem revisão.' },
+  { id: 'diferenca_cor', nome: 'Diferença de cor (ΔE00)', definicao: 'Mede quanto duas cores são diferentes. Valores baixos indicam cores parecidas; o programa usa-a para aproximar a cor do fiel ao slot.' },
+  { id: 'purga', nome: 'Purga / torre de purga', definicao: 'Plástico extra que o programa de fatiamento imprime para limpar a cor anterior quando troca de filamento. Evita misturar cores entre camadas.' },
+];
+
+function blocoGlossario(plano) {
+  const sec = h('section', { class: 'bloco-revisao bloco-glossario', id: 'revisao-glossario' },
+    h('details', {},
+      h('summary', {}, h('h3', {}, 'Glossário de termos')),
+      h('p', { class: 'ajuda' }, 'Explicações curtas para quem está a começar. Só abres se precisares.'),
+      h('dl', { class: 'glossario-lista' },
+        GLOSSARIO_TERMOS.flatMap((t) => [
+          h('dt', {}, h('strong', {}, t.nome)),
+          h('dd', {}, t.definicao),
+        ]))));
+  return sec;
+}
+
+function blocoGcodeEstrangeiro(plano) {
+  const g = plano && plano.gcode_estrangeiro;
+  if (!g || !g.presente) return null;
+  const sec = h('section', { class: 'bloco-revisao bloco-gcode-estrangeiro', id: 'revisao-gcode-estrangeiro', 'aria-labelledby': 'gcode-estrangeiro-titulo' },
+    h('h3', { id: 'gcode-estrangeiro-titulo' }, 'G-code personalizado'));
+  if (g.aplicavel) {
+    sec.append(h('p', { class: 'bloco-erro-inline' },
+      'Este 3MF tem G-code personalizado escrito para outra marca ou impressora. Comandos de outra marca podem causar pausas estranhas ou falhas na impressora de destino. Nada foi executado nem interpretado: a pré-visualização abaixo é apenas texto.'));
+  } else {
+    sec.append(h('p', {}, 'Este 3MF tem G-code personalizado da mesma família de slicer do destino; é preservado como está.'));
+  }
+  const blocos = Number(g.blocos || 0);
+  const linhas = Number(g.linhas || 0);
+  sec.append(h('p', { class: 'ajuda' }, `Blocos de G-code personalizado: ${blocos} · linhas: ${linhas}.`));
+  const previa = Array.isArray(g.previa) ? g.previa : [];
+  if (previa.length) {
+    const lista = h('ul', { class: 'lista-previa-gcode' });
+    for (const b of previa) {
+      const linhasG = String(b.gcode || '').split(/\r?\n/).filter((x) => x.trim());
+      lista.append(h('li', {},
+        h('code', {}, linhasG.length ? linhasG.join(' ⏎ ') : String(b.gcode || '')),
+        b.z ? h('span', { class: 'ajuda' }, ` (Z ${b.z} mm)`) : null));
+    }
+    sec.append(h('details', {}, h('summary', {}, 'Pré-visualização segura (só leitura)'), lista));
+  }
+  if (g.previa_truncada) sec.append(h('p', { class: 'ajuda' }, 'Pré-visualização truncada: mostra apenas os primeiros blocos.'));
+  if (g.aplicavel) {
+    if (g.remocao_disponivel) {
+      const aplicado = Boolean(plano.aplicado_em);
+      const remAplic = plano.remocoes_gcode_aplicadas || {};
+      const chk = h('input', { type: 'checkbox', id: 'remover-gcode-estrangeiro',
+        checked: Boolean(plano.remocoes_ui_gcode || remAplic.gcode_personalizado_estrangeiro), disabled: aplicado });
+      chk.addEventListener('change', () => { plano.remocoes_ui_gcode = chk.checked; });
+      sec.append(h('label', { for: 'remover-gcode-estrangeiro', class: 'campo-check' }, chk,
+        ' Remover G-code personalizado da marca original na cópia nova'));
+      sec.append(h('p', { class: 'ajuda' }, 'Só é aplicado se marcares esta opção ao confirmar. A geometria, a pintura, as placas e os perfis mantêm-se; o original não é alterado.'));
+    } else if (g.remocao_motivo) {
+      sec.append(h('p', { class: 'ajuda' }, String(g.remocao_motivo)));
+    }
+  }
+  return sec;
 }
 
 function renderRevisao() {
@@ -2633,6 +2899,12 @@ function renderRevisao() {
       expS.compromisso ? h('p', { class: 'ajuda' }, String(expS.compromisso)) : null,
       h('p', { class: 'ajuda' }, 'É só uma sugestão: não alterei o tipo escolhido. Se concordares, escolhe-o no seletor «Tipo de peça».')));
   }
+
+  const blocoCab = blocoCabimentoMesa(plano);
+  if (blocoCab) wrapp.append(blocoCab);
+  const blocoGcode = blocoGcodeEstrangeiro(plano);
+  if (blocoGcode) wrapp.append(blocoGcode);
+  wrapp.append(blocoGlossario(plano));
 
   if (blocos.length) {
     const lista = h('ul', { class: 'lista-bloqueios' });
@@ -2827,9 +3099,27 @@ function dialogoValidacaoFalhou(validacao) {
     return;
   }
   const errosEstruturais = Array.isArray(est.erros) ? est.erros.filter(Boolean) : [];
+  const crash = Boolean(fat && (fat.crash === true || fat.codigo === 'slicer-crash'));
+  const prevenido = Boolean(fat && (fat.prevenido === true || fat.codigo === 'slicer-crash-prevenido'));
   const detalhe = errosEstruturais.length
     ? `Erro estrutural: ${limparMensagem(errosEstruturais[0])}`
     : (fat && fat.mensagem ? limparMensagem(fat.mensagem) : 'O fatiamento de teste não passou.');
+  if (crash || prevenido) {
+    mostrarErro(Object.assign(new Error(detalhe), {
+      codigo: crash ? 'slicer-crash' : 'slicer-crash-prevenido',
+      detalhes: { exit_code: fat && fat.detalhes ? fat.detalhes.exit_code : undefined },
+    }), {
+      contexto: 'validar',
+      tentar: validarResultado,
+      retryLabel: 'Tentar de novo',
+      titulo: crash ? 'O slicer fechou inesperadamente' : 'Fatiamento evitado por segurança',
+      texto: crash
+        ? 'O ficheiro novo está preparado e o original ficou intacto, mas o Anycubic Slicer Next fechou durante o fatiamento de teste. Nada foi impresso nem enviado para a impressora. Isto costuma acontecer em 3MF com vários tabuleiros/peças de outra marca: abre o 3MF manualmente no slicer para confirmar.'
+        : 'O ficheiro novo está preparado e o original ficou intacto, mas o fatiamento de teste não foi executado para evitar um fecho inesperado do slicer (o 3MF tem vários tabuleiros/instâncias de outra marca). Nada foi impresso nem enviado para a impressora. Abre o 3MF manualmente no slicer para confirmar.',
+      icone: 'aviso',
+    });
+    return;
+  }
   mostrarErro(Object.assign(new Error(detalhe), { codigo: 'validacao-fatiamento-falhou' }), {
     contexto: 'validar',
     tentar: validarResultado,
@@ -2894,9 +3184,18 @@ async function confirmarEAbrir() {
   abrirProgresso({ aplicar: true });
   let dados;
   try {
-    dados = await api('POST', '/api/aplicar', {
-      plano_id: plano.plano_id, confirmado: true, sha256_plano: plano.sha256_plano,
-    });
+    const payloadAplicar = { plano_id: plano.plano_id, confirmado: true, sha256_plano: plano.sha256_plano };
+    const cab = plano.cabimento || {};
+    const corrDisp = cab.correcoes_disponiveis || {};
+    const correcoes = {};
+    if (corrDisp.escala_polegadas && plano.correcoes_ui_escala) correcoes.escala_polegadas = true;
+    if (corrDisp.assentar_mesa && plano.correcoes_ui_assentar) correcoes.assentar_mesa = true;
+    if (Object.keys(correcoes).length) payloadAplicar.correcoes = correcoes;
+    const gcodeInfo = plano.gcode_estrangeiro || {};
+    if (gcodeInfo.remocao_disponivel && plano.remocoes_ui_gcode) {
+      payloadAplicar.remocoes = { gcode_personalizado_estrangeiro: true };
+    }
+    dados = await api('POST', '/api/aplicar', payloadAplicar);
   } catch (e) {
     marcarProgresso('ficheiro', 'erro');
     estado.fluxoAtivo = false;
@@ -3146,7 +3445,20 @@ function renderResultado() {
       bloco.append(h('p', {}, 'O slicer não está instalado ou não foi encontrado, por isso não foi possível fazer o fatiamento de teste. O ficheiro existe e está guardado, mas não foi validado nem aberto.'));
       bloco.append(h('p', {}, 'Instala o slicer ou indica o caminho do executável em Avançado > Máquina e valida outra vez.'));
     } else if (validacao) {
-      if (fat && fat.mensagem) bloco.append(h('p', {}, limparMensagem(fat.mensagem)));
+      const fatCrash = Boolean(fat && (fat.crash === true || fat.codigo === 'slicer-crash'));
+      const fatPrevenido = Boolean(fat && (fat.prevenido === true || fat.codigo === 'slicer-crash-prevenido'));
+      if (fatCrash || fatPrevenido) {
+        bloco.append(h('p', {}, fatCrash
+          ? 'O Anycubic Slicer Next fechou inesperadamente durante o fatiamento de teste. O ficheiro novo está guardado, o original ficou intacto e nada foi impresso nem enviado para a impressora.'
+          : 'O fatiamento de teste não foi executado para evitar um fecho inesperado do slicer (o 3MF tem vários tabuleiros/instâncias de outra marca). O ficheiro novo está guardado e o original ficou intacto.'));
+        bloco.append(h('p', {}, 'Costuma acontecer com 3MF de outra marca com vários tabuleiros/peças. Abre o ficheiro novo manualmente no slicer para confirmar; se voltar a fechar, reporta o erro ao projeto do slicer.'));
+        const bruto = (fat && fat.detalhes && (fat.detalhes.detalhe_tecnico || fat.detalhes.exit_code !== undefined))
+          ? `${fat.detalhes.exit_code !== undefined ? 'Código de saída: ' + fat.detalhes.exit_code + ' | ' : ''}${fat.detalhes.detalhe_tecnico || ''}`
+          : (fat.mensagem || '');
+        if (bruto) bloco.append(h('details', { class: 'valor-completo' }, h('summary', {}, 'Detalhe técnico (opcional)'), h('pre', { class: 'valor-bruto' }, String(bruto).slice(0, 1500))));
+      } else {
+        if (fat && fat.mensagem) bloco.append(h('p', {}, limparMensagem(fat.mensagem)));
+      }
       if (Array.isArray(est.erros) && est.erros.length) {
         bloco.append(h('ul', { class: 'lista-erros' }, est.erros.map((x) => h('li', {}, limparMensagem(x)))));
       }
@@ -6252,15 +6564,16 @@ async function carregarPainelDados(painel) {
   const token = iniciarCargaAba('dados');
   mostrarCarregandoPainel(painel, 'A carregar os caminhos e o manifesto de escritas…');
   try {
-    const [saude, escritas, migracao] = await Promise.all([
+    const [saude, escritas, migracao, urlLocalResp] = await Promise.all([
       api('GET', '/api/saude'),
       api('GET', '/api/escritas'),
       api('GET', '/api/migracao'),
+      api('GET', '/api/url-local').catch(() => ({})),
     ]);
     if (!cargaAbaValida('dados', token)) return;
     estado.saude = saude;
     estado.migracao = (migracao && migracao.migracao) || {};
-    estado.avancado.dados = { saude, escritas, migracao: estado.migracao };
+    estado.avancado.dados = { saude, escritas, migracao: estado.migracao, urlLocal: urlLocalResp };
     estado.avancado.dadosErro = null;
     estado.avancado.carregados.dados = true;
     renderPainelDados(painel);
@@ -6324,6 +6637,7 @@ function renderPainelDados(painel) {
   }
   const saude = data.saude || {};
   const dadosDir = String(saude.dados_dir || '');
+  const urlLocal = String((data.urlLocal && data.urlLocal.url_local) || '');
   const escritas = data.escritas || {};
   const manifesto = escritas.manifesto || {};
   const migracao = data.migracao || {};
@@ -6365,6 +6679,26 @@ function renderPainelDados(painel) {
     }
   };
   btnPasta.addEventListener('click', abrirPastaDados);
+  if (urlLocal) {
+    const btnCopiarUrl = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', id: 'btn-copiar-url-local' }, 'Copiar endereço');
+    btnCopiarUrl.addEventListener('click', async () => {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(urlLocal);
+          toast('Endereço local copiado.', 'ok', 3500);
+        } else {
+          toast('Não consegui copiar automaticamente; seleciona o endereço à mão.', 'aviso', 4500);
+        }
+      } catch (e) {
+        toast('Não consegui copiar automaticamente; seleciona o endereço à mão.', 'aviso', 4500);
+      }
+    });
+    painel.append(h('section', { class: 'dados-secao' },
+      h('h4', {}, 'Endereço local desta janela'),
+      h('p', { class: 'aba-ajuda' }, 'Se a janela não abrir noutro browser, copia este endereço para o Edge, Chrome ou Firefox. É a mesma sessão; o endereço contém o token de acesso e não deve ser partilhado.'),
+      h('div', { class: 'caminho-item' }, h('code', { class: 'caminho quebrado', id: 'url-local-atual' }, urlLocal)),
+      h('div', { class: 'operacao-linha' }, btnCopiarUrl)));
+  }
   painel.append(h('section', { class: 'dados-secao' },
     h('h4', {}, 'Onde ficam os teus dados'),
     listaCaminhos,
@@ -7156,6 +7490,16 @@ function blocoDiagnosticoDivisao(diag, tid) {
     const txt = motivoDivisaoTexto(m);
     if (txt) rec.append(h('p', {}, txt));
   }
+  if (diag.multi_grupo === true) {
+    const cabeTudo = diag.cabe === true;
+    rec.append(h('p', {}, 'Este 3MF tem vários tabuleiros/objetos; a avaliação é feita por tabuleiro/objeto e não pela caixa de todos juntos.'));
+    rec.append(h('p', {}, cabeTudo
+      ? 'Cada grupo cabe na mesa: não é necessária uma divisão por causa do tamanho; confirma a orientação e os suportes no slicer.'
+      : 'Um dos grupos excede a mesa: é necessária uma divisão ou outra impressora/bico.'));
+    if (!cabeTudo && diag.divisao_disponivel === false) {
+      rec.append(h('p', { class: 'nota' }, 'A divisão automática não se aplica a este 3MF; divide no slicer ou escolhe outra impressora/bico.'));
+    }
+  }
   if (diag.orientacao_recomendada && diag.orientacao_recomendada_descricao) {
     rec.append(h('p', {},
       h('span', {}, 'Orientação sugerida: '),
@@ -7167,7 +7511,12 @@ function blocoDiagnosticoDivisao(diag, tid) {
   }
   bloco.append(rec);
   const sugestao = diag.corte_sugerido;
-  if (sugestao && Array.isArray(sugestao.planos) && sugestao.planos.length) {
+  if (diag.divisao_disponivel === false) {
+    bloco.append(h('div', { class: 'divisao-sugestao' },
+      h('strong', {}, 'Divisão automática não disponível para este 3MF'),
+      h('p', { class: 'nota' }, String(diag.divisao_motivo || 'A divisão segura não se aplica a este ficheiro (vários objetos/placas ou modificadores). Exporta um STL ou um 3MF simples, ou divide no slicer.'))));
+  }
+  if (sugestao && Array.isArray(sugestao.planos) && sugestao.planos.length && diag.divisao_disponivel !== false) {
     const p0 = sugestao.planos[0];
     const caixa = h('div', { class: 'divisao-sugestao' },
       h('strong', {}, sugestao.necessario ? 'Divisão obrigatória recomendada' : 'Corte opcional sugerido'));
@@ -7175,15 +7524,33 @@ function blocoDiagnosticoDivisao(diag, tid) {
     caixa.append(h('p', {},
       h('span', {}, 'Eixo: '), h('strong', {}, String(p0.eixo)), ' · ',
       h('span', {}, 'Posição relativa à caixa (mm): '), h('strong', {}, fmtNum(p0.posicao_relativa_mm, 2))));
-    const btnUsar = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button',
-      dataset: { focoRender: 'divisao-plano-sugerido' } }, 'Usar plano sugerido');
-    btnUsar.addEventListener('click', () => {
-      const f = obterFormDivisao();
-      f.eixo = String(p0.eixo || 'Z').toLowerCase();
-      f.posicao = String(p0.posicao_relativa_mm);
-      marcarFormAlteradoDivisao(true);
-    });
-    caixa.append(btnUsar);
+    const divOk = !(diag.divisao_disponivel === false);
+    if (divOk) {
+      const btnUsar = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button',
+        id: 'btn-usar-plano-sugerido',
+        dataset: { focoRender: 'divisao-plano-sugerido' } }, 'Usar plano sugerido');
+      btnUsar.addEventListener('click', () => {
+        const f = obterFormDivisao();
+        const eixo = String(p0.eixo || 'Z').toLowerCase();
+        f.eixo = eixo;
+        f.posicao = String(p0.posicao_relativa_mm);
+        f.extras = Array.isArray(f.extras) ? [] : f.extras;
+        // Aplicar visivelmente aos campos do formulário (mesmo antes do rerender).
+        const selEixo = document.getElementById('div-eixo');
+        if (selEixo) selEixo.value = eixo;
+        const inpPos = document.getElementById('div-posicao');
+        if (inpPos) inpPos.value = String(p0.posicao_relativa_mm);
+        marcarFormAlteradoDivisao(true);
+        const aviso = document.getElementById('divisao-sugerido-aplicado');
+        if (aviso) aviso.textContent = `Plano sugerido aplicado ao formulário: eixo ${String(p0.eixo).toUpperCase()} a ${fmtNum(p0.posicao_relativa_mm, 2)} mm.`;
+        const form = document.getElementById('div-eixo');
+        if (form) { try { form.scrollIntoView({ block: 'nearest' }); } catch (e) { /* opcional */ } }
+        toast('Plano sugerido aplicado ao formulário. Revê e clica em «Planear corte».', 'ok', 4200);
+      });
+      caixa.append(btnUsar);
+    } else {
+      caixa.append(h('p', { class: 'nota' }, 'A divisão automática não se aplica a este 3MF; vê o motivo na recomendação. Não mostra um plano que não pode ser aplicado.'));
+    }
     bloco.append(caixa);
   }
   const cands = Array.isArray(diag.orientacoes_candidatas) ? diag.orientacoes_candidatas : [];
@@ -7208,7 +7575,19 @@ function blocoDiagnosticoDivisao(diag, tid) {
     bloco.append(detalhes);
   }
   const acoes = h('div', { class: 'acoes', style: { marginTop: '14px' } });
-  const btnComparar = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-div-comparar', disabled: d.comparando }, d.comparando ? 'A fatiar variantes de suporte…' : 'Comparar orientações e suportes no slicer');
+  const semEncaixe = diag.cabe_em_alguma_orientacao === false && diag.multi_grupo !== true;
+  const multiGrupo = diag.multi_grupo === true;
+  const naoElegivel = diag.divisao_disponivel === false;
+  if (semEncaixe) {
+    bloco.append(h('p', { class: 'nota', id: 'divisao-sem-encaixe' }, 'O modelo excede a mesa em todas as orientações testadas. A comparação no slicer seria desperdiçada: divide o modelo ou escolhe outra impressora/bico primeiro.'));
+  }
+  if (multiGrupo) {
+    bloco.append(h('p', { class: 'nota', id: 'divisao-sem-por-grupo' }, 'Este 3MF tem vários tabuleiros/objetos. A comparação de orientações e suportes só se aplica a uma peça única; as dimensões de cada grupo já foram avaliadas na recomendação acima.'));
+  }
+  if (naoElegivel && !multiGrupo) {
+    bloco.append(h('p', { class: 'nota', id: 'divisao-comparacao-nao-elegivel' }, 'Este 3MF não é elegível para a divisão e comparação segura (estrutura composta, vários objetos/placas ou modificadores). Exporta um STL ou um 3MF simples, ou compara no slicer.'));
+  }
+  const btnComparar = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-div-comparar', disabled: d.comparando || semEncaixe || multiGrupo || naoElegivel }, d.comparando ? 'A fatiar variantes de suporte…' : 'Comparar orientações e suportes no slicer');
   btnComparar.addEventListener('click', () => compararSuportesDivisao(tid));
   acoes.append(btnComparar);
   bloco.append(acoes);
@@ -7239,7 +7618,7 @@ function blocoDiagnosticoDivisao(diag, tid) {
           h('td', { class: 'col-num' }, r.material_g !== null && r.material_g !== undefined ? `${fmtNum(r.material_g, 2)} g` : '—'),
           h('td', { class: 'col-num' }, r.suporte_g !== null && r.suporte_g !== undefined ? `${fmtNum(r.suporte_g, 3)} g` : '—'),
           h('td', { class: 'col-num' }, r.suporte_pct !== null && r.suporte_pct !== undefined ? `${fmtNum(r.suporte_pct, 1)} %` : '—'),
-          h('td', {}, r.recomendada ? badge('Recomendada', 'ok') : (r.nota ? h('span', { class: 'nota' }, String(r.nota)) : ''))));
+          h('td', {}, r.recomendada ? badge('Recomendada', 'ok') : h('span', { class: 'nota' }, String(r.nota || (r.ok ? 'Fatiamento válido; sem nota adicional.' : 'Falhou sem detalhe devolvido pelo slicer.'))))));
       }
       caixaComp.append(regiaoRolavel(h('table', { class: 'tabela' },
         h('thead', {}, h('tr', {},
@@ -7259,6 +7638,7 @@ function blocoFormularioCorteDivisao(diag, tid) {
   const dims = diag.dimensoes_atuais_mm || { x: 0, y: 0, z: 0 };
   const bloco = h('div', { class: 'divisao-formulario' }, h('h4', {}, 'Plano de corte e conectores'));
   bloco.append(h('p', { class: 'nota' }, 'Escolhe o eixo e a posição do plano relativamente à caixa do modelo (mm). O corte preserva a escala e a orientação e nunca altera o ficheiro original.'));
+  bloco.append(h('p', { class: 'aviso-inline ok', id: 'divisao-sugerido-aplicado', role: 'status', 'aria-live': 'polite' }, ''));
   const selectEixo = h('select', { id: 'div-eixo' },
     ['x', 'y', 'z'].map((e) => h('option', { value: e, selected: String(f.eixo) === e }, e.toUpperCase())));
   selectEixo.addEventListener('change', () => {
@@ -7522,6 +7902,11 @@ function blocoPlanoDivisaoAplicado(plano) {
 function blocoCorteDivisao(diag, tid) {
   const d = estado.divisao;
   const bloco = h('div', { class: 'divisao-corte' });
+  if (diag && diag.divisao_disponivel === false) {
+    bloco.append(h('h4', {}, 'Plano de corte e conectores'),
+      h('p', { class: 'nota' }, 'A divisão automática não se aplica a este 3MF: ' + String(diag.divisao_motivo || 'vários objetos/placas ou modificadores.') + ' Não mostro um formulário de corte que não pode ser aplicado. Exporta um STL ou um 3MF simples, ou divide no slicer.'));
+    return bloco;
+  }
   bloco.append(blocoFormularioCorteDivisao(diag, tid));
   if (d.planoDivisao) bloco.append(blocoPlanoDivisaoAplicado(d.planoDivisao));
   return bloco;

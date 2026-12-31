@@ -165,16 +165,33 @@ class AbrirChromiumWindowsTests(_ComDadosTemporarios):
 
 
 class AbrirJanelaFallbackTests(_ComDadosTemporarios):
-    def test_falha_controlada_nao_abre_browser_pessoal(self):
+    def test_falha_do_browser_dedicado_cai_no_browser_do_sistema(self):
+        # A 0.8.1 mudou o contrato: se o browser dedicado não abrir a janela,
+        # o arranque tenta o browser predefinido do sistema em vez de deixar o
+        # utilizador sem janela (o URL leva o token de sessão).
         with patch.object(navegador, "_candidatos", return_value=[("edge", Path("C:/fake/msedge.exe"), "chromium")]), \
                 patch.object(navegador, "_WIN", True), \
                 patch.object(navegador, "_abrir_chromium_windows",
                              return_value={"ok": False, "mensagem": "sem janela"}), \
-                patch.object(navegador.webbrowser, "open") as abrir_padrao:
+                patch.object(navegador, "_abrir_no_browser_do_sistema",
+                             return_value={"ok": True, "browser": "sistema", "motor": "startfile",
+                                           "isolado": False}) as abrir_padrao:
+            res = navegador.abrir_janela("http://127.0.0.1:1/?token=t")
+        self.assertTrue(res["ok"])
+        abrir_padrao.assert_called_once()
+        self.assertEqual(res.get("browser"), "sistema")
+
+    def test_falha_total_devolve_url_e_mensagem(self):
+        with patch.object(navegador, "_candidatos", return_value=[("edge", Path("C:/fake/msedge.exe"), "chromium")]), \
+                patch.object(navegador, "_WIN", True), \
+                patch.object(navegador, "_abrir_chromium_windows",
+                             return_value={"ok": False, "mensagem": "sem janela"}), \
+                patch.object(navegador, "_abrir_no_browser_do_sistema",
+                             return_value={"ok": False, "mensagem": "sistema falhou"}):
             res = navegador.abrir_janela("http://127.0.0.1:1/?token=t")
         self.assertFalse(res["ok"])
-        abrir_padrao.assert_not_called()
-        self.assertIn("sem janela", res["mensagem"])
+        self.assertEqual(res.get("url"), "http://127.0.0.1:1/?token=t")
+        self.assertIn("mensagem", res)
 
 
 class JanelaDaAppVisivelTests(_ComDadosTemporarios):

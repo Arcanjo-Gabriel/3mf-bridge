@@ -1,10 +1,14 @@
 """Caminhos da aplicação portátil.
 
-Regras desta versão 0.8.0:
+Regras desta versão 0.8.1:
 
 - Windows: dados ao lado do ``Preparar3MF.exe`` (ou do MCP, que fica na mesma
-  pasta). Nada é escrito em ``%APPDATA%``, ``%LOCALAPPDATA%`` ou ``%TEMP%``
-  pela aplicação.
+  pasta) quando essa pasta é gravável; se não for (por exemplo um pacote
+  copiado só de leitura), usa ``%LOCALAPPDATA%\\Preparar3MF\\dados``. O perfil
+  isolado do browser usado como janela fica em
+  ``%LOCALAPPDATA%\\Preparar3MF\\navegador``, mesmo quando ``dados`` é gravável.
+  Quando ``PREPARAR3MF_DADOS`` está definida, ambos ficam dentro dessa pasta.
+  Nada é escrito em ``%APPDATA%`` nem em ``%TEMP%`` pela aplicação.
 - Linux: quando existe a variável ``APPIMAGE``, os dados ficam ao lado do
   ficheiro ``.AppImage`` que o utilizador abriu, nunca dentro da montagem
   temporária (``APPDIR``/``_MEIPASS``). O executável de consola MCP, quando
@@ -64,12 +68,60 @@ def recursos_dir() -> Path:
     return PROGRAMA / "recursos"
 
 
+def _pasta_gravavel(p: Path) -> bool:
+    """True se ``p`` existe (ou pode ser criada) e é escrita pelo utilizador atual."""
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+        alvo = p / f".escrita-{os.getpid()}.tmp"
+        with alvo.open("w", encoding="utf-8") as f:
+            f.write("ok")
+        alvo.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def _dados_localappdata() -> Path | None:
+    """Pasta de dados alternativa com escrita garantida para utilizador normal."""
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or ""
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    if not base:
+        return None
+    return Path(base) / "Preparar3MF" / "dados"
+
+
+_RESOLVIDO: dict = {}
+
+
 def dados_dir() -> Path:
-    """Dados do utilizador ao lado do programa (pasta escolhida pelo utilizador)."""
+    """Dados do utilizador.
+
+    Ordem: ``PREPARAR3MF_DADOS``/``DSH_3MF_DADOS`` (testes e escolha explícita);
+    depois a pasta ``dados`` ao lado do programa, se o utilizador a pode
+    escrever; se o programa estiver numa pasta só de leitura (por exemplo
+    ``Program Files`` ou um pacote copiado com ACL ``Users:(RX)``), usa
+    ``%LOCALAPPDATA%\\Preparar3MF\\dados`` em Windows (ou ``XDG_DATA_HOME``),
+    para que o arranque sem administrador nunca fique sem escrita no perfil do
+    browser, temporários ou registos. A decisão fica em cache por processo.
+    """
     personalizado = (os.environ.get("PREPARAR3MF_DADOS") or os.environ.get("DSH_3MF_DADOS") or "").strip()
     if personalizado:
         return Path(personalizado).expanduser().resolve()
-    return app_dir() / "dados"
+    chave = str(app_dir() / "dados")
+    if chave in _RESOLVIDO:
+        return _RESOLVIDO[chave]
+    portatil = app_dir() / "dados"
+    if _pasta_gravavel(portatil):
+        _RESOLVIDO[chave] = portatil
+        return portatil
+    alternativo = _dados_localappdata()
+    if alternativo is not None and _pasta_gravavel(alternativo):
+        _RESOLVIDO[chave] = alternativo
+        return alternativo
+    _RESOLVIDO[chave] = portatil
+    return portatil
 
 
 def dados_base_dir() -> Path:
@@ -108,7 +160,20 @@ def pendentes_dir() -> Path:
 
 
 def navegador_dir() -> Path:
-    """Perfil isolado do browser de sistema usado como janela da app."""
+    """Perfil isolado do browser de sistema usado como janela da app.
+
+    Em Windows usa ``%LOCALAPPDATA%\\Preparar3MF\\navegador`` mesmo quando a
+    pasta ``dados`` ao lado do programa é gravável: o Edge/Chromium fecha sem
+    abrir janela (janela cinzenta) quando o perfil fica numa pasta com a ACL
+    restrita do pacote. Quando ``PREPARAR3MF_DADOS`` está definida (testes e
+    escolha explícita) mantém-se dentro dessa pasta.
+    """
+    personalizado = (os.environ.get("PREPARAR3MF_DADOS") or os.environ.get("DSH_3MF_DADOS") or "").strip()
+    if personalizado:
+        return Path(personalizado).expanduser().resolve() / "navegador"
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(base) / "Preparar3MF" / "navegador"
     return subpasta("navegador")
 
 

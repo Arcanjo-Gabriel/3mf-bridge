@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from .regras import obter_regras
 from .tipos_peca import TIPO_PECA_PADRAO, TIPOS_PECA, validar_nota_utilizador, validar_tipo_peca
+from .valores import motivo_tabela_interna, resumir_valor, rotulo_tabela_interna
 
 ORIGENS = ("perfil_oficial", "regra_receita", "calibracao_bobina", "ia_validada")
 
@@ -478,10 +479,26 @@ def calcular_receita(tipo_peca, objetivo, material, bico, perfil: dict, metricas
         base["criterios"] = {"auto": "comportamento v0.7.5 mantido"}
         return base
     rec = mudos.get(tipo)
+    origem_rec = "regras do utilizador"
+    if not isinstance(rec, dict):
+        # Regras antigas ou editadas pelo utilizador podem não ter o bloco
+        # ``receitas`` (foi acrescentado no Lote 2). Nesse caso usam-se as
+        # receitas incluídas no pacote, em vez de dizer que não existe receita.
+        try:
+            from .regras import carregar_regras, regras_incluidas
+
+            inclu = (regras_incluidas() or {}).get("receitas") or {}
+            if isinstance(inclu.get(tipo), dict):
+                rec = inclu.get(tipo)
+                origem_rec = "regras incluídas (o teu regras.yaml não tinha receitas)"
+        except Exception:
+            rec = None
     if not isinstance(rec, dict):
         base["avisos"].append({
             "codigo": "receita-ausente", "nivel": "info",
-            "mensagem": f"Não há receita configurada para o tipo de peça {tipo}; aplica-se o perfil oficial.",
+            "mensagem": (f"Não há receita configurada para o tipo de peça {tipo}; "
+                         "aplica-se o perfil oficial. As receitas incluídas também não "
+                         "têm um bloco para este tipo."),
             "explicacao": explicacao_aviso("receita-chave-ignorada"),
         })
         return base
@@ -642,6 +659,7 @@ def calcular_receita(tipo_peca, objetivo, material, bico, perfil: dict, metricas
     base["ignoradas"] = ignoradas
     base["avisos"] = avisos
     base["criterios"] = criterios
+    base["origem_receita"] = origem_rec
     return base
 
 
@@ -800,6 +818,71 @@ def _anotar_item(item: dict, origem: str, *, chave=None, de=None, para=None, rem
                                              para if para is not None else item.get("para"), origem)
 
 
+def _anotar_resumos(item: dict, lista: str) -> None:
+    """Acrescenta resumos legíveis dos valores longos sem mudar os dados brutos."""
+    if not isinstance(item, dict):
+        return
+    chave = item.get("chave")
+    if lista == "removidas":
+        valor = item.get("valor_anterior")
+        res = resumir_valor(chave, valor)
+        if res.get("longo"):
+            item["resumo_de"] = res["resumo"]
+            item["completo_de"] = res["completo"]
+            item["valor_longo"] = True
+            item["campo_longo"] = "valor_anterior"
+    elif lista == "adicionadas":
+        valor = item.get("valor")
+        res = resumir_valor(chave, valor)
+        if res.get("longo"):
+            item["resumo_para"] = res["resumo"]
+            item["completo_para"] = res["completo"]
+            item["valor_longo"] = True
+            item["campo_longo"] = "valor"
+    else:
+        para = item.get("para")
+        res = resumir_valor(chave, para)
+        if res.get("longo"):
+            item["resumo_para"] = res["resumo"]
+            item["completo_para"] = res["completo"]
+            item["valor_longo"] = True
+            item["campo_longo"] = "para"
+        de = item.get("de")
+        if de is not None and item.get("valor_longo"):
+            res_de = resumir_valor(chave, de)
+            if res_de.get("longo"):
+                item["resumo_de"] = res_de["resumo"]
+                item["completo_de"] = res_de["completo"]
+    if not item.get("valor_longo"):
+        return
+    if resumir_valor(chave, item.get("para", item.get("valor", item.get("valor_anterior")))).get("tabela_interna"):
+        item["rotulo"] = rotulo_tabela_interna(chave)
+        item["tabela_interna"] = True
+        exp = dict(item.get("explicacao") or {})
+        exp["o_que"] = rotulo_tabela_interna(chave)
+        exp["porque"] = ("É uma tabela técnica do perfil oficial; fica guardada como está e "
+                         "não é preciso mexer nela.")
+        item["explicacao"] = exp
+        item["motivo"] = motivo_tabela_interna(chave)
+    else:
+        exp = dict(item.get("explicacao") or {})
+        resumo = item.get("resumo_para") or item.get("resumo_de")
+        if resumo:
+            exp["o_que"] = str(resumo)
+        item["explicacao"] = exp
+        if isinstance(item.get("motivo"), str):
+            item["motivo"] = _motivo_simples(chave, item["motivo"])
+
+
+def _motivo_simples(chave, motivo: str) -> str:
+    """Nunca repete valores numéricos; mantém a origem e uma frase simples."""
+    m = str(motivo or "").strip()
+    if len(m) > 200 and any(ch.isdigit() for ch in m):
+        return ("Valor muito longo do perfil oficial; o integral fica no controlo "
+                "recolhido para quem quiser inspecionar.")
+    return m
+
+
 def anotar_diff(diff: dict, origens: dict | None = None, padrao: str = "perfil_oficial") -> dict:
     """Aplica origem uniforme e explicação educativa a todas as listas do diff."""
     origens = origens or {}
@@ -816,6 +899,7 @@ def anotar_diff(diff: dict, origens: dict | None = None, padrao: str = "perfil_o
     for lista, kwargs in (("alteracoes", {}), ("adicionadas", {"adicionada": True}), ("removidas", {"removida": True})):
         for item in diff.get(lista) or []:
             _anotar_item(item, origem_de(item), **kwargs)
+            _anotar_resumos(item, lista)
     for item in diff.get("mantidas") or []:
         if isinstance(item, dict):
             o = origem_de(item)

@@ -1,4 +1,4 @@
-/* Preparar 3MF 0.8.0 — interface local, calma e sem dependências. */
+/* Preparar 3MF 0.8.1 — interface local, calma e sem dependências. */
 
 :root {
   --creme: #f5f0e4;
@@ -351,6 +351,20 @@ svg { display: block; }
 .bloco-bloqueio { background: #fdf3ef; border-color: var(--erro-linha); }
 .bloco-bloqueio > h3, .bloco-bloqueio > .linha-titulo h3 { color: #7d2f23; }
 .bloco-aviso { background: #fdf8e9; border-color: var(--aviso-linha); }
+.bloco-cabimento { background: var(--papel); border-color: var(--linha); }
+.bloco-cabimento .cabimento-correcoes { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--linha); display: flex; flex-direction: column; gap: 6px; }
+.bloco-cabimento .campo-check { display: flex; align-items: flex-start; gap: 8px; font-size: 14.5px; line-height: 1.45; cursor: pointer; }
+.bloco-cabimento input[type="checkbox"] { margin-top: 2px; flex: 0 0 auto; }
+.bloco-cabimento .bloco-erro-inline { color: #8a2d2d; font-weight: 600; }
+.bloco-gcode-estrangeiro .bloco-erro-inline { color: #8a2d2d; font-weight: 600; }
+.bloco-gcode-estrangeiro .lista-previa-gcode { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
+.bloco-gcode-estrangeiro .lista-previa-gcode code { word-break: break-word; white-space: normal; }
+.bloco-gcode-estrangeiro .campo-check { display: flex; align-items: flex-start; gap: 8px; font-size: 14.5px; line-height: 1.45; cursor: pointer; margin-top: 10px; }
+.bloco-gcode-estrangeiro input[type="checkbox"] { margin-top: 2px; flex: 0 0 auto; }
+.bloco-glossario summary { cursor: pointer; }
+.bloco-glossario .glossario-lista { margin: 8px 0 0; }
+.bloco-glossario dt { font-size: 14px; margin-top: 10px; }
+.bloco-glossario dd { margin: 2px 0 0; font-size: 13.5px; line-height: 1.45; color: #4f4532; }
 .bloco-aviso > h3, .bloco-aviso > .linha-titulo h3 { color: #6d4b0d; }
 .bloco-ia { background: var(--creme-claro); }
 .linha-titulo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -382,6 +396,16 @@ svg { display: block; }
 .tabela .valor-atual { color: #5a665f; }
 .tabela .valor-proposto { color: var(--teal-800); font-weight: 650; }
 .tabela .motivo-cell { color: #56635c; max-width: 330px; }
+.tabela th:first-child, .tabela td:first-child { min-width: 150px; max-width: 260px; vertical-align: top; }
+.tabela .valor-atual, .tabela .valor-proposto { max-width: 260px; overflow-wrap: anywhere; word-break: break-word; }
+.tabela .valor-proposto { word-break: normal; overflow-wrap: break-word; }
+.valor-resumo { display: block; }
+.valor-resumo > span { display: block; }
+.valor-completo { margin-top: 4px; font-size: 12px; }
+.valor-completo summary { cursor: pointer; color: var(--teal-800); }
+.valor-completo .valor-bruto { white-space: pre-wrap; word-break: break-word; max-height: 180px; overflow: auto; background: #f7f4ec; color: #3d4a43; border-radius: 6px; padding: 6px 8px; margin: 4px 0 0; font-size: 11px; line-height: 1.35; }
+.tabela .motivo-cell { color: #56635c; max-width: 330px; overflow-wrap: anywhere; word-break: break-word; }
+
 .tabela .col-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tabela .cell-nowrap { white-space: nowrap; }
 .tabela .quebrado { min-width: 110px; }

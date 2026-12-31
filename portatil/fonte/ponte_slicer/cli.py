@@ -296,15 +296,56 @@ def _run_cli(exe: Path, args: list[str], cwd: Path, timeout_s: int, marca=None) 
     return code, proc.stdout + proc.stderr
 
 
+def _eh_ruido_calc_exclude(texto: str) -> bool:
+    """Linhas conhecidas de ruído de ``calc_exclude_triangles`` (não são a causa)."""
+    low = str(texto or "").lower()
+    return "calc_exclude_triangles" in low or "is not there, create it" in low
+
+
 def _erros_log(log: str) -> list[str]:
-    erros = []
-    for ln in log.splitlines():
-        if "[error]" in ln.lower():
+    """Resumo curto e limpo do log do slicer para a UI/mensagem de erro.
+
+    Filtra sempre o ruído ``calc_exclude_triangles`` (mesmo no fallback) e
+    destaca primeiro as linhas de crash (Crashreporter/start crash report/
+    falha de acesso), que nunca devem ficar escondidas pelo filtro.
+    """
+    linhas = [ln.strip() for ln in (log or "").splitlines() if ln.strip()]
+    crash: list[str] = []
+    erros: list[str] = []
+    vistos: set[str] = set()
+    for ln in linhas:
+        low = ln.lower()
+        if _eh_ruido_calc_exclude(ln):
+            continue
+        if ("crashreport" in low or "crash report" in low or "start crash" in low
+                or "access violation" in low or "0xc0000005" in low):
+            if ln not in vistos:
+                vistos.add(ln)
+                crash.append(ln)
+            continue
+        if "[error]" in low:
             txt = ln.split("]", 3)[-1].strip()
-            if "calc_exclude_triangles" in txt or "is not there, create it" in txt:
-                continue
-            erros.append(txt)
-    return erros or [ln.strip() for ln in log.splitlines() if ln.strip()][-6:]
+            if txt and txt not in vistos and not _eh_ruido_calc_exclude(txt):
+                vistos.add(txt)
+                erros.append(txt)
+    if crash:
+        out = crash[:4]
+        if erros:
+            out = out + ["Detalhes técnicos: " + "; ".join(erros[:6])]
+        return out
+    if erros:
+        return erros[:12]
+    return [ln for ln in linhas if not _eh_ruido_calc_exclude(ln)][-6:]
+
+
+def _eh_codigo_crash(code) -> bool:
+    """True para códigos de terminação anormal do processo do slicer."""
+    try:
+        c = int(code)
+    except (TypeError, ValueError):
+        return False
+    return c in (0xC0000005, -1073741819, 0xC0000006, -1073741824, 0xC0000409, -1073740791,
+                 3221225477, 3221226505, 0xC000001D, 0xC00000FD) or c < 0
 
 
 def _detalhe_result_json(out_dir: Path) -> str:
@@ -905,6 +946,14 @@ def gerar_projeto_oficial(printer: str, process: str, filaments: list[str], over
             extra = _detalhe_result_json(work_out)
             if extra:
                 detalhe = (detalhe + " | " + extra).strip(" |")
+            _crash = _eh_codigo_crash(code) or any("crash" in str(x).lower() for x in detalhe.split("|"))
+            if _crash:
+                raise ErroPreparacao(
+                    "slicer-crash",
+                    f"O {m.slicer_nome} fechou inesperadamente durante o fatiamento (código {code}). "
+                    "Nada foi impresso nem enviado para a impressora; o original não foi alterado. "
+                    "Podes tentar outra vez ou confirmar o perfil no próprio slicer. Detalhe técnico: " + detalhe[:800],
+                    {"exit_code": code, "crash": True, "detalhe_tecnico": detalhe[:1500]})
             raise ErroPreparacao("slicer-cli-falhou",
                 f"O {m.slicer_nome} não conseguiu gerar o projeto oficial. Havia de estar instalado e os perfis da impressora selecionada disponíveis. Nada do original foi alterado. Detalhe: "
                 + detalhe[:1000], {"exit_code": code})
@@ -991,6 +1040,24 @@ def fatiar_teste(caminho_3mf: str | Path, output_dir: str | Path, output_name: s
     if not src.is_file() or src.suffix.lower() != ".3mf":
         raise ErroPreparacao("fatiamento-ficheiro-invalido", "O fatiamento de teste precisa de um 3MF existente.")
     garantir_sem_scripts(src)
+    # Guarda contra crash do slicer em 3MF reconstruídos com muitos
+    # tabuleiros/instâncias de outra marca (calc_exclude_triangles/Crashreporter).
+    try:
+        from motor.analisar import info_fatiamento_3mf
+
+        _guarda = info_fatiamento_3mf(src)
+    except Exception:
+        _guarda = None
+    if isinstance(_guarda, dict) and _guarda.get("seguro_para_cli") is False:
+        raise ErroPreparacao(
+            "slicer-crash-prevenido",
+            "O fatiamento de teste não foi executado para evitar um fecho inesperado do "
+            f"{m.slicer_nome}. " + str(_guarda.get("motivo") or "")
+            + " Podes abrir o 3MF manualmente no slicer para confirmar; nada foi impresso nem enviado para a impressora.",
+            {"multi_placa": bool(_guarda.get("multi_placa")), "total_placas": _guarda.get("total_placas"),
+             "total_instancias": _guarda.get("total_instancias"),
+             "triangulos_instanciados": _guarda.get("triangulos_instanciados")},
+        )
     out = Path(output_dir).expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
     work = (dados_dir() / "cache" / "trabalho" / _sha_curto()).resolve()
@@ -1012,6 +1079,15 @@ def fatiar_teste(caminho_3mf: str | Path, output_dir: str | Path, output_name: s
             extra = _detalhe_result_json(work_out)
             if extra:
                 detalhe = (detalhe + " | " + extra).strip(" |")
+            _crash = _eh_codigo_crash(code) or any("crash" in str(x).lower() for x in detalhe.split("|"))
+            if _crash:
+                raise ErroPreparacao(
+                    "slicer-crash",
+                    f"O {m.slicer_nome} fechou inesperadamente enquanto fatiava a cópia de teste (código {code}). "
+                    "O 3MF preparado não foi alterado, o original fica intacto e nada foi impresso nem enviado "
+                    "para a impressora. Costuma acontecer em 3MF com vários tabuleiros/peças de outra marca; "
+                    "abre o ficheiro manualmente no slicer para confirmar. Detalhe técnico: " + detalhe[:800],
+                    {"exit_code": code, "crash": True, "detalhe_tecnico": detalhe[:1500]})
             raise ErroPreparacao("fatiamento-falhou",
                 f"O fatiamento local de teste não concluiu. O 3MF pode estar estruturalmente válido mas com definições que o {m.slicer_nome} rejeita. Nada foi enviado para a impressora. Detalhe: "
                 + detalhe[:1000], {"exit_code": code})

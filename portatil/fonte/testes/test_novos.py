@@ -214,8 +214,14 @@ class FixturesReais(unittest.TestCase):
         self.assertTrue(reutil, m)
         codigos = {a["codigo"] for a in p["avisos"]}
         self.assertIn("mais-de-4-cores", codigos)
-        self.assertIn("slot-reutilizado", codigos)
-        self.assertIn("slot-com-varias-cores", codigos)
+        # Cada slot partilhado gera UM só aviso (slot-com-varias-cores, nunca
+        # também o slot-reutilizado para o mesmo slot). Declarar os dois com o
+        # código "slot-com-varias-cores" é aceite quando são slots diferentes.
+        partilhados = [a for a in p["avisos"] if a.get("codigo") in ("slot-reutilizado", "slot-com-varias-cores")]
+        self.assertTrue(partilhados)
+        slots = {a["mensagem"].split("slot físico configurado ")[1][0] for a in partilhados if "configurado " in a["mensagem"]}
+        self.assertEqual(len(partilhados), len(slots), partilhados)
+        self.assertTrue({a["codigo"] for a in partilhados} <= {"slot-com-varias-cores", "slot-reutilizado"})
         self.assertIn("mistura-pla-petg", {a["codigo"] for a in propor(str(FIX / "pintura-costuras-suportes.3mf"), slots_vermelho_azul_anycubic(), "0.4", "funcional")["avisos"]})
 
 

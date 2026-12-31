@@ -397,6 +397,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._enviar_json(200, {"ok": True, **servico.assistente_publico()}); return
             if rota == "/api/migracao":
                 self._enviar_json(200, {"ok": True, "migracao": servico.migracao_info()}); return
+            if rota == "/api/url-local":
+                # URL local da sessão (com token), só para a própria página
+                # autenticada o mostrar/copiar em Avançado > Dados. Nunca vai
+                # em /api/saude nem para logs.
+                self._enviar_json(200, {"ok": True, "url_local": self.app.url_arranque,
+                                        "endereco": f"http://127.0.0.1:{self.app.porta}/"}); return
             if rota == "/api/escritas":
                 self._enviar_json(200, {"ok": True, "manifesto": servico.escritas_manifesto()}); return
             if rota == "/api/ligacoes":
@@ -551,7 +557,9 @@ class Handler(BaseHTTPRequestHandler):
                     nota_utilizador=dados.get("nota_utilizador"))}); return
             if rota == "/api/aplicar":
                 self._enviar_json(200, {"ok": True, **servico.aplicar_plano(
-                    str(dados.get("plano_id") or ""), dados.get("confirmado") is True, str(dados.get("sha256_plano") or ""))}); return
+                    str(dados.get("plano_id") or ""), dados.get("confirmado") is True, str(dados.get("sha256_plano") or ""),
+                    dados.get("correcoes") if isinstance(dados.get("correcoes"), dict) else None,
+                    dados.get("remocoes") if isinstance(dados.get("remocoes"), dict) else None)}); return
             if rota == "/api/validar":
                 self._enviar_json(200, {"ok": True, **servico.validar_plano(str(dados.get("plano_id") or ""))}); return
             if rota == "/api/abrir":
@@ -673,6 +681,13 @@ class ServidorLocal:
         self.url = f"http://127.0.0.1:{self.porta}/"
         self.url_arranque = f"{self.url}?token={self.token}"
         self.httpd.url_arranque = self.url_arranque
+        try:
+            from . import servico as _servico
+            _servico._SESSAO_HTTP_ATUAL.update({
+                "url_arranque": self.url_arranque, "porta": self.porta, "token": self.token,
+            })
+        except Exception:
+            pass
 
     def iniciar(self, abrir: bool | None = None) -> None:
         self.thread = threading.Thread(target=self.httpd.serve_forever, name="preparar3mf-http", daemon=True)
@@ -707,5 +722,11 @@ class ServidorLocal:
                 pass
         try:
             self.httpd.server_close()
+        except Exception:
+            pass
+        try:
+            from . import servico as _servico
+            if int(_servico._SESSAO_HTTP_ATUAL.get("porta") or 0) == int(self.porta):
+                _servico._SESSAO_HTTP_ATUAL.clear()
         except Exception:
             pass

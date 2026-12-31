@@ -2,7 +2,7 @@
 
 [English](README.md) | **Português**
 
-O Preparar 3MF **0.8.0** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
+O Preparar 3MF **0.8.1** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
 para impressoras 3D. Suporta **Anycubic** através dos perfis oficiais do Anycubic Slicer Next (as
 cópias incluídas são usadas como alternativa; por omissão, a Kobra S1 Max Combo com ACE 2 Pro) e
 **Bambu Lab** através dos perfis oficiais de uma instalação local do Bambu Studio. Também suporta
@@ -27,10 +27,10 @@ ações que tomas no slicer.
 
 ## Download
 
-Os pacotes pré-compilados mais recentes são os da v0.7.5, disponíveis na
-[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.5):
+Os pacotes pré-compilados mais recentes são os da v0.8.1, disponíveis na
+[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.8.1):
 um ZIP para Windows x64, um AppImage e um tar para Linux x64, e `SHA256SUMS.txt`. As notas da release
-listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.7.5, v0.7.4, v0.7.3,
+listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.8.0, v0.7.5, v0.7.4, v0.7.3,
 v0.7.2 (revisão 9), v0.7.1 (revisão 8), v0.7.0 (revisão 7), v0.6.0 (revisão 6) e v0.5.0 (revisão 5)
 continuam disponíveis nas suas próprias páginas de release.
 
@@ -57,6 +57,36 @@ em português.
   250/300/350; e Prusa MK4 apenas a 0,4 mm. Os filamentos Voron vêm da biblioteca global
   `OrcaFilamentLibrary.opc`. Os pacotes oficiais `*.opc` e o executável do OrcaSlicer nunca são
   incluídos nem modificados.
+- **Arranque sem administrador no Windows (0.8.1).** O perfil isolado do browser fica em
+  `%LOCALAPPDATA%\Preparar3MF\navegador`, fora da pasta do programa. Se a pasta de dados ao lado do
+  pacote não for gravável, os dados passam para `%LOCALAPPDATA%\Preparar3MF` (e, em último recurso,
+  para uma pasta temporária), abrindo o browser disponível no sistema. O aviso mostra o URL local
+  completo e em **Avançado > Dados** há um botão para copiar o endereço.
+- **Ler cores do slicer no assistente (0.8.1).** O assistente inicial passou a ter o botão **Ler cores
+  do slicer**. Só preenche o rascunho: nada é guardado até confirmares.
+- **Menos avisos duplicados e receitas seguras (0.8.1).** Um aviso por filamento fora da cor (ΔE00) e
+  um por slot físico partilhado. A receita «escultura» deixou de falhar com regras antigas. As opções
+  em falta na receita são ignoradas com uma nota; nada é inventado.
+- **Tabela do diff e relatórios limpos (0.8.1).** Valores longos e tabelas internas de calibração
+  aparecem resumidos na tabela «O que muda no ficheiro» e nos relatórios HTML/PDF, com o valor completo
+  disponível em **Ver valor completo**.
+- **Cabimento e correções opcionais (0.8.1).** O programa mede a peça e compara-a com a mesa real da
+  impressora (lida do perfil oficial), em milímetros e centímetros. Duas correções opcionais, sempre
+  desligadas por omissão e só na cópia nova: converter para milímetros quando a peça parece estar em
+  polegadas (×25,4) e assentar a base na mesa (Z=0). Num 3MF complexo ou pintado não são oferecidas;
+  fica só o aviso.
+- **G-code personalizado de outra marca (0.8.1).** Aparece um aviso e uma pré-visualização segura (só
+  leitura). Podes pedir a remoção desse G-code na cópia nova; sem esse pedido, fica como está.
+- **Glossário educativo (0.8.1).** Glossário em português, inglês e francês, recolhido na revisão e
+  nos relatórios, com os termos usados naquele plano.
+- **Modelos grandes e 3MF com vários tabuleiros (0.8.1).** As dimensões são medidas até 2 000 000
+  triângulos; só as saliências e as paredes finas ficam limitadas acima de 450 000 triângulos. Cada
+  tabuleiro ou objeto é medido à parte e o cabimento usa o maior grupo, nunca a caixa de todos juntos,
+  por isso um kit pequeno já não recebe uma falsa recomendação de divisão. Uma guarda evita o
+  fatiamento de teste em 3MF multi-placa de outra marca com muitos tabuleiros ou instâncias. Um 3MF com
+  `unit="millimeter"` deixou de mostrar o falso aviso da unidade '1.0'.
+- **Caminhos Linux sem root (0.8.1).** O pacote Linux grava os dados e o perfil do browser nos caminhos
+  XDG/home graváveis do utilizador, sem root.
 - **Tipos de peça e receitas educativas (0.8.0).** Na revisão podes escolher o tipo de peça
   (automático, escultura, vaso, caixa, funcional ou articulada) e escrever uma nota curta de contexto
   (até 300 caracteres). O programa dá sugestões em linguagem simples e explica o que muda, porquê e o
@@ -390,8 +420,10 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-A suite completa (**604 testes**, 36 módulos, 0 falhas, 0 erros, 0 skips) passou no Windows com Python
-3.12.10 e Anycubic Slicer Next 2.0.0.8. Os testes de integração sem interface exigem o CLI e os perfis oficiais do slicer
+A suite completa tem **762 testes** em 43 módulos. Sem slicer, 39 módulos passam (708 testes, 0
+falhas, 0 erros, 15 skips esperados); os quatro módulos restantes (`test_http.py`, `test_novos.py`,
+`test_preparar.py` e `test_regras_calibracoes.py`) precisam do slicer e passam com Anycubic Slicer
+Next 2.0.0.8 (54 testes, 0 falhas, 0 skips). Tudo passou no Windows com Python 3.12.10. Os testes de integração sem interface exigem o CLI e os perfis oficiais do slicer
 correspondente; `test_marcas.py` e `test_orca.py` saltam os testes reais quando a instalação
 correspondente não está presente e usam fixtures sintéticas para a lógica dos adaptadores na
 execução sem slicer.
@@ -402,8 +434,8 @@ Para uma execução rápida, sem slicer:
 make test-noslicer
 ```
 
-Este alvo corre os **32 módulos sem slicer** também listados em `.github/workflows/ci.yml`:
-**32 módulos, 550 testes, 0 falhas, 0 erros, 15 skips esperados** sem slicer; os quatro módulos
+Este alvo corre os **39 módulos sem slicer** também listados em `.github/workflows/ci.yml`:
+**39 módulos, 708 testes, 0 falhas, 0 erros, 15 skips esperados** sem slicer; os quatro módulos
 `test_http.py`, `test_novos.py`, `test_preparar.py` e `test_regras_calibracoes.py` ainda têm
 asserções de fatiamento real e correm localmente com um slicer instalado. O GitHub Actions corre as
 verificações estáticas e o subconjunto sem slicer em Ubuntu e Windows através de uma matriz. Os
@@ -441,7 +473,10 @@ Next, o Bambu Studio, os respetivos perfis e nomes relacionados são propriedade
 A integração com IA foi exercitada com respostas HTTP simuladas, credenciais deliberadamente
 inválidas e um servidor local mock compatível com OpenAI; ainda não foi testada com uma chave real
 na nuvem nem com um modelo local real como Ollama, LM Studio ou llama.cpp. Os testes manuais das
-novidades da 0.8.0 feitos pelo utilizador correram bem; a aceitação visual no browser e a
+novidades da 0.8.0 feitos pelo utilizador correram bem, e o teste manual final da 0.8.1 também
+passou: o executável Windows extraído do ZIP abriu sem administrador, o aviso falso da unidade '1.0'
+desapareceu e o 3MF do tanque com 7 tabuleiros abriu e fatiou corretamente no Anycubic Slicer Next.
+A aceitação visual no browser e a
 confirmação do botão «Ver perfis do slicer» com diferentes perfis instalados continuam a ser
 verificações humanas. Para a experimentar a
 sério, adiciona a tua própria chave de fornecedor (ou aponta **LLM local** ao teu servidor) em

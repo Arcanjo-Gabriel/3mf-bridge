@@ -161,12 +161,20 @@ def _analisar_cores(cores, tipos, slots) -> tuple[list[dict], list[dict]]:
             "Esta impressão mistura PLA/PLA+ com PETG. Confirma no slicer que os dois materiais têm perfis, temperaturas e ventoinhas próprios, e que a torre de purga está ativa para evitar contaminação.",
             "aviso",
         ))
+    if avisos:
+        from .preparar import _dedupe_avisos as _dedupe
+
+        avisos = _dedupe(avisos)
     return resultados, avisos
 
 
 # ---- geometria 3MF (leitura em memória, sem extrair nem reexportar) ----
 _MAT_ID = (1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0)
 _MAX_TRIANGULOS_MEDICAO = 450_000
+# Caixa envolvente (dimensões, cabimento, escala e assento): só precisa das
+# coordenadas, por isso aguenta muito mais triângulos do que a análise pesada
+# de saliências/paredes finas. Mantém-se um teto explícito de segurança.
+_MAX_TRIANGULOS_CAIXA = 2_000_000
 
 
 def _matriz_3mf(texto: str | None) -> tuple[float, ...]:
@@ -196,23 +204,92 @@ def _det3(m: tuple[float, ...]) -> float:
             + m[2] * (m[4] * m[9] - m[5] * m[8]))
 
 
+def _placas_de_model_settings(z: zipfile.ZipFile, membros: dict) -> tuple[list[dict], dict[str, list[str]]]:
+    """Lê tabuleiros/placas e o mapeamento objeto->placas de model_settings.config.
+
+    Devolve (lista de placas, mapa object_id -> lista de ids de placa por
+    ordem de ``model_instance``). Um mesmo objeto pode ser reutilizado em
+    várias placas (kit com peças repetidas); a atribuição aos itens de build
+    faz-se por ordem de aparição. Tolerante a ficheiros sem metadados; nunca
+    inventa placas.
+    """
+    placa_por_obj: dict[str, list[str]] = {}
+    placas: list[dict] = []
+    info = membros.get("Metadata/model_settings.config")
+    if info is None:
+        return placas, placa_por_obj
+    try:
+        raiz = leitura.ler_xml_membro(z, info)
+    except ErroPreparacao:
+        return placas, placa_por_obj
+    for i, elem in enumerate(raiz.iter()):
+        if _local(elem.tag) != "plate":
+            continue
+        pid = ""
+        nome = ""
+        objetos: list[str] = []
+        for meta in elem:
+            if _local(meta.tag) == "metadata":
+                if str(meta.attrib.get("key") or "").lower() == "plater_id":
+                    pid = str(meta.attrib.get("value") or "").strip()
+                elif str(meta.attrib.get("key") or "").lower() == "plater_name":
+                    nome = str(meta.attrib.get("value") or "").strip()
+            elif _local(meta.tag) == "model_instance":
+                for m2 in meta:
+                    if _local(m2.tag) == "metadata" and str(m2.attrib.get("key") or "").lower() == "object_id":
+                        objetos.append(str(m2.attrib.get("value") or "").strip())
+        if not pid:
+            pid = str(elem.attrib.get("id") or elem.attrib.get("plater_id") or (i + 1))
+        placas.append({"id": pid, "nome": nome, "objetos": objetos})
+        for oid in objetos:
+            if oid:
+                placa_por_obj.setdefault(oid, []).append(pid)
+    return placas, placa_por_obj
+
+
+def _medicao_rapida_sem_pesada(n: int, dim, caixa_mm, motivo: str) -> dict:
+    """Medição disponível (dimensões/caixa) sem saliências/paredes finas."""
+    return {
+        "disponivel": True,
+        "metodo": "caixa envolvente rápida; saliências e paredes finas limitadas por número de triângulos",
+        "dimensoes_mm": ({"x": dim[0], "y": dim[1], "z": dim[2], "lista": list(dim)} if dim else None),
+        "caixa_mm": caixa_mm,
+        "triangulos": int(n),
+        "saliencias": {"disponivel": False, "percentagem_superficie": None, "nota": motivo},
+        "paredes_finas": {"disponivel": False, "motivo": motivo},
+        "malha": {"triangulos": int(n), "aberta_ou_orientacao_invertida": None},
+        "volume_mm3": None, "area_superficie_mm2": None,
+        "percentagem_contacto_mesa": None, "area_contacto_mesa_mm2": None,
+        "area_saliencia_mm2": None,
+        "avisos": [motivo],
+        "analise_pesada": {"disponivel": False, "limite_triangulos": _MAX_TRIANGULOS_MEDICAO,
+                           "triangulos": int(n), "motivo": motivo},
+    }
+
+
 def _geometria_3mf(z: zipfile.ZipFile, membros: dict[str, zipfile.ZipInfo], bico_mm: str) -> dict:
     """Lê malhas, componentes e transformações do(s) modelo(s) de um 3MF.
 
     O 3MF é lido em memória; não é extraído, reescrito nem reexportado.
+
+    A caixa envolvente (dimensões, cabimento, escala e assento) é medida por
+    placa/objeto com o limite alto ``_MAX_TRIANGULOS_CAIXA``; a análise pesada
+    (saliências e paredes finas) continua limitada a ``_MAX_TRIANGULOS_MEDICAO``
+    triângulos e indica claramente o que ficou limitado.
     """
     avisos: list[dict] = []
     modelos = [n for n in sorted(membros) if n.lower().endswith(".model") and not n.startswith("_rels/")]
     objetos: dict[tuple[str, str], dict] = {}
     builds: dict[str, list[tuple[str, tuple[float, ...]]]] = {}
     fatores: dict[str, float] = {}
+    unidades: dict[str, str] = {}
     for membro in modelos:
         try:
             raiz = _ler_xml(z, membros[membro])
         except ErroPreparacao as e:
             avisos.append(_aviso("geometria-ilegivel", f"Não foi possível ler {membro} para medir a geometria: {e.mensagem}", "info"))
             continue
-        _unidade, fatores[membro] = fator_unidade_3mf(raiz)
+        unidades[membro], fatores[membro] = fator_unidade_3mf(raiz, tolerar_desconhecida=True)
         for obj in (e for e in raiz.iter() if _local(e.tag) == "object"):
             oid = obj.get("id", "")
             rec = {"tipo": obj.get("type") or "model", "vertices": [], "triangulos": [], "componentes": []}
@@ -267,8 +344,50 @@ def _geometria_3mf(z: zipfile.ZipFile, membros: dict[str, zipfile.ZipInfo], bico
     if raiz_modelo is None:
         return {"ok": False, "motivo": "O 3MF não tem itens de build para medir a geometria."}
     fator_raiz = fatores[raiz_modelo]
+    placas, placa_por_obj = _placas_de_model_settings(z, membros)
+    # Placa por item de build: pelo object_id; se não houver metadados de
+    # placas, cada item de build é tratado como uma peça/objeto individual
+    # quando há mais do que um.
+    itens_build = builds[raiz_modelo]
+    grupos: dict[str, dict] = {}
+    item_gid: list[str] = []
+    usados_por_obj: dict[str, int] = {}
+    for indice, (oid, _mt) in enumerate(itens_build):
+        chave_oid = str(oid)
+        placas_do_obj = placa_por_obj.get(chave_oid) or []
+        usados = usados_por_obj.get(chave_oid, 0)
+        if placas_do_obj:
+            # Ordem de model_instance: o mesmo objeto repetido em placas
+            # diferentes fica atribuído à placa correspondente a cada item.
+            placa_id = placas_do_obj[min(usados, len(placas_do_obj) - 1)]
+            usados_por_obj[chave_oid] = usados + 1
+            gid = "placa:" + str(placa_id)
+        elif len(itens_build) > 1:
+            gid = "peca:" + chave_oid + ":" + str(indice)
+        else:
+            gid = "unico"
+        item_gid.append(gid)
+        g = grupos.setdefault(gid, {"id": gid, "tipo": "placa" if gid.startswith("placa:") else ("peca" if gid.startswith("peca:") else "unico"),
+                                     "nome": None, "objetos": [], "min": [math.inf] * 3, "max": [-math.inf] * 3,
+                                     "triangulos": 0, "tris": []})
+        if chave_oid not in g["objetos"]:
+            g["objetos"].append(chave_oid)
+    for placa in placas:
+        g = grupos.get("placa:" + placa["id"])
+        if g is not None and placa.get("nome"):
+            g["nome"] = placa["nome"]
+    # Caixa local de cada objeto-malha (para medir rápido sem expandir triângulos).
+    bbox_local: dict[tuple[str, str], tuple[list[float], list[float]] | None] = {}
+    for chave, rec in objetos.items():
+        vs = [v for v in rec["vertices"] if all(map(math.isfinite, v))]
+        if vs and rec["triangulos"]:
+            lo = [min(v[i] for v in vs) for i in range(3)]
+            hi = [max(v[i] for v in vs) for i in range(3)]
+            bbox_local[chave] = (lo, hi)
+
+    estado = {"triangulos": 0, "limite_caixa": False, "limite_pesado": False}
     tris_geo: list[tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]] = []
-    estado = {"triangulos": 0, "limite": False}
+    tris_por_grupo: dict[str, list] = {}
     vistos: set[int] = set()
 
     def resolver(membro_atual: str, alvo: str) -> str | None:
@@ -283,36 +402,34 @@ def _geometria_3mf(z: zipfile.ZipFile, membros: dict[str, zipfile.ZipInfo], bico
                 return cand
         return None
 
-    def expandir(membro: str, oid: str, matriz: tuple[float, ...], nivel: int, pilha: tuple) -> None:
-        if estado["limite"] or nivel > 24:
+    def juntar_caixa(g: dict, pa, pb) -> None:
+        for i in range(3):
+            g["min"][i] = min(g["min"][i], pa[i], pb[i])
+            g["max"][i] = max(g["max"][i], pa[i], pb[i])
+
+    def expandir_caixa(membro: str, oid: str, matriz: tuple[float, ...], nivel: int, pilha: tuple, g: dict) -> None:
+        if estado["limite_caixa"] or nivel > 40:
             return
         chave = (membro, oid)
-        if chave not in objetos:
-            return
-        if chave in pilha:
+        if chave not in objetos or chave in pilha:
             return
         rec = objetos[chave]
-        if rec["triangulos"]:
-            vs = rec["vertices"]
-            invertido = _det3(matriz) < 0
-            for (i, j, k) in rec["triangulos"]:
-                if i < 0 or j < 0 or k < 0 or i >= len(vs) or j >= len(vs) or k >= len(vs):
-                    continue
-                a, b, c = vs[i], vs[j], vs[k]
-                if not (all(map(math.isfinite, a)) and all(map(math.isfinite, b)) and all(map(math.isfinite, c))):
-                    continue
-                pa, pb, pc = _ponto_mat(a, matriz), _ponto_mat(b, matriz), _ponto_mat(c, matriz)
-                if invertido:
-                    pb, pc = pc, pb
-                tris_geo.append((
-                    (pa[0] * fator_raiz, pa[1] * fator_raiz, pa[2] * fator_raiz),
-                    (pb[0] * fator_raiz, pb[1] * fator_raiz, pb[2] * fator_raiz),
-                    (pc[0] * fator_raiz, pc[1] * fator_raiz, pc[2] * fator_raiz),
-                ))
-                estado["triangulos"] += 1
-                if estado["triangulos"] > _MAX_TRIANGULOS_MEDICAO:
-                    estado["limite"] = True
-                    return
+        bb = bbox_local.get(chave)
+        if bb is not None and rec["triangulos"]:
+            lo, hi = bb
+            cantos = [(lo[0] if (m & 1) else hi[0], lo[1] if (m & 2) else hi[1], lo[2] if (m & 4) else hi[2]) for m in range(8)]
+            ganho = len(rec["triangulos"])
+            estado["triangulos"] += ganho
+            g["triangulos"] += ganho
+            if estado["triangulos"] > _MAX_TRIANGULOS_CAIXA:
+                estado["limite_caixa"] = True
+                return
+            for c in cantos:
+                p = _ponto_mat(c, matriz)
+                p = (p[0] * fator_raiz, p[1] * fator_raiz, p[2] * fator_raiz)
+                for i in range(3):
+                    g["min"][i] = min(g["min"][i], p[i])
+                    g["max"][i] = max(g["max"][i], p[i])
         for oid_filho, path, mt in rec["componentes"]:
             alvo_membro = resolver(membro, path) if path else membro
             if alvo_membro is None:
@@ -324,17 +441,255 @@ def _geometria_3mf(z: zipfile.ZipFile, membros: dict[str, zipfile.ZipInfo], bico
                     f"{alvo_membro!r}; a medição não converte unidades entre submodelos. "
                     "Exporta o projeto com uma única unidade.",
                 )
-            expandir(alvo_membro, oid_filho, _mat_mul(mt, matriz), nivel + 1, (*pilha, chave))
+            expandir_caixa(alvo_membro, oid_filho, _mat_mul(mt, matriz), nivel + 1, (*pilha, chave), g)
 
-    for oid, mt in builds[raiz_modelo]:
-        expandir(raiz_modelo, oid, mt, 0, ())
-    if not tris_geo:
+    for (oid, mt), gid in zip(itens_build, item_gid):
+        expandir_caixa(raiz_modelo, oid, mt, 0, (), grupos[gid])
+        if estado["limite_caixa"]:
+            break
+
+    grupos_validos = []
+    for g in grupos.values():
+        if g["triangulos"] > 0 and all(math.isfinite(v) for v in g["min"] + g["max"]) and g["min"][0] <= g["max"][0]:
+            dims = [round(g["max"][i] - g["min"][i], 3) for i in range(3)]
+            g2 = {"id": g["id"], "tipo": g["tipo"], "nome": g.get("nome"),
+                  "objetos": g["objetos"][:40], "dimensoes_mm": dims,
+                  "caixa_mm": {"min": [round(v, 3) for v in g["min"]], "max": [round(v, 3) for v in g["max"]]},
+                  "triangulos": g["triangulos"]}
+            grupos_validos.append(g2)
+    if estado["limite_caixa"]:
+        return {"ok": False, "motivo": (f"O modelo tem mais de {_MAX_TRIANGULOS_CAIXA:,} triângulos instanciados; "
+                                       "a caixa envolvente fica limitada por segurança e as dimensões não foram medidas.").replace(",", " "),
+                "aviso": _aviso("geometria-caixa-limitada", f"O modelo tem mais de {_MAX_TRIANGULOS_CAIXA:,} triângulos instanciados; as dimensões não foram medidas.".replace(",", " "), "aviso")}
+    if not grupos_validos:
         return {"ok": False, "motivo": "O 3MF não tem malhas utilizáveis nos itens de build."}
-    if estado["limite"]:
-        return {"ok": False, "motivo": f"O modelo tem mais de {estado['triangulos']:,} triângulos; a medição completa fica limitada por segurança.".replace(",", " ")}
-    geo = analisar_malha([], tris_geo, bico_mm)
-    return {"ok": bool(geo.get("disponivel")), "medicoes": geo, "avisos": avisos,
-            "objetos_com_geometria": len({(m, o) for (m, o), r in objetos.items() if r["triangulos"]})}
+    # Maior grupo por volume da caixa envolvente.
+    maior = max(grupos_validos, key=lambda g: (g["dimensoes_mm"][0] * g["dimensoes_mm"][1] * g["dimensoes_mm"][2], g["triangulos"]))
+    caixa_global = {"min": [min(g["caixa_mm"]["min"][i] for g in grupos_validos) for i in range(3)],
+                    "max": [max(g["caixa_mm"]["max"][i] for g in grupos_validos) for i in range(3)]}
+    dims_globais = [round(caixa_global["max"][i] - caixa_global["min"][i], 3) for i in range(3)]
+    dims_maior = maior["dimensoes_mm"]
+    multi = len(grupos_validos) > 1
+    if len(grupos_validos) > 1:
+        tipo_multi = "tabuleiros" if any(g["tipo"] == "placa" for g in grupos_validos) else "objetos"
+    else:
+        tipo_multi = "unico"
+    info_grupos = {
+        "quantidade": len(grupos_validos),
+        "tipo": tipo_multi,
+        "maior": {"id": maior["id"], "nome": maior.get("nome"), "dimensoes_mm": dims_maior,
+                  "triangulos": maior["triangulos"]},
+        "grupos": grupos_validos[:80],
+        "global_dimensoes_mm": dims_globais,
+    }
+    # ---- análise pesada (saliências e paredes finas), só até 450 001 triângulos
+    heavy_ok = estado["triangulos"] <= _MAX_TRIANGULOS_MEDICAO
+    motivo_pesado = ""
+    if heavy_ok:
+        # Expandir triângulos (já se sabe que o total é seguro).
+        tris_geo = []
+        tris_por_grupo = {}
+
+        def expandir_tris(membro: str, oid: str, matriz: tuple[float, ...], nivel: int, pilha: tuple, gid: str) -> None:
+            if estado["limite_pesado"] or nivel > 40:
+                return
+            chave = (membro, oid)
+            if chave not in objetos or chave in pilha:
+                return
+            rec = objetos[chave]
+            if rec["triangulos"]:
+                vs = rec["vertices"]
+                invertido = _det3(matriz) < 0
+                destino = tris_por_grupo.setdefault(gid, [])
+                for (i, j, k) in rec["triangulos"]:
+                    if i < 0 or j < 0 or k < 0 or i >= len(vs) or j >= len(vs) or k >= len(vs):
+                        continue
+                    a, b, c = vs[i], vs[j], vs[k]
+                    if not (all(map(math.isfinite, a)) and all(map(math.isfinite, b)) and all(map(math.isfinite, c))):
+                        continue
+                    pa, pb, pc = _ponto_mat(a, matriz), _ponto_mat(b, matriz), _ponto_mat(c, matriz)
+                    if invertido:
+                        pb, pc = pc, pb
+                    tri = ((pa[0] * fator_raiz, pa[1] * fator_raiz, pa[2] * fator_raiz),
+                           (pb[0] * fator_raiz, pb[1] * fator_raiz, pb[2] * fator_raiz),
+                           (pc[0] * fator_raiz, pc[1] * fator_raiz, pc[2] * fator_raiz))
+                    tris_geo.append(tri)
+                    destino.append(tri)
+                    if len(tris_geo) > _MAX_TRIANGULOS_MEDICAO:
+                        estado["limite_pesado"] = True
+                        return
+            for oid_filho, path, mt in rec["componentes"]:
+                alvo_membro = resolver(membro, path) if path else membro
+                if alvo_membro is None:
+                    continue
+                if fatores.get(alvo_membro) != fator_raiz:
+                    raise ErroPreparacao(
+                        "3mf-unidades-incompativeis",
+                        f"O 3MF usa unidades diferentes no modelo principal e no submodelo "
+                        f"{alvo_membro!r}; a medição não converte unidades entre submodelos. "
+                        "Exporta o projeto com uma única unidade.",
+                    )
+                expandir_tris(alvo_membro, oid_filho, _mat_mul(mt, matriz), nivel + 1, (*pilha, chave), gid)
+
+        for (oid, mt), gid in zip(itens_build, item_gid):
+            expandir_tris(raiz_modelo, oid, mt, 0, (), gid)
+            if estado["limite_pesado"]:
+                break
+        heavy_ok = not estado["limite_pesado"]
+    if heavy_ok:
+        objetivo = tris_por_grupo.get(maior["id"]) or tris_geo
+        geo = analisar_malha([], objetivo, bico_mm)
+        geo["triangulos"] = estado["triangulos"]
+        medicoes = geo
+    else:
+        motivo_pesado = (f"O modelo tem {estado['triangulos']:,} triângulos instanciados; "
+                         f"acima do limite de {_MAX_TRIANGULOS_MEDICAO:,} para medir saliências e paredes finas. "
+                         "Dimensões e cabimento foram medidos; essas duas análises ficaram limitadas.").replace(",", " ")
+        avisos.append(_aviso("analise-pesada-limitada", motivo_pesado, "info"))
+        medicoes = {
+            "disponivel": True, "metodo": "caixa envolvente rápida; saliências e paredes finas limitadas por número de triângulos",
+            "dimensoes_mm": {"x": dims_maior[0], "y": dims_maior[1], "z": dims_maior[2], "lista": dims_maior},
+            "caixa_mm": maior["caixa_mm"],
+            "triangulos": estado["triangulos"],
+            "saliencias": {"disponivel": False, "percentagem_superficie": None,
+                           "nota": motivo_pesado},
+            "paredes_finas": {"disponivel": False, "motivo": motivo_pesado},
+            "malha": {"triangulos": estado["triangulos"], "aberta_ou_orientacao_invertida": None},
+            "volume_mm3": None, "area_superficie_mm2": None,
+            "percentagem_contacto_mesa": None, "area_contacto_mesa_mm2": None,
+            "area_saliencia_mm2": None,
+            "avisos": [motivo_pesado],
+        }
+    medicoes["grupos"] = info_grupos
+    medicoes["multi_grupo"] = multi
+    medicoes["analise_pesada"] = {"disponivel": bool(heavy_ok), "limite_triangulos": _MAX_TRIANGULOS_MEDICAO,
+                                  "triangulos_instanciados": estado["triangulos"],
+                                  "motivo": motivo_pesado or None}
+    return {"ok": bool(medicoes.get("disponivel")), "medicoes": medicoes, "avisos": avisos,
+            "unidade": unidades.get(raiz_modelo, "millimeter"),
+            "fator_unidade": fatores.get(raiz_modelo, 1.0),
+            "objetos_com_geometria": len({(m, o) for (m, o), r in objetos.items() if r["triangulos"]}),
+            "grupos": info_grupos,
+            "triangulos": estado["triangulos"],
+            **({"grupos_triangulos": tris_por_grupo} if heavy_ok else {})}
+
+
+def grupos_geometria_3mf(caminho: str | Path, bico_mm: str = "0.4") -> dict:
+    """Caixa/dimensões por tabuleiro ou objeto de um 3MF (medição rápida).
+
+    Devolve ``ok``, ``grupos`` (quantidade, tipo, maior, lista ``grupos``),
+    ``medicoes`` (com ``analise_pesada``) e, quando o total de triângulos cabe
+    no limite pesado, ``grupos_triangulos`` (mapa id do grupo -> triângulos).
+    """
+    path = Path(caminho)
+    z, membros = leitura.ler_zip(path)
+    with z:
+        return _geometria_3mf(z, membros, str(bico_mm or "0.4"))
+
+
+def info_fatiamento_3mf(caminho: str | Path) -> dict:
+    """Resumo só de leitura para o guarda antes de chamar o CLI do slicer.
+
+    Devolve: ``total_placas``, ``total_instancias`` (itens de build),
+    ``familia_origem`` (bambu/orca/anycubic/desconhecida), ``posicoes_fora``
+    (grupos/placas com dimensões que não cabem numa mesa típica, usando a
+    caixa medida), ``caixa_excede_mesa`` (lista de eixos se o maior grupo
+    exceder 350 mm), ``multi_placa`` e ``seguro_para_cli`` (bool). Não altera
+    nem escreve nada.
+    """
+    path = Path(caminho)
+    info = {"multi_placa": False, "total_placas": 0, "total_instancias": 0, "familia_origem": "desconhecida",
+            "maior_grupo_mm": None, "seguro_para_cli": True, "motivo": None,
+            "caixa_excede_mesa": [], "multi_grupo": False, "caixa_global_mm": None}
+    try:
+        z, membros = leitura.ler_zip(path)
+    except ErroPreparacao:
+        return info
+    with z:
+        await_placas, _placa_por_obj = _placas_de_model_settings(z, membros)
+        nomes = set(membros)
+        # Instâncias = itens de build do modelo principal.
+        inst = 0
+        for nome in sorted(n for n in nomes if n.lower().endswith(".model") and not n.startswith("_rels/")):
+            if nome != "3D/3dmodel.model" and inst:
+                continue
+            try:
+                raiz = _ler_xml(z, membros[nome])
+            except ErroPreparacao:
+                continue
+            for b in (e for e in raiz.iter() if _local(e.tag) == "build"):
+                inst += sum(1 for c in b if _local(c.tag) == "item")
+            if inst:
+                break
+        info["total_instancias"] = inst
+        info["total_placas"] = len(await_placas)
+        info["multi_placa"] = len(await_placas) > 1
+        fam = "desconhecida"
+        for nome in nomes:
+            if nome.lower() in ("metadata/project_settings.config",) or nome.lower().endswith("process_settings.config"):
+                try:
+                    obj = json.loads(z.read(membros[nome]).decode("utf-8-sig"))
+                except Exception:
+                    continue
+                txt = (str(obj.get("app_full_name") or "") + " " + str(obj.get("print_settings_id") or "") + " "
+                       + str(obj.get("printer_settings_id") or "")).lower()
+                if "bambu" in txt:
+                    fam = "bambu"
+                elif "orca" in txt:
+                    fam = "orca"
+                elif "anycubic" in txt:
+                    fam = "anycubic"
+                if fam != "desconhecida":
+                    break
+        info["familia_origem"] = fam
+        # Layout de outra marca preservado no 3MF (mesmo quando o
+        # project_settings já foi reescrito para a marca de destino).
+        layout_externo = False
+        ms = membros.get("Metadata/model_settings.config")
+        if ms is not None:
+            try:
+                txt_ms = leitura.ler_bytes_membro(z, ms, 8 * 1024 * 1024).decode("utf-8", "ignore")
+                layout_externo = ("plater_id" in txt_ms or "Metadata/plate_" in txt_ms) and fam != "anycubic"
+            except ErroPreparacao:
+                layout_externo = False
+        for nome in nomes:
+            if nome.lower() == "3d/3dmodel.model":
+                try:
+                    raiz = _ler_xml(z, membros[nome])
+                    if "bambulab" in str(raiz.tag).lower() or "bambustudio" in str(raiz.tag).lower():
+                        layout_externo = layout_externo or (fam != "anycubic")
+                except ErroPreparacao:
+                    pass
+        info["layout_externo"] = layout_externo
+        try:
+            geo = _geometria_3mf(z, membros, "0.4")
+        except ErroPreparacao:
+            geo = {}
+        grupos = (geo.get("medicoes") or {}).get("grupos") if isinstance(geo.get("medicoes"), dict) else None
+        info["triangulos_instanciados"] = geo.get("triangulos")
+        if isinstance(grupos, dict):
+            info["multi_grupo"] = bool(grupos.get("quantidade", 0) > 1)
+            maior = grupos.get("maior") if isinstance(grupos.get("maior"), dict) else {}
+            dims = maior.get("dimensoes_mm") if isinstance(maior.get("dimensoes_mm"), list) else None
+            info["maior_grupo_mm"] = dims
+            info["caixa_global_mm"] = grupos.get("global_dimensoes_mm")
+            if isinstance(dims, list) and len(dims) >= 3:
+                excede = [eixo for eixo, lim, d in (("X", 350.0, dims[0]), ("Y", 350.0, dims[1]), ("Z", 350.0, dims[2])) if float(d) > lim + 0.001]
+                info["caixa_excede_mesa"] = excede
+    # O CLI do Anycubic caiu (0xC0000005) a carregar um 3MF com muitos
+    # tabuleiros/instâncias preservados de outra marca (ex.: 7 placas, 264
+    # instâncias, >1,5 M triângulos). Falhar fechado antes de o chamar evita o
+    # crash; 3MF pequenos com 2 placas continuam a ser fatiados nos testes.
+    inst = int(info.get("total_instancias") or 0)
+    tris = int(info.get("triangulos_instanciados") or 0)
+    if info["multi_placa"] and (inst > 48 or info["total_placas"] > 4 or tris > 450_000):
+        info["seguro_para_cli"] = False
+        info["motivo"] = (f"O 3MF tem {info['total_placas']} tabuleiros e {inst} instâncias "
+                          f"({tris:,} triângulos instanciados) no layout de um kit de outra marca. "
+                          "O fatiador de destino pode fechar inesperadamente ao carregar esse layout; "
+                          "a validação por fatiamento não é executada por segurança. "
+                          "O 3MF preparado não é alterado e o original fica intacto.").replace(",", " ")
+    return info
 
 
 def _analisar_3mf(path: Path, slots_pedidos: list | None = None, bico_mm: str = "0.4") -> dict:
@@ -520,8 +875,14 @@ def _analisar_3mf(path: Path, slots_pedidos: list | None = None, bico_mm: str = 
         if geo3.get("ok"):
             medicoes = geo3["medicoes"]
             avisos.extend(geo3.get("avisos", []))
-            avisos.extend(_aviso("medicao-geometrica", a if isinstance(a, str) else a.get("mensagem", ""), "info")
-                          for a in medicoes.get("avisos", []))
+            # Não repetir na lista os motivos de medição já emitidos pela
+            # geometria (ex.: analise-pesada-limitada).
+            _ja_avisados = {str(a.get("mensagem") or "").strip()
+                            for a in geo3.get("avisos", []) if isinstance(a, dict)}
+            for a in medicoes.get("avisos", []):
+                _txt = a if isinstance(a, str) else a.get("mensagem", "")
+                if str(_txt or "").strip() not in _ja_avisados:
+                    avisos.append(_aviso("medicao-geometrica", _txt, "info"))
         else:
             medicoes = {"disponivel": False, "motivo": geo3.get("motivo", "Sem medição geométrica.")}
             avisos.append(_aviso("geometria-nao-medida", f"Não foi possível medir dimensões/saliências/paredes: {medicoes['motivo']}", "aviso"))
@@ -547,7 +908,9 @@ def _analisar_3mf(path: Path, slots_pedidos: list | None = None, bico_mm: str = 
             origem = "Anycubic Slicer Next ou derivado"
         else:
             origem = "3MF genérico ou origem não declarada"
-        geometria_saida = {"objetos": sum(tipos_objeto.values()), "tipos_objeto": dict(tipos_objeto), "malhas": malhas, "vertices": vertices, "triangulos": triangulos, "componentes": componentes, "componentes_externos": componentes_externos, "por_objeto": geometria_objetos}
+        geometria_saida = {"objetos": sum(tipos_objeto.values()), "tipos_objeto": dict(tipos_objeto), "malhas": malhas, "vertices": vertices, "triangulos": triangulos, "componentes": componentes, "componentes_externos": componentes_externos, "por_objeto": geometria_objetos, "unidade_3mf": geo3.get("unidade")}
+        if isinstance(geo3.get("grupos"), dict):
+            geometria_saida["grupos"] = geo3["grupos"]
         if medicoes.get("disponivel"):
             geometria_saida["dimensoes_mm"] = medicoes["dimensoes_mm"]["lista"]
         return {
@@ -605,11 +968,19 @@ def _analisar_stl(path: Path, bico_mm: str = "0.4") -> dict:
             dim = None
         if n == 0:
             raise ErroPreparacao("stl-vazio", "O STL não contém triângulos.")
-        geo = analisar_malha([], tris_geo, bico_mm) if coletar else {
-            "disponivel": False, "motivo": f"STL com {n:,} triângulos: acima do limite para medir paredes finas.".replace(",", " ")}
-        avisos_geo = ([_aviso("geometria-nao-medida", "Paredes finas não medidas: " + geo.get("motivo", ""), "aviso")]
-                      if not geo.get("disponivel") else [_aviso("parede-fina-estimativa", a, "info") for a in geo.get("avisos", [])])
-        geo_saida = {"triangulos": n, "vertices_unicos_aproximados": len(uniq), "dimensoes_mm": dim, "caixa_mm": [round(xmin, 3), round(ymin, 3), round(zmin, 3), round(xmax, 3), round(ymax, 3), round(zmax, 3)]}
+        caixa_lista = [round(xmin, 3), round(ymin, 3), round(zmin, 3), round(xmax, 3), round(ymax, 3), round(zmax, 3)]
+        caixa_dic = {"min": caixa_lista[:3], "max": caixa_lista[3:]}
+        if coletar:
+            geo = analisar_malha([], tris_geo, bico_mm)
+            geo["triangulos"] = n
+            avisos_geo = ([_aviso("geometria-nao-medida", "Paredes finas não medidas: " + geo.get("motivo", ""), "aviso")]
+                          if not geo.get("disponivel") else [_aviso("parede-fina-estimativa", a, "info") for a in geo.get("avisos", [])])
+        else:
+            motivo = (f"STL com {n:,} triângulos: acima do limite de {_MAX_TRIANGULOS_MEDICAO:,} para medir "
+                      "saliências e paredes finas. As dimensões e o cabimento foram medidos.").replace(",", " ")
+            geo = _medicao_rapida_sem_pesada(n, dim, caixa_dic, motivo)
+            avisos_geo = [_aviso("analise-pesada-limitada", motivo, "info")]
+        geo_saida = {"triangulos": n, "vertices_unicos_aproximados": len(uniq), "dimensoes_mm": dim, "caixa_mm": caixa_lista}
         return {
             "valido": True, "tipo": "stl", "origem_provavel": "STL binário",
             "resumo": f"STL binário válido: {n:,} triângulos, {len(uniq):,} vértices únicos (aproximados).".replace(",", " "),
@@ -643,10 +1014,18 @@ def _analisar_stl(path: Path, bico_mm: str = "0.4") -> dict:
             uniq.add((round(x * 10000), round(y * 10000), round(z * 10000)))
             h.update(struct.pack("<3d", x, y, z))
     coletar = n <= _MAX_TRIANGULOS_MEDICAO
-    geo = analisar_malha([], tris_geo, bico_mm) if coletar else {
-        "disponivel": False, "motivo": f"STL com {n:,} triângulos: acima do limite para medir paredes finas.".replace(",", " ")}
-    avisos_geo = ([_aviso("geometria-nao-medida", "Paredes finas não medidas: " + geo.get("motivo", ""), "aviso")]
-                  if not geo.get("disponivel") else [_aviso("parede-fina-estimativa", a, "info") for a in geo.get("avisos", [])])
+    dim_ascii = [round(xmax - xmin, 3), round(ymax - ymin, 3), round(zmax - zmin, 3)] if n else None
+    caixa_ascii = {"min": [round(xmin, 3), round(ymin, 3), round(zmin, 3)], "max": [round(xmax, 3), round(ymax, 3), round(zmax, 3)]}
+    if coletar:
+        geo = analisar_malha([], tris_geo, bico_mm)
+        geo["triangulos"] = n
+        avisos_geo = ([_aviso("geometria-nao-medida", "Paredes finas não medidas: " + geo.get("motivo", ""), "aviso")]
+                      if not geo.get("disponivel") else [_aviso("parede-fina-estimativa", a, "info") for a in geo.get("avisos", [])])
+    else:
+        motivo = (f"STL com {n:,} triângulos: acima do limite de {_MAX_TRIANGULOS_MEDICAO:,} para medir "
+                  "saliências e paredes finas. As dimensões e o cabimento foram medidos.").replace(",", " ")
+        geo = _medicao_rapida_sem_pesada(n, dim_ascii, caixa_ascii, motivo)
+        avisos_geo = [_aviso("analise-pesada-limitada", motivo, "info")]
     return {
         "valido": True, "tipo": "stl", "origem_provavel": "STL ASCII",
         "resumo": f"STL ASCII válido: {n:,} triângulos, {len(uniq):,} vértices únicos (aproximados).".replace(",", " "),

@@ -2,7 +2,7 @@
 
 **English** | [Português](README.pt.md)
 
-Preparar 3MF **0.8.0** is a local tool for getting `.3mf` and `.stl` files ready for 3D
+Preparar 3MF **0.8.1** is a local tool for getting `.3mf` and `.stl` files ready for 3D
 printers. It supports **Anycubic** through official profiles from Anycubic Slicer Next (bundled copies
 are used as a fallback; the default is the Kobra S1 Max Combo with ACE 2 Pro) and **Bambu Lab**
 through official profiles from a local Bambu Studio installation. It also supports **Creality**,
@@ -25,10 +25,10 @@ project. Slicing the final job and printing are actions you take in the slicer.
 
 ## Download
 
-The latest prebuilt packages are v0.8.0, available on the
-[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.8.0): a Windows
+The latest prebuilt packages are v0.8.1, available on the
+[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.8.1): a Windows
 x64 ZIP, a Linux x64 AppImage and tar, and `SHA256SUMS.txt`. The release notes list the SHA-256
-hashes. The packages do not include user data. Earlier v0.7.5, v0.7.4, v0.7.3, v0.7.2 (revision 9), v0.7.1
+hashes. The packages do not include user data. Earlier v0.8.0, v0.7.5, v0.7.4, v0.7.3, v0.7.2 (revision 9), v0.7.1
 (revision 8), v0.7.0 (revision 7), v0.6.0 (revision 6) and v0.5.0 (revision 5) releases remain
 available on their own release pages.
 
@@ -54,6 +54,36 @@ and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) rem
   Trident 250/300/350; and Prusa MK4 at 0.4 mm only. Voron filaments come from Orca's global
   `OrcaFilamentLibrary.opc`. The official `*.opc` packages and the OrcaSlicer executable are never
   bundled or modified.
+- **Startup without administrator on Windows (0.8.1).** The isolated browser profile now lives in
+  `%LOCALAPPDATA%\Preparar3MF\navegador`, not inside the program folder. If the data folder beside
+  the package is not writable, the program falls back to `%LOCALAPPDATA%\Preparar3MF` (and, as a last
+  resort, to a temporary folder) and opens the browser available on the system. The warning shows the
+  complete local URL, and **Advanced > Data** has a button to copy it.
+- **Read colors from the slicer in the assistant (0.8.1).** The first-run assistant now has the
+  **Read colors from slicer** button. It only fills the draft: nothing is saved until you confirm.
+- **Fewer duplicate warnings and safer recipes (0.8.1).** One warning per off-colour filament (ΔE00)
+  and one per shared physical slot. The sculpture recipe no longer fails with older rules. Missing
+  options in a recipe are ignored with a note; nothing is invented.
+- **Cleaner diff table and reports (0.8.1).** Long values and internal calibration tables are
+  summarised in the "What changes in the file" table and in the HTML/PDF reports, with the full value
+  available in **View full value**.
+- **Better fit checks and optional corrections (0.8.1).** The program measures the piece and compares
+  it with the printer's real bed from the official profile, showing millimetres and centimetres. Two
+  optional corrections, always off by default and only on the new copy: convert to millimetres when
+  the model looks like inches (×25.4) and seat the base on the bed (Z=0). In a complex or painted 3MF
+  they are not offered, only the warning remains.
+- **Foreign custom G-code (0.8.1).** Custom G-code from another brand is shown as a warning and a
+  safe read-only preview. You can ask to remove it from the new copy; without that request it stays.
+- **Educational glossary (0.8.1).** A glossary in Portuguese, English and French, collected in the
+  review and reports, with the terms used in that plan.
+- **Large models and multi-plate 3MF (0.8.1).** Dimensions are measured up to 2 000 000 triangles;
+  only overhangs and thin walls are limited above 450 000 triangles. Each plate or object is measured
+  separately and the fit check uses the largest group, never the box of all of them together, so a
+  small kit no longer gets a false split recommendation. A crash guard avoids the test slice on
+  multi-plate 3MF from another brand with many plates or instances. A 3MF with `unit="millimeter"`
+  no longer shows the false '1.0' unit warning.
+- **Linux paths without root (0.8.1).** The Linux package writes its data and browser profile to the
+  user's writable XDG/home paths without root.
 - **Piece types and educational recipes (0.8.0).** In the review you can choose the piece type
   (auto, sculpture, vase, box, functional or articulated) and write a short context note (up to 300
   characters). The program gives plain-language suggestions and explains what changes, why and the
@@ -373,8 +403,10 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-The full suite (**604 tests**, 36 modules, 0 failures, 0 errors, 0 skips) passed on Windows with
-Python 3.12.10 and Anycubic Slicer Next 2.0.0.8. Its headless integration tests require the matching slicer CLI and official profiles;
+The full suite has **762 tests** in 43 modules. Without a slicer, 39 modules pass (708 tests, 0
+failures, 0 errors, 15 expected skips); the four remaining modules (`test_http.py`, `test_novos.py`,
+`test_preparar.py` and `test_regras_calibracoes.py`) need the slicer and pass with Anycubic Slicer
+Next 2.0.0.8 (54 tests, 0 failures, 0 skips). Everything passed on Windows with Python 3.12.10. Its headless integration tests require the matching slicer CLI and official profiles;
 `test_marcas.py` and `test_orca.py` skip their real slicer tests when the corresponding installation
 is absent and use synthetic fixtures for the adapter logic in the Slicer-free run.
 
@@ -384,8 +416,8 @@ For a fast, Slicer-free run:
 make test-noslicer
 ```
 
-This target runs the **32 Slicer-free modules** also listed in `.github/workflows/ci.yml`:
-**32 modules, 550 tests, 0 failures, 0 errors, 15 expected skips** without a slicer; the four modules
+This target runs the **39 Slicer-free modules** also listed in `.github/workflows/ci.yml`:
+**39 modules, 708 tests, 0 failures, 0 errors, 15 expected skips** without a slicer; the four modules
 `test_http.py`, `test_novos.py`, `test_preparar.py` and `test_regras_calibracoes.py` still contain
 real slicing assertions and run locally with a slicer installed. GitHub Actions runs the static
 checks and the Slicer-free subset on Ubuntu and Windows using a matrix. The slicing integration
@@ -423,8 +455,11 @@ Bambu Studio, their profiles and related names are the property of their respect
 The AI integration has been exercised against simulated HTTP responses, deliberately invalid
 credentials and a local mock OpenAI-compatible server; it has not yet been tested against a live
 cloud key or a real local model such as Ollama, LM Studio or llama.cpp. The manual tests of the
-0.8.0 features carried out by the user ran well; visual acceptance in a browser and the check of the
-"View slicer profiles" button with different installed profiles are still human checks. To try it for real, add your
+0.8.0 features carried out by the user ran well, and the final 0.8.1 manual test also passed: the
+Windows executable extracted from the ZIP opened without administrator rights, the false '1.0' unit
+warning was gone, and the 7-plate tank 3MF opened and sliced correctly in Anycubic Slicer Next.
+Visual acceptance in a browser and the check of the "View slicer profiles" button with different
+installed profiles are still human checks. To try it for real, add your
 own provider key (or point **LLM local** at your server) in **Advanced > AI** and review the result
 before applying a plan.
 

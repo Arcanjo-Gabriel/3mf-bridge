@@ -504,6 +504,37 @@ def carregar_regras(caminho: str | Path | None = None) -> dict:
     return normal
 
 
+_CACHE_INCLUIDAS: dict = {}
+
+
+def regras_incluidas() -> dict:
+    """Regras de referência incluídas no pacote (``dados-base/regras.yaml``).
+
+    Servem de fallback quando um ``regras.yaml`` antigo do utilizador não tem
+    o bloco ``receitas`` (acrescentado no Lote 2). Nunca substituem nem
+    escrevem o ficheiro do utilizador.
+    """
+    from .caminhos import dados_base_dir
+
+    p = dados_base_dir() / "regras.yaml"
+    try:
+        st = p.stat()
+    except OSError:
+        return {}
+    chave = str(p)
+    assinatura = (st.st_mtime_ns, st.st_size)
+    anterior = _CACHE_INCLUIDAS.get(chave)
+    if anterior and anterior[0] == assinatura:
+        return anterior[1]
+    try:
+        bruto = ler_yaml(p.read_text(encoding="utf-8-sig"))
+        normal = _validar(bruto)
+    except (OSError, UnicodeDecodeError):
+        return {}
+    _CACHE_INCLUIDAS[chave] = (assinatura, normal)
+    return normal
+
+
 def obter_regras() -> dict:
     return carregar_regras()
 

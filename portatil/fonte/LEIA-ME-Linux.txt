@@ -1,4 +1,4 @@
-Preparar 3MF 0.8.0 — Linux (AppImage)
+Preparar 3MF 0.8.1 — Linux (AppImage)
 =====================================
 
 Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
@@ -11,6 +11,46 @@ mesmo ficheiro.
 Podes mudar o idioma da interface no seletor do cabeçalho: Português, English
 ou Français. A escolha fica guardada para as próximas aberturas.
 
+
+NOVIDADES DA 0.8.1
+------------------
+- Antes de preparar, o programa mede a peça e compara-a com a mesa real da
+  impressora escolhida (lida do perfil oficial). Avisa se não cabe e mostra as
+  dimensões em milímetros e centímetros.
+- Duas correções opcionais, sempre desligadas por omissão e só na cópia nova:
+  converter para milímetros quando a peça parece estar em polegadas (×25,4) e
+  assentar a base na mesa (Z=0). Num 3MF complexo ou pintado estas correções não
+  são oferecidas; fica só o aviso. O ficheiro original nunca é alterado.
+- G-code personalizado de outra marca: o programa mostra um aviso e uma
+  pré-visualização segura (só leitura, nunca executa nada). Podes pedir a
+  remoção desse G-code na cópia nova; sem esse pedido, fica como está.
+- Glossário educativo em português, inglês e francês, recolhido na revisão e
+  nos relatórios, com os termos usados naquele plano.
+- Arranque mais robusto, sem janela cinzenta: no Windows o perfil isolado do
+  browser fica em %LOCALAPPDATA%\Preparar3MF\navegador e, se a pasta dados ao
+  lado do pacote não for gravável, os dados ficam em %LOCALAPPDATA%\Preparar3MF
+  em vez de falharem sem administrador.
+- Botão «Ler cores do slicer» no assistente: preenche só o rascunho das cores,
+  nunca guarda sozinho; fica guardado ao clicar em «Continuar».
+- Avisos sem duplicados: um aviso por filamento fora da cor e um por slot
+  físico partilhado. A receita «escultura» funciona mesmo com regras antigas.
+  Valores longos e tabelas internas aparecem resumidos no diff e nos relatórios,
+  com o valor completo disponível em «Ver valor completo».
+- 3MF com vários tabuleiros ou objetos: cada tabuleiro/objeto é medido à parte e
+  o cabimento decide-se pelo maior grupo, nunca pela caixa de todos juntos.
+  Um kit pequeno já não é confundido com uma peça gigante nem recebe recomendação
+  falsa de divisão. A medição das dimensões é rápida; só as saliências e as
+  paredes finas ficam limitadas em modelos com mais de 450 000 triângulos.
+- Suportes e divisão: o botão «Usar plano sugerido» aplica de facto o eixo e a
+  posição ao formulário e mostra a confirmação. Quando a divisão segura não se
+  aplica (3MF composto, vários objetos ou modificadores), o formulário e o botão
+  não aparecem e o motivo é explicado. A tabela de comparação tem sempre a
+  coluna «Nota» preenchida e não arranca quando o modelo não cabe em nenhuma
+  orientação ou não é elegível.
+- Fecho inesperado do Anycubic Slicer Next em 3MF de outra marca com muitos
+  tabuleiros/instâncias: o fatiamento de teste é evitado por segurança, com uma
+  mensagem calma e o detalhe técnico à parte (opcional). O ficheiro preparado
+  não é alterado, o original fica intacto e nada é enviado para a impressora.
 
 NOVIDADES DA 0.8.0
 ------------------
@@ -34,7 +74,7 @@ NOVIDADES DA 0.8.0
 
 FICHEIROS
 ---------
-- Preparar3MF-0.8.0-x86_64.AppImage — a aplicação.
+- Preparar3MF-0.8.1-x86_64.AppImage — a aplicação.
 - Preparar3MF-MCP — executável de consola para o servidor MCP (faz parte da
   aplicação; não é preciso abri-lo à mão).
 - _internal_mcp/ — runtime do executável MCP; tem de ficar ao lado dele.
@@ -286,11 +326,16 @@ LIMITAÇÕES DESTA ENTREGA
   e fica bloqueado se não existir. A janela do OrcaSlicer, a impressão física e
   o comportamento CFS/MMU/multicor continuam por validar.
 - O browser é um componente do sistema; o instalador não traz nenhum.
-- As novidades da 0.8.0 (tipos de peça e receitas educativas, ajustes só na S1 Max,
+- As novidades da 0.8.1 (cabimento na mesa, correções opcionais de escala e
+  assento, G-code estrangeiro, glossário, arranque sem janela cinzenta,
+  avisos deduplicados, medição por tabuleiro/objeto, botão do plano sugerido,
+  Nota na comparação e mitigação do fecho do Slicer Next) e as da 0.8.0
+  (tipos de peça e receitas educativas, ajustes só na S1 Max,
   bloqueio de processo entre famílias de slicer, sugestão de tipo, nota sanitizada
   para a IA, botão «Ver perfis do slicer» e PLA+ no OrcaSlicer) mantêm as
   proteções de segurança e foram validadas em testes automáticos; os testes manuais
-  do utilizador correram bem.
+  da 0.8.0 correram bem. As novidades da 0.8.1 foram validadas em testes
+  automáticos e na interface real; a aceitação visual e física é tua.
 - Em Avançado > Bobinas e slots, o botão "Ler cores do slicer" lê as cores do
   slicer instalado para a máquina e o bico escolhidos e só preenche o rascunho:
   a leitura é manual e só fica guardada depois de clicares em "Guardar slots".
@@ -298,4 +343,4 @@ LIMITAÇÕES DESTA ENTREGA
   token de confirmação fica em memória/cookie. O backup/rollback da migração
   inclui uma cópia protegida de um cofre existente sem expor o conteúdo.
 
-Versão 0.8.0 — ver HANDOFF.md e estado.md para evidências e testes.
+Versão 0.8.1 — ver HANDOFF.md e estado.md para evidências e testes.

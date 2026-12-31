@@ -561,6 +561,70 @@ def _sugerir_corte(dims: dict, volume: dict, med: dict, tris, rot: dict, angulo:
     return None
 
 
+def _medir_grupos_3mf(caminho: str | Path, volume: dict, angulo: float):
+    """Avalia cada tabuleiro/objeto de um 3MF face à mesa escolhida.
+
+    Mede a caixa de cada grupo (medição rápida, sem somar grupos distantes);
+    devolve ``grupos`` (id, tipo, dimensões, cabe, eixos excedidos) e o
+    maior grupo. Se a geometria não permitir grupos, devolve ``None``.
+    """
+    from .analisar import grupos_geometria_3mf
+
+    try:
+        geo = grupos_geometria_3mf(caminho, "0.4")
+    except ErroPreparacao:
+        return None
+    except Exception:
+        return None
+    info = geo.get("grupos") if isinstance(geo.get("grupos"), dict) else None
+    if not info or not isinstance(info.get("grupos"), list) or not info["grupos"]:
+        return None
+    saida = []
+    for g in info["grupos"]:
+        dims = g.get("dimensoes_mm") or []
+        if len(dims) < 3:
+            continue
+        dims_dict = {"x": float(dims[0]), "y": float(dims[1]), "z": float(dims[2])}
+        cabe, excessos = _cabe(dims_dict, volume) if volume.get("disponivel") else (None, [])
+        saida.append({
+            "id": g.get("id"), "tipo": g.get("tipo"), "nome": g.get("nome"),
+            "objetos": g.get("objetos") or [],
+            "dimensoes_mm": dims_dict, "caixa_mm": g.get("caixa_mm"),
+            "triangulos": g.get("triangulos"), "cabe": cabe, "eixos_excedidos": excessos,
+        })
+    if not saida:
+        return None
+    maior = max(saida, key=lambda x: (x["dimensoes_mm"]["x"] * x["dimensoes_mm"]["y"] * x["dimensoes_mm"]["z"], x.get("triangulos") or 0))
+    return {"tipo": info.get("tipo"), "quantidade": len(saida), "grupos": saida, "maior": maior,
+            "avisos": list(geo.get("avisos") or [])}
+
+
+def divisao_disponivel_para(caminho: str | Path) -> tuple[bool, str | None]:
+    """Indica se a divisão segura automática se aplica a este ficheiro.
+
+    Usa a leitura segura já existente (STL, 3MF simples/pintado de peça única);
+    um 3MF composto, com vários objetos, modificadores ou várias placas fica
+    bloqueado com o motivo concreto.
+    """
+    path = Path(caminho)
+    try:
+        if path.suffix.lower() == ".3mf":
+            from .pintura3mf import ler_3mf_divisivel
+
+            ler_3mf_divisivel(path)
+        elif path.suffix.lower() == ".stl":
+            from .malha import ler_malha
+
+            ler_malha(path)
+        else:
+            return False, "A divisão segura só se aplica a STL ou 3MF."
+    except ErroPreparacao as e:
+        return False, e.mensagem
+    except Exception as e:
+        return False, f"Não foi possível confirmar a elegibilidade para divisão ({type(e).__name__})."
+    return True, None
+
+
 def diagnosticar_suportes(caminho: str, bico: str = "0.4", objetivo: str = "funcional",
                            impressora: str | None = None, marca=None, angulo_suporte_graus: float = ANGULO_PADRAO) -> dict:
     from .impressoras import IMPRESSORA_PADRAO, base_slicer
@@ -577,86 +641,170 @@ def diagnosticar_suportes(caminho: str, bico: str = "0.4", objetivo: str = "func
     base_imp = base_slicer(impressora) or IMPRESSORA_PADRAO
     tris, tipo = triangulos_para_diagnostico(path)
     volume = volume_impressao(base_imp, str(bico or "0.4"), marca)
-    avaliacoes = avaliar_orientacoes(tris, volume, angulo)
-    ident = next((a for a in avaliacoes if a["identidade"]), avaliacoes[0] if avaliacoes else None)
-    if ident is None:
-        raise ErroPreparacao("diagnostico-indisponivel", "Não foi possível medir a geometria do modelo.")
-    med = ident["medicoes"]
-    cabe_atual, excessos = _cabe(med["dimensoes_mm"], volume) if volume.get("disponivel") else (None, [])
-    viaveis = [a for a in avaliacoes if a["cabe"] is True]
-    melhor = None
-    if viaveis:
-        melhor = min(viaveis, key=lambda a: (
-            a["medicoes"]["percentagem_saliencia"], a["medicoes"]["volume_suporte_estimado_cm3"],
-            -a["medicoes"]["area_contacto_mesa_mm2"], 0 if a["identidade"] else 1,
-        ))
-    cabe_alguma = bool(viaveis) if volume.get("disponivel") else None
-    alternativas = [
-        a for a in viaveis
-        if not a["identidade"] and a["medicoes"]["area_saliencia_mm2"] < med["area_saliencia_mm2"] * 0.75 - 1.0
-    ] if volume.get("disponivel") else []
-    alternativa_util = None
-    if alternativas:
-        alternativa_util = min(alternativas, key=lambda a: (a["medicoes"]["percentagem_saliencia"],
-                                                            a["medicoes"]["volume_suporte_estimado_cm3"]))
-    pct = med.get("percentagem_saliencia", 0.0)
-    normais_invertidas = bool(med.get("normais_invertidas_corrigidas"))
-    suporte_excessivo = pct >= 8.0 or (med.get("area_saliencia_mm2", 0.0) >= 800.0 and pct >= 4.0)
-    motivos: list[str] = []
-    acoes: list[dict] = []
-    corte = None
-    if volume.get("disponivel"):
-        if not cabe_alguma:
-            motivos.append("nao-cabe-nenhuma-orientacao")
-            corte = _sugerir_corte(med["dimensoes_mm"], volume, med, tris, _rotacoes()[0], angulo)
-            acoes.append({"tipo": "cortar", "obrigatorio": True})
-        elif not cabe_atual:
-            motivos.append("nao-cabe-orientacao-atual")
-            acoes.append({"tipo": "rodar", "obrigatorio": True})
-            if alternativa_util:
-                acoes.append({"tipo": "orientar", "orientacao": alternativa_util["id"], "obrigatorio": False})
-            else:
-                acoes.append({"tipo": "cortar", "obrigatorio": False})
-        else:
-            motivos.append("cabe")
-            if suporte_excessivo:
-                motivos.append("suporte-excessivo")
+    # 3MF com vários tabuleiros/objetos: avaliar cada grupo, nunca somar a
+    # distância entre grupos distantes como se fosse uma peça única.
+    grupos_info = None
+    if tipo == "3mf":
+        grupos_info = _medir_grupos_3mf(path, volume, angulo)
+    multi_grupo = bool(grupos_info and grupos_info.get("quantidade", 0) > 1)
+    if multi_grupo:
+        grupos = grupos_info["grupos"]
+        maior = grupos_info["maior"]
+        dims = maior["dimensoes_mm"]
+        med = {
+            "disponivel": True,
+            "metodo": "caixa envolvente por tabuleiro/objeto (medição rápida)",
+            "dimensoes_mm": dims,
+            "caixa_mm": maior.get("caixa_mm"),
+            "grupos": grupos_info,
+            "multi_grupo": True,
+            "percentagem_saliencia": None, "area_saliencia_mm2": None,
+            "volume_suporte_estimado_cm3": None, "area_contacto_mesa_mm2": None,
+        }
+        cabe_atual = all(g.get("cabe") is True for g in grupos) if volume.get("disponivel") else None
+        cabe_alguma = cabe_atual
+        # O grupo que excede (se algum) é o que interessa para a recomendação.
+        excedentes = [g for g in grupos if g.get("cabe") is False]
+        excessos = list(maior.get("eixos_excedidos") or [])
+        if excedentes:
+            maior_excedente = max(excedentes, key=lambda g: (g["dimensoes_mm"]["x"] * g["dimensoes_mm"]["y"] * g["dimensoes_mm"]["z"]))
+            maior = maior_excedente
+            dims = maior["dimensoes_mm"]
+            med["dimensoes_mm"] = dims
+            med["caixa_mm"] = maior.get("caixa_mm")
+            excessos = maior.get("eixos_excedidos") or []
+        viaveis = [g for g in grupos if g.get("cabe") is True]
+        melhor = None
+        alternativas = []
+        alternativa_util = None
+        pct = 0.0
+        normais_invertidas = False
+        suporte_excessivo = False
+        motivos: list[str] = []
+        acoes: list[dict] = []
+        corte = None
+        if volume.get("disponivel"):
+            if not cabe_alguma:
+                motivos.append("nao-cabe-nenhuma-orientacao")
+                corte = _sugerir_corte(dims, volume, med, tris, _rotacoes()[0], angulo)
+                acoes.append({"tipo": "cortar", "obrigatorio": True})
+            elif not cabe_atual:
+                motivos.append("nao-cabe-orientacao-atual")
+                acoes.append({"tipo": "rodar", "obrigatorio": True})
                 if alternativa_util:
-                    motivos.append("orientacao-alternativa-reduz-suporte")
                     acoes.append({"tipo": "orientar", "orientacao": alternativa_util["id"], "obrigatorio": False})
                 else:
-                    acoes.append({"tipo": "comparar-no-slicer", "obrigatorio": False})
-                corte_opcional = _sugerir_corte(med["dimensoes_mm"], volume, med, tris, _rotacoes()[0], angulo)
-                if corte_opcional:
-                    if corte is None or not corte.get("necessario"):
-                        corte = corte_opcional
                     acoes.append({"tipo": "cortar", "obrigatorio": False})
             else:
+                motivos.append("cabe")
                 acoes.append({"tipo": "comparar-no-slicer", "obrigatorio": False})
+        else:
+            motivos.append("volume-desconhecido")
+            acoes.append({"tipo": "comparar-no-slicer", "obrigatorio": False})
     else:
-        motivos.append("volume-desconhecido")
-        if suporte_excessivo:
-            motivos.append("suporte-excessivo")
-        acoes.append({"tipo": "comparar-no-slicer", "obrigatorio": False})
+        avaliacoes = avaliar_orientacoes(tris, volume, angulo)
+        ident = next((a for a in avaliacoes if a["identidade"]), avaliacoes[0] if avaliacoes else None)
+        if ident is None:
+            raise ErroPreparacao("diagnostico-indisponivel", "Não foi possível medir a geometria do modelo.")
+        med = ident["medicoes"]
+        cabe_atual, excessos = _cabe(med["dimensoes_mm"], volume) if volume.get("disponivel") else (None, [])
+        viaveis = [a for a in avaliacoes if a["cabe"] is True]
+        melhor = None
+        if viaveis:
+            melhor = min(viaveis, key=lambda a: (
+                a["medicoes"]["percentagem_saliencia"], a["medicoes"]["volume_suporte_estimado_cm3"],
+                -a["medicoes"]["area_contacto_mesa_mm2"], 0 if a["identidade"] else 1,
+            ))
+        cabe_alguma = bool(viaveis) if volume.get("disponivel") else None
+        alternativas = [
+            a for a in viaveis
+            if not a["identidade"] and a["medicoes"]["area_saliencia_mm2"] < med["area_saliencia_mm2"] * 0.75 - 1.0
+        ] if volume.get("disponivel") else []
+        alternativa_util = None
+        if alternativas:
+            alternativa_util = min(alternativas, key=lambda a: (a["medicoes"]["percentagem_saliencia"],
+                                                                a["medicoes"]["volume_suporte_estimado_cm3"]))
+        pct = med.get("percentagem_saliencia", 0.0)
+        normais_invertidas = bool(med.get("normais_invertidas_corrigidas"))
+        suporte_excessivo = pct >= 8.0 or (med.get("area_saliencia_mm2", 0.0) >= 800.0 and pct >= 4.0)
+        motivos: list[str] = []
+        acoes: list[dict] = []
+        corte = None
+        if volume.get("disponivel"):
+            if not cabe_alguma:
+                motivos.append("nao-cabe-nenhuma-orientacao")
+                corte = _sugerir_corte(med["dimensoes_mm"], volume, med, tris, _rotacoes()[0], angulo)
+                acoes.append({"tipo": "cortar", "obrigatorio": True})
+            elif not cabe_atual:
+                motivos.append("nao-cabe-orientacao-atual")
+                acoes.append({"tipo": "rodar", "obrigatorio": True})
+                if alternativa_util:
+                    acoes.append({"tipo": "orientar", "orientacao": alternativa_util["id"], "obrigatorio": False})
+                else:
+                    acoes.append({"tipo": "cortar", "obrigatorio": False})
+            else:
+                motivos.append("cabe")
+                if suporte_excessivo:
+                    motivos.append("suporte-excessivo")
+                    if alternativa_util:
+                        motivos.append("orientacao-alternativa-reduz-suporte")
+                        acoes.append({"tipo": "orientar", "orientacao": alternativa_util["id"], "obrigatorio": False})
+                    else:
+                        acoes.append({"tipo": "comparar-no-slicer", "obrigatorio": False})
+                    corte_opcional = _sugerir_corte(med["dimensoes_mm"], volume, med, tris, _rotacoes()[0], angulo)
+                    if corte_opcional:
+                        if corte is None or not corte.get("necessario"):
+                            corte = corte_opcional
+                        acoes.append({"tipo": "cortar", "obrigatorio": False})
+                else:
+                    acoes.append({"tipo": "comparar-no-slicer", "obrigatorio": False})
+        else:
+            motivos.append("volume-desconhecido")
+            if suporte_excessivo:
+                motivos.append("suporte-excessivo")
+            acoes.append({"tipo": "comparar-no-slicer", "obrigatorio": False})
     if suporte_excessivo and "suporte-excessivo" not in motivos:
         motivos.append("suporte-excessivo")
     # Ordenar candidatas: viáveis primeiro, depois saliência.
-    ordenadas = sorted(
-        avaliacoes,
-        key=lambda a: (
-            0 if a["cabe"] is True else (1 if a["cabe"] is None else 2),
-            a["medicoes"]["percentagem_saliencia"],
-            a["medicoes"]["volume_suporte_estimado_cm3"],
-            -a["medicoes"]["area_contacto_mesa_mm2"],
-            0 if a["identidade"] else 1,
-        ),
-    )
-    candidatas = ordenadas[:6]
-    if ident not in candidatas:
-        candidatas.insert(0, ident)
+    if multi_grupo:
+        candidatas = []
+        orientacoes_total = 0
+        orientacao_atual = "grupo"
+    else:
+        ordenadas = sorted(
+            avaliacoes,
+            key=lambda a: (
+                0 if a["cabe"] is True else (1 if a["cabe"] is None else 2),
+                a["medicoes"]["percentagem_saliencia"],
+                a["medicoes"]["volume_suporte_estimado_cm3"],
+                -a["medicoes"]["area_contacto_mesa_mm2"],
+                0 if a["identidade"] else 1,
+            ),
+        )
+        candidatas = ordenadas[:6]
+        if ident not in candidatas:
+            candidatas.insert(0, ident)
+        orientacoes_total = len(avaliacoes)
+        orientacao_atual = ident["id"]
+    div_ok, div_motivo = divisao_disponivel_para(path)
     # texto PT para API/CLI; a UI compõe o texto traduzido a partir dos códigos.
     if not volume.get("disponivel"):
         texto = "Não foi possível ler o volume de impressão do perfil; a recomendação de encaixe fica indisponível. Confirma no slicer."
+    elif multi_grupo:
+        nome_tipo = "tabuleiros" if grupos_info.get("tipo") == "tabuleiros" else "objetos"
+        qtd = grupos_info.get("quantidade") or len(grupos_info.get("grupos") or [])
+        if not cabe_alguma:
+            texto = (f"O 3MF tem {qtd} {nome_tipo}/peças e um dos grupos excede a mesa de {base_imp} "
+                     f"({dims.get('x', 0):.1f} × {dims.get('y', 0):.1f} × {dims.get('z', 0):.1f} mm). "
+                     + ("É necessária uma divisão (a divisão automática não se aplica a este 3MF; divide no slicer "
+                        "ou usa outra impressora/bico)." if not div_ok
+                        else "É necessária uma divisão ou outra impressora/bico."))
+        elif not cabe_atual:
+            texto = (f"O 3MF tem {qtd} {nome_tipo}/peças; o maior grupo não cabe na orientação atual, mas cabe se for rodado. "
+                     "Compara as orientações no slicer.")
+        else:
+            texto = (f"O 3MF tem {qtd} {nome_tipo}/peças; cada grupo cabe na mesa de {base_imp} (dimensões medidas por tabuleiro/objeto). "
+                     "Não é necessária uma divisão por causa do tamanho; confirma a orientação e os suportes no slicer.")
     elif not cabe_alguma:
         texto = "O modelo não cabe no volume de impressão deste perfil em nenhuma orientação testada. É necessária uma divisão ou outra impressora/bico. " + (
             f"Primeiro corte sugerido: {corte['planos'][0]['eixo']} a {corte['planos'][0]['posicao_relativa_mm']:.1f} mm da caixa." if corte else "")
@@ -670,39 +818,55 @@ def diagnosticar_suportes(caminho: str, bico: str = "0.4", objetivo: str = "func
                  + " Compara orientações e variantes de suporte no slicer; um corte opcional também pode ajudar.")
     else:
         texto = "O modelo cabe e a saliência geométrica é moderada. Confirma a orientação e os suportes no slicer antes de imprimir."
+    avisos_base = [
+        {"codigo": "sugestao-nao-garantia", "nivel": "info",
+         "mensagem": "A recomendação é uma sugestão de engenharia; confirma sempre a orientação, os suportes e a primeira camada no slicer."},
+    ]
+    if not div_ok:
+        avisos_base.append({"codigo": "divisao-nao-disponivel", "nivel": "info",
+                            "mensagem": "A divisão automática não se aplica a este 3MF: "
+                                        + (str(div_motivo or "") or "estrutura composta.")})
+    if multi_grupo:
+        avisos_base.append({"codigo": "3mf-varios-grupos", "nivel": "info",
+                            "mensagem": f"O 3MF tem {grupos_info.get('quantidade')} tabuleiros/objetos; o diagnóstico de cabimento foi avaliado por grupo (maior grupo: "
+                                        f"{maior['dimensoes_mm']['x']:.1f} × {maior['dimensoes_mm']['y']:.1f} × {maior['dimensoes_mm']['z']:.1f} mm)."})
+    if not normais_invertidas:
+        pass
+    elif not multi_grupo:
+        avisos_base.append({"codigo": "malha-invertida-corrigida", "nivel": "info",
+                            "mensagem": "A malha tem volume assinado negativo (normais invertidas). O diagnóstico usa a orientação corrigida em memória; o ficheiro original não foi alterado."})
     return {
         "disponivel": True,
         "caminho": str(path), "tipo": tipo, "marca_id": (volume.get("marca_id") if volume.get("disponivel") else None),
         "bico_mm": str(bico or "0.4"), "objetivo": str(objetivo or "funcional"), "impressora": base_imp,
         "angulo_suporte_graus": angulo,
         "volume_impressao": volume,
-        "dimensoes_atuais_mm": med["dimensoes_mm"], "caixa_atual_mm": med["caixa_mm"],
+        "dimensoes_atuais_mm": med["dimensoes_mm"], "caixa_atual_mm": med.get("caixa_mm"),
         "cabe": cabe_atual, "cabe_em_alguma_orientacao": cabe_alguma,
         "eixos_excedidos": excessos,
         "medicoes_atuais": med,
         "normais_invertidas_corrigidas": normais_invertidas,
         "suporte_excessivo": bool(suporte_excessivo),
         "criterio_suporte_excessivo": "saliência ≥ 8% da superfície, ou ≥ 800 mm² e ≥ 4% (heurística geométrica; o fatiamento real tem prioridade)",
-        "orientacao_recomendada": melhor["id"] if melhor else None,
-        "orientacao_recomendada_descricao": melhor["descricao"] if melhor else None,
-        "orientacao_atual": ident["id"],
+        "orientacao_recomendada": (None if multi_grupo else (melhor["id"] if melhor else None)),
+        "orientacao_recomendada_descricao": (None if multi_grupo else (melhor["descricao"] if melhor else None)),
+        "orientacao_atual": orientacao_atual,
         "orientacoes_candidatas": candidatas,
-        "orientacoes_avaliadas_total": len(avaliacoes),
-        "alternativa_util": alternativa_util["id"] if alternativa_util else None,
-        "corte_sugerido": corte,
-        "motivos": motivos, "acoes": acoes,
+        "orientacoes_avaliadas_total": orientacoes_total,
+        "alternativa_util": (None if multi_grupo else (alternativa_util["id"] if alternativa_util else None)),
+        "corte_sugerido": (corte if div_ok else None),
+        "motivos": motivos,
+        "acoes": (acoes if div_ok else [a for a in acoes if a.get("tipo") != "cortar"]),
         "recomendacao_codigos": motivos,
         "recomendacao_texto_pt": texto,
         "garantia": False,
         "aviso": "Sugestão baseada em geometria e, quando executada, em fatiamento real local com os perfis oficiais. "
                  "Não é garantia de impressão, de remoção de suportes nem de encaixe; valida no slicer e fisicamente.",
         "sugestao_tipo": _sugerir_tipo_suportes(med, path),
-        "avisos": [
-            {"codigo": "sugestao-nao-garantia", "nivel": "info",
-             "mensagem": "A recomendação é uma sugestão de engenharia; confirma sempre a orientação, os suportes e a primeira camada no slicer."},
-        ] + ([{"codigo": "malha-invertida-corrigida", "nivel": "info",
-               "mensagem": "A malha tem volume assinado negativo (normais invertidas). O diagnóstico usa a orientação corrigida em memória; o ficheiro original não foi alterado."}]
-             if normais_invertidas else []),
+        "avisos": avisos_base,
+        "divisao_disponivel": bool(div_ok),
+        "divisao_motivo": (None if div_ok else str(div_motivo or "A divisão segura não se aplica a este ficheiro.")),
+        **({"grupos": grupos_info, "multi_grupo": True} if multi_grupo else {}),
     }
 
 
@@ -768,6 +932,27 @@ def comparar_suportes(caminho: str, slots: list | None = None, bico: str = "0.4"
     if not diag.get("volume_impressao", {}).get("disponivel"):
         return {"disponivel": False, "executado": False, "motivo": "O volume de impressão do perfil não está disponível.",
                 "diagnostico": diag, "resultados": [], "garantia": False}
+    # Se o diagnóstico já sabe que o modelo não cabe em nenhuma orientação
+    # (e o 3MF tem um único grupo), a comparação seriam fatiamentos condenados
+    # a falhar: avisar antes em vez de gastar 7 tentativas no slicer.
+    if diag.get("multi_grupo"):
+        return {
+            "disponivel": False, "executado": False,
+            "motivo": ("A comparação de suportes no slicer foi pensada para uma peça única; "
+                       "este 3MF tem vários tabuleiros/objetos. Abre-o no slicer ou compara cada peça individualmente. "
+                       "Nada foi fatiado nem alterado."),
+            "codigo": "comparacao-multi-grupo",
+            "diagnostico": diag, "resultados": [], "garantia": False,
+        }
+    if diag.get("cabe_em_alguma_orientacao") is False and not diag.get("multi_grupo"):
+        return {
+            "disponivel": False, "executado": False,
+            "motivo": ("O modelo excede a mesa da impressora selecionada em todas as orientações testadas. "
+                       "A comparação no slicer foi evitada para não gastar fatiamentos condenados a falhar; "
+                       "divide o modelo (ou escolhe outra impressora/bico) e tenta outra vez."),
+            "codigo": "comparacao-sem-encaixe",
+            "diagnostico": diag, "resultados": [], "garantia": False,
+        }
     try:
         plano = propor(str(path), slots or [], str(bico or "0.4"), str(objetivo or "funcional"), perfil_dir, impressora=impressora)
     except ErroPreparacao as e:
@@ -979,14 +1164,25 @@ def _fatiar_variante(stl: Path, rot: dict, var: dict, overrides_base: dict, maqu
     except ErroPreparacao as e:
         item["erro"] = e.mensagem[:800]
         item["erro_codigo"] = e.codigo
+        item["crash"] = bool(getattr(e, "detalhes", {}).get("crash") or e.codigo == "slicer-crash")
+        item["prevenido"] = e.codigo == "slicer-crash-prevenido"
+        if item["crash"]:
+            item["nota"] = ("O slicer fechou inesperadamente ao fatiar esta variante; "
+                            "não é um problema do teu ficheiro original. Tenta no slicer ou noutra variante.")
+        elif item["prevenido"]:
+            item["nota"] = ("Fatiamento evitado por segurança: o 3MF tem vários tabuleiros/instâncias "
+                            "de outra marca que podem fazer o slicer fechar.")
+        else:
+            item["nota"] = "Não foi possível fatiar esta variante. " + (e.mensagem[:160] or "Tenta outra vez.")
         return item
     plates = res.get("plates") or []
     plate = plates[0] if plates else {}
     tempo_s = segundos(plate.get("time_normal"))
     material_g = gramas(plate.get("filament_g"))
     support = plate.get("suporte") or {}
+    _ok_item = bool(res.get("ok")) and bool(plates)
     item.update({
-        "ok": bool(res.get("ok")) and bool(plates),
+        "ok": _ok_item,
         "tempo_s": round(tempo_s, 1) if tempo_s is not None else None,
         "tempo_texto": plate.get("time_normal"),
         "material_g": round(material_g, 3) if material_g is not None else None,
@@ -1003,4 +1199,12 @@ def _fatiar_variante(stl: Path, rot: dict, var: dict, overrides_base: dict, maqu
     for w in res.get("warnings", []):
         if w and w not in avisos:
             avisos.append(w)
+    if not item.get("ok") and not item.get("nota"):
+        motivo = ""
+        for w in (res.get("warnings") or []):
+            if w:
+                motivo = str(w)
+                break
+        item["nota"] = ("O slicer não devolveu um fatiamento válido para esta variante. "
+                        + (motivo[:160] if motivo else "Tenta outra variante ou confirma no slicer."))
     return item

@@ -889,6 +889,26 @@ def vista_plano(plano: dict) -> dict:
         "fonte": _vista_fonte(p.get("fonte")),
         "resultado_previsto": _vista_resultado_previsto(p.get("resultado_previsto")),
     }
+    cab = p.get("cabimento")
+    if isinstance(cab, dict):
+        mesa = _d(cab.get("mesa"))
+        out["cabimento"] = {
+            "dimensoes_mm": cab.get("dimensoes_mm") if isinstance(cab.get("dimensoes_mm"), list) else None,
+            "dimensoes_cm": cab.get("dimensoes_cm") if isinstance(cab.get("dimensoes_cm"), list) else None,
+            "cabe": cab.get("cabe"),
+            "excede": cab.get("excede") if isinstance(cab.get("excede"), list) else [],
+            "mesa": {
+                "disponivel": bool(mesa.get("disponivel")),
+                "x_mm": mesa.get("x_mm"), "y_mm": mesa.get("y_mm"), "z_mm": mesa.get("z_mm"),
+                "motivo": _texto(mesa.get("motivo"), 300) if mesa.get("motivo") else None,
+            },
+            "escala_polegadas_provavel": bool((_d(cab.get("escala_polegadas"))).get("detectada")),
+            "base_fora_da_mesa": bool((_d(cab.get("assento"))).get("fora_da_mesa")),
+            "correcoes_disponiveis": {
+                "escala_polegadas": bool((_d(cab.get("correcoes_disponiveis"))).get("escala_polegadas")),
+                "assentar_mesa": bool((_d(cab.get("correcoes_disponiveis"))).get("assentar_mesa")),
+            },
+        }
     if isinstance(mapeamento, list):
         out["mapeamento"] = vista_mapeamento(mapeamento, sensiveis=sensiveis)
     ia = vista_ia(p.get("ia"), sensiveis=sensiveis)
@@ -897,6 +917,25 @@ def vista_plano(plano: dict) -> dict:
     comp = vista_comparacao(p.get("comparacao"), sensiveis=sensiveis)
     if comp is not None:
         out["comparacao"] = comp
+    g = p.get("gcode_estrangeiro")
+    if isinstance(g, dict):
+        out["gcode_estrangeiro"] = {
+            "presente": bool(g.get("presente")),
+            "aplicavel": bool(g.get("aplicavel")),
+            "origem": _texto(g.get("origem_rotulo"), 120),
+            "destino": _texto(g.get("destino_rotulo"), 120),
+            "familia_diferente": bool(g.get("familia_diferente")),
+            "origem_indeterminada": bool(g.get("origem_indeterminada")),
+            "blocos": g.get("blocos") if isinstance(g.get("blocos"), int) else None,
+            "linhas": g.get("linhas") if isinstance(g.get("linhas"), int) else None,
+            "membros": [_texto(m, 200) for m in (g.get("membros") or []) if isinstance(m, str)][:10],
+            "remocao_disponivel": bool(g.get("remocao_disponivel")),
+            "remocao_motivo": _texto(g.get("remocao_motivo"), 500) if g.get("remocao_motivo") else None,
+            "nota": _texto(g.get("nota"), 500) if g.get("nota") else None,
+        }
+        # A pré-visualização (texto G-code bruto) fica só para a janela local;
+        # o harness recebe contagens e nomes, não o conteúdo dos comandos.
+        out["gcode_estrangeiro"]["previa_disponivel"] = bool(g.get("previa"))
     return _redigir_estrutura(out, sensiveis)
 
 
@@ -906,9 +945,14 @@ def _vista_estrutural(e) -> dict:
     out: dict[str, Any] = {}
     for k in ("ok", "original_intacto", "tipo", "membros_protegidos_iguais",
               "membros_protegidos_total", "gcode_personalizado_presente",
-              "gcode_personalizado_total", "pintura_atributos"):
+              "gcode_personalizado_total", "pintura_atributos",
+              "gcode_personalizado_removido"):
         if k in e:
             out[k] = e.get(k)
+    if isinstance(e.get("gcode_personalizado_restantes"), list):
+        out["gcode_personalizado_restantes"] = [_texto(x, 200) for x in e["gcode_personalizado_restantes"] if isinstance(x, str)][:10]
+    if isinstance(e.get("gcode_referencias_orfas"), list):
+        out["gcode_referencias_orfas"] = [_texto(x, 200) for x in e["gcode_referencias_orfas"] if isinstance(x, str)][:10]
     if isinstance(e.get("erros"), list):
         out["erros"] = [_texto(x, 1500) for x in e["erros"] if isinstance(x, str)]
     if isinstance(e.get("hashes"), dict):
@@ -922,6 +966,13 @@ def _vista_estrutural(e) -> dict:
     if isinstance(e.get("geometria_triangulos"), dict):
         out["geometria_triangulos"] = {k: e["geometria_triangulos"].get(k) for k in ("antes", "depois")
                                        if k in e["geometria_triangulos"]}
+    if isinstance(e.get("transformacao_geometrica"), dict):
+        t = e["transformacao_geometrica"]
+        out["transformacao_geometrica"] = {
+            "ok": bool(t.get("ok")),
+            "erros": [_texto(x, 1000) for x in (t.get("erros") or []) if isinstance(x, str)][:8],
+            "esperado": t.get("esperado"), "encontrado": t.get("encontrado"),
+        }
     return out
 
 
@@ -976,6 +1027,8 @@ def vista_validacao(resultado, plano: dict | None = None) -> dict:
     }
     if isinstance(res.get("conferir_visualmente"), list):
         out["conferir_visualmente"] = [_texto(x, 500) for x in res["conferir_visualmente"] if isinstance(x, str)]
+    if isinstance(res.get("remocoes_gcode"), dict):
+        out["remocoes_gcode"] = {"gcode_personalizado_estrangeiro": bool(res["remocoes_gcode"].get("gcode_personalizado_estrangeiro"))}
     return _redigir_estrutura(out, sensiveis)
 
 

@@ -339,8 +339,11 @@ def pdf_relatorio(ctx: dict, preview: dict | None = None) -> bytes:
         linhas_alt = []
         for a in ctx["alteracoes"]:
             unidade = (" " + str(a.get("unidade") or "")).rstrip()
-            de = a.get("de", "—")
-            para = a.get("para", "—")
+            de = a.get("resumo_de") or a.get("de", "—")
+            para = a.get("resumo_para") or a.get("para", "—")
+            if a.get("tabela_interna"):
+                de = a.get("chave") or "tabela interna"
+                para = a.get("resumo_para") or "tabela interna do perfil oficial"
             linhas_alt.append(f"{a.get('chave')}: {de} → {para}{unidade} · Origem: {a.get('origem')}")
             if a.get("o_que"):
                 linhas_alt.append(f"   O que muda: {a['o_que']}")
@@ -395,6 +398,18 @@ def pdf_relatorio(ctx: dict, preview: dict | None = None) -> bytes:
         secao("Hashes SHA-256", [f"{k}: {v}" for k, v in ctx["hashes"]], 7.6)
     if ctx.get("avisos"):
         secao("Avisos e limitações", [f"— {a}" for a in ctx["avisos"]])
+    glossario_pdf = ctx.get("glossario") if isinstance(ctx.get("glossario"), list) else []
+    if glossario_pdf:
+        linhas_gl = []
+        for g in glossario_pdf:
+            if not isinstance(g, dict):
+                continue
+            nome = str(g.get("nome") or "").strip()
+            definicao = str(g.get("definicao") or "").strip()
+            if nome and definicao:
+                linhas_gl.append(f"{nome}: {definicao}")
+        if linhas_gl:
+            secao("Glossário de termos usados", linhas_gl, 8.8)
     if ctx.get("checklist"):
         titulo_checklist = "Checklist de impressão (marcar à mão)"
         texto(titulo_checklist, 13.0, True, (0.12, 0.24, 0.42), espaco_antes=8.0)
@@ -521,12 +536,22 @@ def html_relatorio(ctx: dict, preview: dict | None = None) -> str:
             o_que = a.get("o_que") or ""
             porque = a.get("porque") or ""
             compromisso = a.get("compromisso") or ""
+            resum_de = str(a.get("resumo_de") or a.get("de", "—"))
+            resum_para = str(a.get("resumo_para") or a.get("para", "—"))
+            valor_html = (
+                f"<td>{_esc_html(resum_de)} → {_esc_html(resum_para)}{_esc_html(unidade)}"
+                + (f"<details class='valor-completo'><summary>Ver valor completo</summary>"
+                   f"<pre class='valor-bruto'>{_esc_html(str(a.get('completo_de') or a.get('de', '—')))} → "
+                   f"{_esc_html(str(a.get('completo_para') or a.get('para', '—')))}</pre></details>"
+                   if a.get("valor_longo") else "")
+                + "</td>"
+            )
             linhas_alt.append(
                 "<tr>"
                 f"<td><strong>{_esc_html(str(a.get('chave') or '—'))}</strong></td>"
-                f"<td>{_esc_html(str(a.get('de', '—')))} → {_esc_html(str(a.get('para', '—')))}{_esc_html(unidade)}</td>"
-                f"<td>{_esc_html(str(a.get('origem') or ''))}</td>"
-                f"<td>{_esc_html(o_que)}"
+                + valor_html
+                + f"<td>{_esc_html(str(a.get('origem') or ''))}</td>"
+                + f"<td>{_esc_html(o_que)}"
                 + (f"<div class='ajuda'>Porquê: {_esc_html(porque)}</div>" if porque else "")
                 + (f"<div class='ajuda'>O que esperar: {_esc_html(compromisso)}</div>" if compromisso else "")
                 + "</td></tr>"
@@ -536,6 +561,25 @@ def html_relatorio(ctx: dict, preview: dict | None = None) -> str:
             "<th>Valor</th><th>Origem</th><th>Explicação</th></tr></thead>"
             f"<tbody>{''.join(linhas_alt)}</tbody></table>"
         )
+    glossario_html = ""
+    gl_html = ctx.get("glossario") if isinstance(ctx.get("glossario"), list) else []
+    if gl_html:
+        itens = []
+        for g in gl_html:
+            if not isinstance(g, dict):
+                continue
+            nome = str(g.get("nome") or "").strip()
+            definicao = str(g.get("definicao") or "").strip()
+            if nome and definicao:
+                itens.append(
+                    "<dt>" + _esc_html(nome) + "</dt><dd>" + _esc_html(definicao) + "</dd>"
+                )
+        if itens:
+            glossario_html = (
+                "<details class='glossario'><summary><h2 style='display:inline'>Glossário de termos usados</h2></summary>"
+                "<p class='ajuda' style='font-size:12px;color:#5b6570'>Explicações curtas dos termos que aparecem neste relatório.</p>"
+                "<dl>" + "".join(itens) + "</dl></details>"
+            )
     checklist = "".join(f"<li class='check'><span class='caixa'></span>{_esc_html(str(i))}</li>" for i in ctx.get("checklist") or [])
     avisos = "".join(f"<li>{_esc_html(str(a))}</li>" for a in ctx.get("avisos") or [])
     return "".join([
@@ -552,10 +596,12 @@ def html_relatorio(ctx: dict, preview: dict | None = None) -> str:
         "td.num{text-align:right;white-space:nowrap;}",
         "ul{margin:6px 0 0 18px;padding:0;font-size:12px;}li{margin:3px 0;}",
         ".check{list-style:none;margin-left:-14px;}.caixa{display:inline-block;width:11px;height:11px;border:1.3px solid #374151;margin-right:8px;vertical-align:-1px;}",
+        ".valor-completo{margin-top:4px;font-size:11px;} .valor-completo summary{cursor:pointer;color:#1e3a5f;} .valor-bruto{white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto;background:#f3f6fa;padding:6px;border-radius:4px;font-size:10px;margin:4px 0 0;}",
         ".hash{font-family:Consolas,monospace;font-size:10px;word-break:break-all;}",
         ".preview{background:#f7f9fc;border:1px solid #d8dee6;border-radius:6px;padding:8px;text-align:center;page-break-inside:avoid;}",
         ".preview svg{max-width:100%;height:auto;}",
         ".nota{background:#fff7e6;border-left:4px solid #e0a800;padding:8px 12px;font-size:12px;margin-top:10px;}",
+        ".glossario{margin-top:18px;font-size:12px;}.glossario summary{cursor:pointer;}.glossario dl{margin:6px 0 0;}.glossario dt{font-weight:600;margin-top:6px;}.glossario dd{margin:1px 0 0;color:#4b5563;}",
         ".no-print{max-width:900px;margin:16px auto 0;text-align:right;}",
         ".no-print button{padding:8px 14px;font-size:13px;cursor:pointer;}",
         "@media print{body{background:#fff;}.folha{box-shadow:none;margin:0;max-width:none;padding:10mm 12mm;}.no-print{display:none;}}",
@@ -579,6 +625,7 @@ def html_relatorio(ctx: dict, preview: dict | None = None) -> str:
         ),
         "</table>",
         ("<h2>Avisos e limitações</h2><ul>" + avisos + "</ul>" if avisos else ""),
+        glossario_html,
         "<h2>Checklist de impressão (marcar à mão)</h2><ul>" + checklist + "</ul>",
         "<div class='nota'>Este relatório é uma preparação local. A aplicação nunca imprime nem envia para a impressora; "
         "o ficheiro original não é alterado e os perfis dos slicers nunca são escritos. Confirma a orientação, os "

@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import webbrowser
 from pathlib import Path
@@ -97,13 +98,79 @@ def _candidatos() -> list[tuple[str, Path, str]]:
 
 
 def _perfil(nome: str) -> Path:
+    """Perfil isolado do browser, com recurso a pasta temporária gravável.
+
+    Tenta primeiro o perfil normal (``%LOCALAPPDATA%`` no Windows, XDG/home no
+    Linux). Se a pasta não puder ser criada ou escrita (PermissionError/OSError),
+    cria uma pasta temporária nova do utilizador. Só se ambas falharem levanta
+    o erro, para o chamador cair no browser predefinido do sistema.
+    """
+    problemas: list[str] = []
     p = (navegador_dir() / nome).resolve()
-    p.mkdir(parents=True, exist_ok=True)
-    return p
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+        teste = p / f".escrita-{os.getpid()}.tmp"
+        teste.write_text("ok", encoding="utf-8")
+        teste.unlink()
+        return p
+    except OSError as e:
+        problemas.append(f"{type(e).__name__}: {e}")
+    try:
+        base = Path(tempfile.mkdtemp(prefix="Preparar3MF-navegador-"))
+        alt = (base / nome).resolve()
+        alt.mkdir(parents=True, exist_ok=True)
+        return alt
+    except OSError as e:
+        problemas.append(f"{type(e).__name__}: {e}")
+        raise PermissionError("; ".join(problemas)) from e
+
+
+def _abrir_no_browser_do_sistema(url: str) -> dict:
+    """Fallback final: abre o URL no browser predefinido do sistema.
+
+    No Windows usa ``os.startfile`` (ShellExecute, browser predefinido); nos
+    outros sistemas usa ``webbrowser.open``. Pode não isolar o perfil. Nunca
+    levanta exceção: devolve sempre ``ok``/``mensagem``/``url``.
+    """
+    if not url:
+        return {"ok": False, "browser": "", "motor": "", "perfil": "", "isolado": False,
+                "mensagem": "URL local inválido.", "url": ""}
+    detalhe = ""
+    if _WIN and hasattr(os, "startfile"):
+        try:
+            os.startfile(url)  # type: ignore[attr-defined]
+            return {"ok": True, "browser": "sistema", "motor": "startfile",
+                    "perfil": "", "isolado": False, "fallback": "sistema"}
+        except Exception as e:
+            detalhe = f"{type(e).__name__}: {e}"
+    try:
+        abriu = webbrowser.open(url)
+        if abriu:
+            return {"ok": True, "browser": "sistema", "motor": "webbrowser",
+                    "perfil": "", "isolado": False, "fallback": "sistema"}
+        return {"ok": False, "browser": "sistema", "motor": "webbrowser",
+                "perfil": "", "isolado": False, "fallback": "sistema",
+                "mensagem": "O browser do sistema não aceitou o URL." + (f" ({detalhe})" if detalhe else ""),
+                "url": url}
+    except Exception as e:
+        return {"ok": False, "browser": "sistema", "motor": "webbrowser",
+                "perfil": "", "isolado": False, "fallback": "sistema",
+                "mensagem": f"Não consegui abrir o URL no browser do sistema ({type(e).__name__})."
+                            + (f" Antes: {detalhe}" if detalhe else ""),
+                "url": url}
 
 
 def _popen(cmd: list[str]) -> subprocess.Popen:
     kwargs = dict(_STDIO)
+    # Nunca arrancar o browser com o cwd numa pasta protegida (pacote só de
+    # leitura/baixa integridade): usa a pasta do utilizador ou os temporários.
+    try:
+        cwd = str(Path.home())
+        if not Path(cwd).is_dir():
+            cwd = tempfile.gettempdir()
+        kwargs["cwd"] = cwd
+    except Exception:
+        pass
     if _WIN:
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     else:
@@ -275,6 +342,8 @@ def _abrir_chromium_windows(url: str, nome: str, exe: Path, perfil: Path,
         except Exception as e:
             return {"ok": False, "browser": nome, "motor": "chromium", "perfil": str(perfil),
                     "exe": str(exe), "isolado": True,
+                    "permissao": isinstance(e, OSError),
+                    "erro_tipo": type(e).__name__,
                     "mensagem": f"Não consegui lançar o browser ({type(e).__name__})."}
         lancado = int(getattr(proc, "pid", 0) or 0)
         limite = time.monotonic() + max(0.2, float(timeout))
@@ -321,43 +390,75 @@ def _abrir_chromium_windows(url: str, nome: str, exe: Path, perfil: Path,
 
 
 def abrir_janela(url: str) -> dict:
-    """Abre a janela da app. Devolve o browser e o perfil usado (para diagnóstico)."""
+    """Abre a janela da app no browser do sistema.
+
+    Tenta o browser dedicado (Edge/Chrome/Brave/Firefox) com perfil isolado.
+    Se o perfil ou o lançamento falharem com PermissionError/OSError (por
+    exemplo um processo com integridade baixa ou uma pasta protegida), tenta
+    uma pasta temporária nova gravável e, se ainda falhar, abre o URL no
+    browser predefinido do sistema (os.startfile no Windows / webbrowser.open).
+    Em falha devolve sempre ``ok=False``, ``mensagem`` e ``url``.
+    """
     if not url:
-        return {"ok": False, "mensagem": "URL local inválido."}
+        return {"ok": False, "browser": "", "motor": "", "perfil": "", "isolado": False,
+                "mensagem": "URL local inválido.", "url": ""}
     ultimo_erro = ""
-    falha_controlada = False
+    problemas: list[str] = []
     for nome, exe, motor in _candidatos():
+        perfil = None
         try:
             if motor == "chromium":
-                perfil = _perfil(nome)
+                try:
+                    perfil = _perfil(nome)
+                except OSError as e:
+                    problemas.append(f"{type(e).__name__}: {e}")
+                    ultimo_erro = f"Não consegui preparar o perfil do browser ({type(e).__name__})."
+                    continue
                 if _WIN:
                     res = _abrir_chromium_windows(url, nome, Path(exe), perfil)
+                    if not res.get("ok") and res.get("permissao"):
+                        # Segunda tentativa com uma pasta temporária nova.
+                        problemas.append(str(res.get("mensagem") or ""))
+                        try:
+                            base = Path(tempfile.mkdtemp(prefix="Preparar3MF-navegador-"))
+                            perfil2 = (base / nome).resolve()
+                            perfil2.mkdir(parents=True, exist_ok=True)
+                            res = _abrir_chromium_windows(url, nome, Path(exe), perfil2)
+                            perfil = perfil2
+                        except OSError as e:
+                            problemas.append(f"{type(e).__name__}: {e}")
                     if res.get("ok"):
                         return res
                     ultimo_erro = str(res.get("mensagem") or "")
-                    falha_controlada = True
                     continue
                 cmd = [str(exe), f"--app={url}", f"--user-data-dir={perfil}", "--no-first-run",
                        "--no-default-browser-check", "--disable-sync", "--disable-extensions",
                        "--disable-features=Translate,TranslateUI", "--disable-translate",
                        "--lang=pt-PT", "--accept-lang=pt-PT,pt"]
             else:
-                perfil = _perfil("firefox")
+                try:
+                    perfil = _perfil("firefox")
+                except OSError as e:
+                    problemas.append(f"{type(e).__name__}: {e}")
+                    ultimo_erro = f"Não consegui preparar o perfil do browser ({type(e).__name__})."
+                    continue
                 cmd = [str(exe), "-no-remote", "-profile", str(perfil), "-new-window", url]
             _popen(cmd)
-            return {"ok": True, "browser": nome, "motor": motor, "perfil": str(perfil), "isolado": True}
+            return {"ok": True, "browser": nome, "motor": motor,
+                    "perfil": str(perfil), "isolado": True}
         except Exception as e:
+            problemas.append(f"{type(e).__name__}: {e}")
             ultimo_erro = f"Não consegui lançar o browser ({type(e).__name__})."
             continue
-    if _WIN and falha_controlada:
-        # Não cair no browser pessoal do sistema quando o browser dedicado
-        # existe mas falhou a abrir a janela: evita servidores sem janela.
-        return {"ok": False, "browser": "", "motor": "", "perfil": "", "isolado": False,
-                "mensagem": ultimo_erro}
-    # Fallback: browser por omissão. Pode não isolar o perfil.
-    try:
-        abriu = webbrowser.open(url)
-        return {"ok": bool(abriu), "browser": "sistema", "motor": "default", "perfil": "", "isolado": False}
-    except Exception as e:
-        return {"ok": False, "browser": "", "motor": "", "perfil": "", "isolado": False,
-                "mensagem": ultimo_erro or f"Não consegui abrir a janela ({type(e).__name__})."}
+    # Fallback final: browser predefinido do sistema. Pode não isolar o perfil,
+    # mas a página continua protegida pelo token de sessão.
+    sistema = _abrir_no_browser_do_sistema(url)
+    if sistema.get("ok"):
+        return sistema
+    detalhe = "; ".join(p for p in problemas[:3] if p)
+    mensagem = (ultimo_erro or str(sistema.get("mensagem") or "")
+                or "Não consegui abrir a janela do browser.")
+    if detalhe and detalhe not in mensagem:
+        mensagem += " Detalhe: " + detalhe[:300]
+    return {"ok": False, "browser": "", "motor": "", "perfil": "", "isolado": False,
+            "mensagem": mensagem, "url": url}

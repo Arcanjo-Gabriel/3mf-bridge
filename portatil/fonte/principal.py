@@ -1,4 +1,4 @@
-"""Entrada do Preparar 3MF 0.8.0 (janela + servidor local).
+"""Entrada do Preparar 3MF 0.8.1 (janela + servidor local).
 
 Duplo clique: garante os dados ao lado do programa, migra os dados antigos na
 primeira abertura, arranca o servidor em 127.0.0.1 e abre a janela no browser
@@ -9,6 +9,7 @@ fatia ao arrancar e nunca envia nada para a impressora.
 from __future__ import annotations
 
 import argparse
+import locale
 import os
 import sys
 import tempfile
@@ -16,15 +17,174 @@ import time
 from pathlib import Path
 
 
-def _erro_arranque(msg: str) -> None:
+def _erro_arranque(msg: str, log_msg: str | None = None) -> None:
+    """Mostra o erro de arranque de forma legível (nunca deixa janela cinzenta).
+
+    Em Windows mostra uma caixa de mensagem, mesmo sem consola; em qualquer
+    sistema guarda ainda o texto em ``dados/logs/arranque.log`` (se gravável)
+    e no stderr. ``log_msg`` permite gravar no log uma versão sem o token de
+    sessão (o URL da caixa pode conter o token para o utilizador o abrir).
+    """
     try:
-        if os.name == "nt" and getattr(sys, "frozen", False):
+        from motor.caminhos import dados_dir
+        pasta = dados_dir() / "logs"
+        pasta.mkdir(parents=True, exist_ok=True)
+        with (pasta / "arranque.log").open("a", encoding="utf-8") as f:
+            f.write("ERRO DE ARRANQUE: " + str(log_msg if log_msg is not None else msg) + "\n")
+    except Exception:
+        pass
+    try:
+        if os.name == "nt" and (getattr(sys, "frozen", False) or not sys.stderr):
             import ctypes
             ctypes.windll.user32.MessageBoxW(None, msg, "Preparar 3MF", 0x10)
             return
     except Exception:
         pass
-    print(msg, file=sys.stderr)
+    try:
+        print(msg, file=sys.stderr)
+    except Exception:
+        pass
+
+
+_NIVEL_INTEGRIDADE = None
+
+
+def _nivel_integridade() -> str:
+    """Nível de integridade do processo atual: 'low', 'medium', 'high' ou ''.
+
+    Usa ``whoami /groups`` (leitura apenas) para não depender de ctypes. Resultado
+    em cache por processo. Em sistemas não-Windows devolve ''.
+    """
+    global _NIVEL_INTEGRIDADE
+    if os.name != "nt":
+        return ""
+    if _NIVEL_INTEGRIDADE is not None:
+        return _NIVEL_INTEGRIDADE
+    nivel = ""
+    try:
+        import subprocess
+        r = subprocess.run(["whoami", "/groups"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=15,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        txt = ((r.stdout or "") + "\n" + (r.stderr or "")).lower()
+        if "low mandatory level" in txt:
+            nivel = "low"
+        elif "high mandatory level" in txt or "system mandatory level" in txt:
+            nivel = "high"
+        elif "medium mandatory level" in txt:
+            nivel = "medium"
+    except Exception:
+        nivel = ""
+    _NIVEL_INTEGRIDADE = nivel
+    return nivel
+
+
+def _idioma_arranque() -> str:
+    """Escolhe pt/en/fr para a caixa de arranque, sem depender da página.
+
+    Usa primeiro variáveis de ambiente explícitas (``PREPARAR3MF_IDIOMA``,
+    ``LANGUAGE``/``LC_*``/``LANG``), depois o idioma da interface do Windows
+    e, em último caso, o locale do processo. Por omissão: português.
+    """
+    for nome in ("PREPARAR3MF_IDIOMA", "LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        v = (os.environ.get(nome) or "").strip().lower()
+        if v.startswith("pt"):
+            return "pt"
+        if v.startswith("en"):
+            return "en"
+        if v.startswith("fr"):
+            return "fr"
+    if os.name == "nt":
+        try:
+            import ctypes
+            lang = int(ctypes.windll.kernel32.GetUserDefaultUILanguage())
+            primario = lang & 0x3FF
+            if primario == 0x16:
+                return "pt"
+            if primario == 0x09:
+                return "en"
+            if primario == 0x0C:
+                return "fr"
+        except Exception:
+            pass
+    try:
+        loc = (locale.getdefaultlocale()[0] or "").lower()
+        if loc.startswith("pt"):
+            return "pt"
+        if loc.startswith("en"):
+            return "en"
+        if loc.startswith("fr"):
+            return "fr"
+    except Exception:
+        pass
+    return "pt"
+
+
+_MENSAGENS_JANELA = {
+    "pt": (
+        "O servidor local está pronto, mas não consegui abrir a janela do browser.\n\n"
+        "Abre este endereço no Edge, Chrome ou Firefox (podes copiá-lo):\n"
+        "{url}\n\n"
+        "{detalhe}"
+        "{nota}"
+        "O servidor fica ativo até usares «Sair» na página."
+    ),
+    "en": (
+        "The local server is ready, but I could not open the browser window.\n\n"
+        "Open this address in Edge, Chrome or Firefox (you can copy it):\n"
+        "{url}\n\n"
+        "{detalhe}"
+        "{nota}"
+        "The server stays active until you use \u00abQuit\u00bb on the page."
+    ),
+    "fr": (
+        "Le serveur local est prêt, mais je n'ai pas pu ouvrir la fenêtre du navigateur.\n\n"
+        "Ouvre cette adresse dans Edge, Chrome ou Firefox (tu peux la copier) :\n"
+        "{url}\n\n"
+        "{detalhe}"
+        "{nota}"
+        "Le serveur reste actif jusqu'à ce que tu utilises \u00abQuitter\u00bb sur la page."
+    ),
+}
+
+_NOTA_INTEGRIDADE_LOW = {
+    "pt": ("Nota: o Preparar3MF.exe está a correr a partir de uma pasta com permissões "
+           "restritas (integridade baixa). Para a janela abrir sem esta limitação, extrai o ZIP "
+           "para uma pasta normal (por exemplo Ambiente de Trabalho ou Transferências) e abre aí "
+           "o Preparar3MF.exe."),
+    "en": ("Note: Preparar3MF.exe is running from a folder with restricted permissions (low "
+           "integrity). To open the window without this limitation, extract the ZIP to a normal "
+           "folder (for example Desktop or Downloads) and run Preparar3MF.exe from there."),
+    "fr": ("Note : Preparar3MF.exe s'exécute depuis un dossier aux permissions restreintes "
+           "(intégrité basse). Pour que la fenêtre s'ouvre sans cette limitation, extrais le ZIP "
+           "dans un dossier normal (par exemple Bureau ou Téléchargements) et ouvre-y "
+           "Preparar3MF.exe."),
+}
+
+
+def _mensagem_janela_nao_aberta(url: str, detalhe: str = "", idioma: str | None = None,
+                                integridade_baixa: bool | None = None) -> str:
+    """Mensagem calma com o URL local completo, em PT/EN/FR.
+
+    Nunca manda procurar o URL em «Avançado > Dados» (essa página não está
+    acessível quando a janela não abriu); mostra o endereço diretamente. Se o
+    processo estiver em integridade baixa (pasta restrita), acrescenta uma nota
+    curta a sugerir extrair o ZIP para uma pasta normal.
+    """
+    idi = idioma if idioma in _MENSAGENS_JANELA else _idioma_arranque()
+    det = str(detalhe or "").strip()
+    bloco = ("Detalhe: " + det[:300] + "\n\n") if det else ""
+    if idi == "en":
+        bloco = ("Detail: " + det[:300] + "\n\n") if det else ""
+    elif idi == "fr":
+        bloco = ("Détail : " + det[:300] + "\n\n") if det else ""
+    if integridade_baixa is None:
+        try:
+            integridade_baixa = _nivel_integridade() == "low"
+        except Exception:
+            integridade_baixa = False
+    nota = ((_NOTA_INTEGRIDADE_LOW[idi] + "\n\n") if integridade_baixa else "")
+    return _MENSAGENS_JANELA[idi].format(url=str(url or ""), detalhe=bloco, nota=nota)
 
 
 def _gravar_url_file(caminho: str, url: str) -> Path:
@@ -175,9 +335,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Preparar 3MF {VERSAO}")
         return 0
 
-    # Redireciona temporários para dados/tmp o mais cedo possível.
-    from motor.caminhos import configurar_temporarios, dados_dir
-    configurar_temporarios()
+    try:
+        # Redireciona temporários para dados/tmp o mais cedo possível.
+        # Qualquer falha aqui tem de ser mostrada, não deixar uma janela cinzenta.
+        from motor.caminhos import configurar_temporarios, dados_dir
+        configurar_temporarios()
+    except Exception as e:
+        _erro_arranque(
+            "Não foi possível preparar a pasta de trabalho temporária do Preparar 3MF "
+            "(a pasta de dados não é gravável pelo utilizador). "
+            "Copia o programa para uma pasta com escrita (por exemplo Documentos) ou "
+            "abre-o como Administrador. Detalhe: " + f"{type(e).__name__}: {e}")
+        return 1
 
     try:
         from servidor import assistente, navegador, pendentes, sessao
@@ -258,7 +427,10 @@ def main(argv: list[str] | None = None) -> int:
                             if args.url_file:
                                 _gravar_url_file(args.url_file, sessao.url(ativa))
                         if not ok:
-                            _erro_arranque("Já existe uma janela do Preparar 3MF aberta, mas não consegui reabri-la. Fecha a janela antiga e abre o programa outra vez.")
+                            _erro_arranque(
+                                "Já existe uma janela do Preparar 3MF aberta, mas não consegui reabri-la.\n\n"
+                                "Abre este endereço no browser: http://127.0.0.1:" + str(ativa.get("porta") or "") + "/\n"
+                                "Se a janela antiga já não existir, fecha os processos do Preparar 3MF no Gestor de Tarefas e abre o programa outra vez.")
                             return 1
                         return 0
                     _remover_sessao_obsoleta()
@@ -275,15 +447,22 @@ def main(argv: list[str] | None = None) -> int:
         try:
             janela = navegador.abrir_janela(srv.url_arranque)
             if not janela.get("ok"):
+                detalhe = str(janela.get("mensagem") or "")
+                url_abrir = str(janela.get("url") or srv.url_arranque)
+                idi = _idioma_arranque()
+                baixa = _nivel_integridade() == "low"
+                # A caixa mostra o URL completo (com token) para o utilizador o
+                # abrir; o log guarda só o endereço base (sem token).
                 _erro_arranque(
-                    "O servidor local está pronto, mas não consegui abrir a janela do browser. "
-                    + (str(janela.get("mensagem") or "") + " " if janela.get("mensagem") else "")
-                    + "Abre o Edge/Chrome/Firefox e usa o URL local indicado em Avançado > Dados.")
+                    _mensagem_janela_nao_aberta(url_abrir, detalhe, idi, baixa),
+                    log_msg=_mensagem_janela_nao_aberta(str(srv.url), detalhe, idi, baixa))
+                # O servidor fica ativo: sem ele o URL mostrado seria inútil.
+                # A página tem o botão «Sair» que encerra o servidor.
                 try:
-                    srv.parar()
-                except Exception:
+                    srv.esperar()
+                except KeyboardInterrupt:
                     pass
-                return 1
+                return 0
             _esperar_com_janela(srv, janela, navegador, srv.url_arranque)
             return 0
         finally:
