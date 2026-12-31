@@ -411,6 +411,14 @@ class Handler(BaseHTTPRequestHandler):
                 boc = (qs.get("bico") or qs.get("bico_mm") or [""])[0] or None
                 marca_q = (qs.get("marca") or [""])[0] or None
                 self._enviar_json(200, {"ok": True, **servico.ler_cores_do_slicer(impressora=imp, bico=boc, marca=marca_q)}); return
+            if rota == "/api/slots/perfis-bobina":
+                qs = urllib.parse.parse_qs(u.query)
+                self._enviar_json(200, {"ok": True, **servico.ler_perfis_bobina(
+                    impressora=(qs.get("impressora") or [""])[0] or None,
+                    bico=(qs.get("bico") or qs.get("bico_mm") or [""])[0] or None,
+                    marca=(qs.get("marca") or [""])[0] or None,
+                    material=(qs.get("material") or [""])[0] or None,
+                    marca_bobina=(qs.get("marca_bobina") or [""])[0] or None)}); return
             if rota == "/api/regras":
                 self._enviar_json(200, {"ok": True, **servico.ler_regras_texto()}); return
             if rota == "/api/calibracoes/perfil-oficial":
@@ -538,7 +546,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._enviar_json(200, {"ok": True, "plano": servico.propor_trabalho(
                     str(dados.get("trabalho_id") or ""), str(dados.get("bico_mm") or "0.4"),
                     str(dados.get("objetivo") or "equilibrado"), bool(dados.get("usar_ia", True)),
-                    impressora=dados.get("impressora"))}); return
+                    impressora=dados.get("impressora"),
+                    tipo_peca=dados.get("tipo_peca"),
+                    nota_utilizador=dados.get("nota_utilizador"))}); return
             if rota == "/api/aplicar":
                 self._enviar_json(200, {"ok": True, **servico.aplicar_plano(
                     str(dados.get("plano_id") or ""), dados.get("confirmado") is True, str(dados.get("sha256_plano") or ""))}); return
@@ -579,7 +589,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._enviar_json(200, {"ok": True, "lote": servico.propor_lote(
                     dados.get("trabalho_ids"), str(dados.get("bico_mm") or "0.4"),
                     str(dados.get("objetivo") or "equilibrado"), bool(dados.get("usar_ia", False)),
-                    dados.get("impressora"))}); return
+                    dados.get("impressora"),
+                    tipo_peca=dados.get("tipo_peca"),
+                    nota_utilizador=dados.get("nota_utilizador"))}); return
             if rota == "/api/ia/rejeitar":
                 chaves = dados.get("chaves") if isinstance(dados.get("chaves"), list) else None
                 self._enviar_json(200, {"ok": True, **servico.rejeitar_sugestoes_ia(

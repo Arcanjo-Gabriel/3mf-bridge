@@ -1,6 +1,6 @@
 'use strict';
 
-/* Preparar 3MF 0.7.5 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
+/* Preparar 3MF 0.8.0 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => Array.from(raiz.querySelectorAll(sel));
@@ -51,6 +51,8 @@ const estado = {
   trabalho: null,
   plano: null,
   objetivo: 'equilibrado',
+  tipoPeca: 'auto',
+  notaUtilizador: '',
   maisObjetivosAberto: false,
   wizard: { iniciado: false, passo: 1 },
   avancado: {
@@ -419,6 +421,21 @@ function rotuloObjetivo(id, resumo = null) {
   const objs = (resumo || (estado.regras && estado.regras.resumo) || {}).objetivos || {};
   if (objs[id] && objs[id].rotulo) return String(objs[id].rotulo);
   return id || '—';
+}
+
+const TIPOS_PECA = [
+  ['auto', 'Geral / automático'],
+  ['escultura', 'Escultura / figura / miniatura'],
+  ['vaso', 'Vaso / decorativa oca'],
+  ['caixa', 'Caixa / tampa / organizador'],
+  ['funcional', 'Peça funcional / mecânica / suporte'],
+  ['articulada', 'Articulada / print-in-place'],
+];
+
+function rotuloTipoPeca(valor) {
+  const id = String(valor || 'auto').trim().toLowerCase();
+  const item = TIPOS_PECA.find((x) => x[0] === id);
+  return item ? item[1] : TIPOS_PECA[0][1];
 }
 
 function slotVazio(indice) {
@@ -1189,6 +1206,10 @@ function ligarAcoesFixas() {
   }
   const mais = $('#mais-objetivos');
   if (mais) mais.addEventListener('toggle', () => { estado.maisObjetivosAberto = mais.open; });
+  const selTipo = $('#tipo-peca');
+  if (selTipo) selTipo.addEventListener('change', () => { estado.tipoPeca = selTipo.value || 'auto'; });
+  const inNota = $('#nota-utilizador');
+  if (inNota) inNota.addEventListener('input', () => { estado.notaUtilizador = inNota.value || ''; });
   window.addEventListener('dragover', (ev) => {
     if (ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes('Files')) ev.preventDefault();
   });
@@ -1236,7 +1257,7 @@ async function carregarInicial() {
       estado.migracao = (mig && mig.migracao) || {};
     } catch (e) { /* a nota de migração é acessória */ }
     const versao = $('#rodape-versao');
-    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.7.5'}`;
+    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.8.0'}`;
     ajustarObjetivoSeNecessario();
     estado.wizard = { iniciado: false, passo: 1 };
     if (!assistenteConcluido()) iniciarWizard(1);
@@ -1433,6 +1454,10 @@ function renderInicio() {
   renderObjetivosInicio();
   renderFicheiroEscolhido();
   renderContextoInicio();
+  const selTipo = $('#tipo-peca');
+  if (selTipo) selTipo.value = estado.tipoPeca;
+  const inNota = $('#nota-utilizador');
+  if (inNota) inNota.value = estado.notaUtilizador;
   const input = $('#ficheiro');
   if (input) input.value = '';
   const zona = $('#zona-ficheiro');
@@ -1453,6 +1478,10 @@ async function reverResumo() {
     return;
   }
   ajustarObjetivoSeNecessario();
+  const selTipo = $('#tipo-peca');
+  if (selTipo) estado.tipoPeca = selTipo.value || 'auto';
+  const inNota = $('#nota-utilizador');
+  if (inNota) estado.notaUtilizador = inNota.value || '';
   const btn = $('#btn-rever');
   estado.aPreparar = true;
   limparAvisoInicio();
@@ -1472,6 +1501,8 @@ async function reverResumo() {
       bico_mm: bicoAssistente(),
       objetivo: estado.objetivo,
       usar_ia: iaAtiva(),
+      tipo_peca: estado.tipoPeca,
+      nota_utilizador: estado.notaUtilizador,
     });
     if (!dados || !dados.plano) throw Object.assign(new Error('O programa não devolveu a proposta.'), { codigo: 'resposta-invalida' });
     estado.plano = dados.plano;
@@ -2321,6 +2352,14 @@ function classificarBloqueio(codigo) {
   return abas;
 }
 
+function rotuloOrigemAlteracao(origem) {
+  const o = String(origem || '');
+  if (o === 'regra_receita') return 'Receita determinística';
+  if (o === 'calibracao_bobina' || o === 'calibracao_usuario') return 'Calibração aceite da bobina';
+  if (o === 'ia_validada') return 'IA validada';
+  return 'Perfil oficial';
+}
+
 function construirTabelaDiff(plano, opcoes = {}) {
   const d = (plano && plano.diff) || {};
   const alt = Array.isArray(d.alteracoes) ? d.alteracoes : [];
@@ -2345,7 +2384,12 @@ function construirTabelaDiff(plano, opcoes = {}) {
           x.categoria === 'adicionada' ? h('div', { class: 'ajuda' }, badge('nova', 'info')) : null),
         h('td', { class: 'valor-atual quebrado' }, fmtValor(x.de)),
         h('td', { class: 'valor-proposto quebrado' }, fmtValor(x.para)),
-        h('td', { class: 'motivo-cell quebrado' }, x.motivo || '—',
+        h('td', { class: 'motivo-cell quebrado' },
+          x.origem ? h('div', { class: 'ajuda' }, 'Origem: ', h('span', {}, rotuloOrigemAlteracao(x.origem))) : null,
+          x.explicacao && x.explicacao.o_que ? h('div', { class: 'ajuda' }, String(x.explicacao.o_que)) : null,
+          x.explicacao && x.explicacao.porque ? h('div', { class: 'ajuda' }, String(x.explicacao.porque)) : null,
+          x.explicacao && x.explicacao.compromisso ? h('div', { class: 'ajuda' }, String(x.explicacao.compromisso)) : null,
+          x.motivo || '—',
           x.motivo_ia ? h('div', { class: 'ajuda' }, 'IA: ' + String(x.motivo_ia)) : null)));
     }
     for (const item of rem) {
@@ -2568,13 +2612,27 @@ function renderRevisao() {
     h('h2', { class: 'titulo-tela', id: 'revisao-titulo' }, 'Rever antes de preparar'),
     h('p', { class: 'intro' }, 'Vê os avisos e as alterações com calma. Só crio o ficheiro quando confirmares.')));
   wrapp.append(h('p', { class: 'revisao-ficheiro' }, String(nome)));
+  const tipoPecaRotulo = rotuloTipoPeca(opcoes.tipo_peca);
+  const notaUtilizador = String(opcoes.nota_utilizador || '');
   wrapp.append(h('div', { class: 'ficha' },
     h('div', { class: 'ficha-item' }, h('p', { class: 'ficha-rotulo' }, 'Tipo'), h('p', { class: 'ficha-valor' }, tipo === 'stl' ? 'STL' : '3MF')),
     h('div', { class: 'ficha-item' }, h('p', { class: 'ficha-rotulo' }, 'Placas'), h('p', { class: 'ficha-valor' }, String((analise.placas && analise.placas.quantidade) || 1))),
     h('div', { class: 'ficha-item' }, h('p', { class: 'ficha-rotulo' }, 'Cores'), h('p', { class: 'ficha-valor' }, cores ? String(cores) : 'Sem paleta')),
     h('div', { class: 'ficha-item' }, h('p', { class: 'ficha-rotulo' }, 'Impressora'), h('p', { class: 'ficha-valor' }, IMPRESSORA)),
     h('div', { class: 'ficha-item' }, h('p', { class: 'ficha-rotulo' }, 'Bico'), h('p', { class: 'ficha-valor' }, `${fmtNum(Number(opcoes.bico_mm || bicoAssistente()), 2)} mm`)),
-    h('div', { class: 'ficha-item' }, h('p', { class: 'ficha-rotulo' }, 'Objetivo'), h('p', { class: 'ficha-valor' }, rotuloObjetivo(opcoes.objetivo || estado.objetivo)))));
+    h('div', { class: 'ficha-item' }, h('p', { class: 'ficha-rotulo' }, 'Objetivo'), h('p', { class: 'ficha-valor' }, rotuloObjetivo(opcoes.objetivo || estado.objetivo))),
+    h('div', { class: 'ficha-item' }, h('p', { class: 'ficha-rotulo' }, 'Tipo de peça'), h('p', { class: 'ficha-valor' }, tipoPecaRotulo)),
+    notaUtilizador ? h('div', { class: 'ficha-item' }, h('p', { class: 'ficha-rotulo' }, 'Nota de contexto'), h('p', { class: 'ficha-valor' }, notaUtilizador)) : null));
+  const sugestaoTipo = analise.sugestao_tipo || plano.sugestao_tipo;
+  if (sugestaoTipo && sugestaoTipo.tipo_provavel && String(opcoes.tipo_peca || 'auto') === 'auto') {
+    const expS = sugestaoTipo.explicacao || {};
+    wrapp.append(h('section', { class: 'bloco-revisao bloco-sugestao-tipo', id: 'revisao-sugestao-tipo' },
+      h('h3', {}, 'Tipo de peça provável (sugestão)'),
+      h('p', {}, `${rotuloTipoPeca(sugestaoTipo.tipo_provavel)} · confiança: ${String(sugestaoTipo.confianca || 'indeterminada')}.`),
+      expS.porque ? h('p', { class: 'ajuda' }, String(expS.porque)) : null,
+      expS.compromisso ? h('p', { class: 'ajuda' }, String(expS.compromisso)) : null,
+      h('p', { class: 'ajuda' }, 'É só uma sugestão: não alterei o tipo escolhido. Se concordares, escolhe-o no seletor «Tipo de peça».')));
+  }
 
   if (blocos.length) {
     const lista = h('ul', { class: 'lista-bloqueios' });
@@ -3409,11 +3467,49 @@ function renderPainelSlots(painel) {
   btnRepor.addEventListener('click', reporSlotsAvancado);
   const btnSlicer = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-ler-cores-slicer' }, 'Ler cores do slicer');
   btnSlicer.addEventListener('click', lerCoresDoSlicer);
+  const btnPerfis = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-perfis-bobina-slicer' }, 'Ver perfis do slicer');
+  btnPerfis.addEventListener('click', consultarPerfisBobina);
   painel.append(h('div', { class: 'operacao-linha' },
-    btnGuardar, btnRepor, btnSlicer,
+    btnGuardar, btnRepor, btnSlicer, btnPerfis,
     h('span', { class: 'estado-operacao', id: 'slots-estado', role: 'status', 'aria-live': 'polite' },
       estado.avancado.slotsSujo ? 'Tens alterações por guardar.' : '')));
+  painel.append(h('div', { class: 'aviso-inline oculto', id: 'slots-perfis-bobina', role: 'status', 'aria-live': 'polite' }));
   if (estado.avancado.slotsSujo) atualizarAvisoSlots();
+}
+
+async function consultarPerfisBobina() {
+  const box = $('#slots-perfis-bobina');
+  if (!box) return;
+  limpar(box);
+  const draft = estado.avancado.slotsDraft || [];
+  const det = (estado.assistente && estado.assistente.deteccao) || {};
+  const imp = String(det.impressora_id || IMPRESSORA_BASE_PADRAO);
+  const bico = String((estado.assistente && estado.assistente.assistente && estado.assistente.assistente.bico_mm) || det.bico_habitual || '0.4');
+  const marcaSlicer = String(det.marca_id || 'anycubic');
+  const linhas = [];
+  for (const s of draft.slice(0, 4)) {
+    if (!s || !s.material) continue;
+    try {
+      const resp = await api('GET', `/api/slots/perfis-bobina?impressora=${encodeURIComponent(imp)}&bico=${encodeURIComponent(bico)}&marca=${encodeURIComponent(marcaSlicer)}&material=${encodeURIComponent(s.material)}&marca_bobina=${encodeURIComponent(s.marca || '')}`);
+      if (resp && resp.disponivel && Array.isArray(resp.perfis) && resp.perfis.length) {
+        const nomes = resp.perfis.slice(0, 8).map((p) => p.nome).join(' · ');
+        const extra = resp.total > 8 ? ` (+${resp.total - 8})` : '';
+        linhas.push(`Slot ${s.indice}: ${s.material}${s.marca ? ' · ' + s.marca : ''} → ${nomes}${extra}`);
+      } else {
+        linhas.push(`Slot ${s.indice}: ${s.material}${s.marca ? ' · ' + s.marca : ''} → sem perfil oficial correspondente neste slicer`);
+      }
+    } catch (e) {
+      linhas.push(`Slot ${s.indice}: não consegui consultar os perfis (${limparMensagem(e && e.message) || 'erro'}).`);
+    }
+  }
+  box.className = 'aviso-inline info';
+  if (!linhas.length) {
+    box.append(h('p', {}, 'Preenche primeiro o material de pelo menos uma bobina para ver os perfis oficiais do slicer.'));
+    return;
+  }
+  box.append(h('strong', {}, 'Perfis oficiais do slicer para as tuas bobinas (só leitura)'));
+  box.append(h('p', { class: 'ajuda' }, 'Mostro apenas nomes de perfis que existem no slicer instalado para o material e a marca. Não crio temperaturas nem altero o slicer; confirma o perfil e a temperatura no próprio slicer.'));
+  for (const l of linhas) box.append(h('p', {}, l));
 }
 
 async function lerCoresDoSlicer() {
@@ -5716,6 +5812,8 @@ function blocoGestaoHistorico(hist, painel) {
         const resp = await api('POST', '/api/assistente', payload);
         estado.assistente = resp;
         if (op.objetivo) estado.objetivo = op.objetivo;
+        estado.tipoPeca = op.tipo_peca || 'auto';
+        estado.notaUtilizador = op.nota_utilizador || '';
         if (op.suporte_variante && estado.divisao && estado.divisao.form) {
           estado.divisao.form.suporte = op.suporte_variante;
         }
@@ -5759,7 +5857,7 @@ function blocoGestaoHistorico(hist, painel) {
     });
     blocoP.append(h('div', { class: 'linha-preset' },
       h('span', {}, h('span', { 'data-i18n-ignore': '' }, pr.nome),
-        ` · ${op.impressora || 'impressora atual'} · ${op.bico_mm || '0.4'} mm · ${op.objetivo || '—'}`),
+        ` · ${op.impressora || 'impressora atual'} · ${op.bico_mm || '0.4'} mm · ${op.objetivo || '—'} · ${rotuloTipoPeca(op.tipo_peca)}`),
       btnUsar, btnRem));
   }
   const inpNome = h('input', { id: 'hist-preset-nome', type: 'text', placeholder: 'Nome do preset', 'aria-label': 'Nome do novo preset' });
@@ -5778,6 +5876,8 @@ function blocoGestaoHistorico(hist, painel) {
         marca_id: a.marca_id || d.marca_id || marcaAtualId(),
         suporte_variante: (formDiv && formDiv.suporte) || a.suporte_variante || 'auto',
         usar_ia: iaAtiva(),
+        tipo_peca: estado.tipoPeca || 'auto',
+        nota_utilizador: estado.notaUtilizador || '',
       } });
       toast('Preset guardado.', 'ok', 3200);
       await carregarPainelHistorico(painel);
@@ -5865,6 +5965,7 @@ function blocoGestaoHistorico(hist, painel) {
     try {
       const resp = await api('POST', '/api/lote/propor', {
         trabalho_ids: ids, bico_mm: bicoAssistente(), objetivo: estado.objetivo || 'equilibrado', usar_ia: false,
+        tipo_peca: estado.tipoPeca || 'auto', nota_utilizador: estado.notaUtilizador || '',
       });
       const l = resp.lote || {};
       toast(`Lote: ${l.ok || 0}/${l.total || 0} planos propostos; revê no histórico.`, (l.falhas ? 'aviso' : 'ok'), 5200);
@@ -7034,6 +7135,15 @@ function blocoDiagnosticoDivisao(diag, tid) {
     metricaDivisao('Modelo', diag.dimensoes_atuais_mm ? `${fmtNum(diag.dimensoes_atuais_mm.x, 1)} × ${fmtNum(diag.dimensoes_atuais_mm.y, 1)} × ${fmtNum(diag.dimensoes_atuais_mm.z, 1)} mm` : '—', String(diag.orientacao_atual || '')),
     metricaDivisao('Cabe na orientação atual', diag.cabe === true ? 'Sim' : (diag.cabe === false ? 'Não' : '—'), ''));
   bloco.append(metricas);
+  const sugestaoTipoDiag = diag.sugestao_tipo || {};
+  if (sugestaoTipoDiag.tipo_provavel) {
+    const expT = sugestaoTipoDiag.explicacao || {};
+    bloco.append(h('div', { class: 'divisao-sugestao' },
+      h('strong', {}, 'Tipo de peça provável (sugestão)'),
+      h('p', {}, `${rotuloTipoPeca(sugestaoTipoDiag.tipo_provavel)} · confiança: ${String(sugestaoTipoDiag.confianca || 'indeterminada')}.`),
+      expT.porque ? h('p', { class: 'nota' }, String(expT.porque)) : null,
+      h('p', { class: 'nota' }, 'É só uma sugestão; não altera o tipo escolhido.')));
+  }
   const metricas2 = h('div', { class: 'metricas' },
     metricaDivisao('Saliência (sobrehang)', `${fmtNum(med.area_saliencia_mm2, 1)} mm²`, `${fmtNum(med.percentagem_saliencia, 1)} % da superfície`),
     metricaDivisao('Contacto com a mesa', `${fmtNum(med.area_contacto_mesa_mm2, 1)} mm²`, ''),

@@ -28,6 +28,7 @@ from .ficheiro import escrever_json_atomico
 from .hashing import sha256_bytes, sha256_ficheiro
 from .recomendacoes import BICOS, MATERIAIS, bloqueios_025_por_usos
 from .regras import obter_regras
+from .tipos_peca import ler_nota_utilizador, ler_tipo_peca, validar_nota_utilizador, validar_tipo_peca
 from .tempo import agora_iso
 from . import impressoras as _impressoras
 
@@ -56,7 +57,8 @@ _FILAMENTO_PREFIXOS = (
 _TUNING_STL = {"textured_plate_temp", "textured_plate_temp_initial_layer", "filament_max_volumetric_speed",
                "filament_flow_ratio", "pressure_advance", "nozzle_temperature",
                "nozzle_temperature_initial_layer", "wall_loops", "top_shell_layers",
-               "bottom_shell_layers", "sparse_infill_density", "brim_width"}
+               "bottom_shell_layers", "sparse_infill_density", "brim_width",
+               "seam_position", "elefant_foot_compensation", "spiral_mode"}
 _BED_TEMP_KEYS = {"textured_plate_temp", "hot_plate_temp", "cool_plate_temp", "eng_plate_temp",
                   "textured_cool_plate_temp", "supertack_plate_temp"}
 
@@ -179,6 +181,87 @@ def _autor_bambu_consistente(orig_cfg: dict | None) -> bool:
         and (not model or model.casefold().startswith("bambu"))
         and (not app or "bambu" in app.casefold())
     )
+
+
+def _familia_slicer_cfg(cfg: dict | None) -> str | None:
+    """Família de slicer que criou o 3MF (``anycubic``/``bambu``/``orca``).
+
+    Usa os identificadores embutidos pelo slicer (``app_full_name``,
+    ``printer_settings_id``, ``printer_model``). Se as fontes discordarem ou
+    faltarem, devolve ``None`` (indeterminada) para o chamador falhar fechado
+    e não transpor processo.
+
+    Nomes de impressora começados por ``Prusa`` são ambíguos: o OrcaSlicer
+    distribui perfis Prusa, mas o PrusaSlicer também usa esses nomes e os
+    seus 3MF podem não trazer ``app_full_name``. Sem um indicador positivo
+    de Orca, a origem fica indeterminada e o processo não é transposto.
+    """
+    cfg = cfg or {}
+    if not isinstance(cfg, dict) or not cfg:
+        return None
+    app = str(cfg.get("app_full_name") or "").casefold()
+    printer = str(cfg.get("printer_settings_id") or "").casefold()
+    model = str(cfg.get("printer_model") or "").casefold()
+    sinais: set[str] = set()
+    if app:
+        if "anycubic" in app:
+            sinais.add("anycubic")
+        elif "bambu" in app or "bbl" in app:
+            sinais.add("bambu")
+        elif "orca" in app:
+            sinais.add("orca")
+        else:
+            # Aplicação desconhecida: não dá para confirmar a família.
+            return None
+    app_orca = "orca" in app
+    if not app_orca and (printer.startswith(_PREFIXOS_PRUSA) or model.startswith(_PREFIXOS_PRUSA)):
+        # Prusa sem app_full_name Orca: pode ser PrusaSlicer. Falha fechado.
+        return None
+    if printer:
+        if printer.startswith("bambu"):
+            sinais.add("bambu")
+        elif printer.startswith("anycubic"):
+            sinais.add("anycubic")
+        elif printer.startswith(_PREFIXOS_ORCA) or (app_orca and printer.startswith(_PREFIXOS_PRUSA)):
+            # Só marcas/impressoras que o OrcaSlicer/derivados distribuem são
+            # indicador positivo da família Orca. Um nome desconhecido não é
+            # assumido como Orca: falha fechado e não transpõe processo.
+            sinais.add("orca")
+        elif not (app or model):
+            # Nem aplicação nem modelo identificam a família: indeterminada.
+            return None
+    if model:
+        if model.startswith("bambu"):
+            sinais.add("bambu")
+        elif model.startswith("anycubic"):
+            sinais.add("anycubic")
+        elif model.startswith(_PREFIXOS_ORCA) or (app_orca and model.startswith(_PREFIXOS_PRUSA)):
+            sinais.add("orca")
+    if len(sinais) != 1:
+        # Identidade mista ou ausente: falha fechado (não transpõe processo).
+        return None
+    return next(iter(sinais))
+
+
+# Marcas que só o OrcaSlicer/derivados usam nestes nomes. «Prusa» fica à parte:
+# ver _PREFIXOS_PRUSA e a verificação fail-closed em _familia_slicer_cfg.
+_PREFIXOS_ORCA = ("creality", "elegoo", "voron")
+_PREFIXOS_PRUSA = ("prusa",)
+
+
+def _familia_destino(marca_id: str | None) -> str | None:
+    mid = str(marca_id or "").strip().casefold()
+    if mid == "anycubic":
+        return "anycubic"
+    if mid == "bambu":
+        return "bambu"
+    if mid in ("creality", "prusa", "elegoo", "voron"):
+        return "orca"
+    return None
+
+
+def _familia_origem(orig_cfg: dict | None) -> str | None:
+    return _familia_slicer_cfg(orig_cfg)
 
 
 def _compat_material(origem: str, destino: str) -> tuple[bool, str]:
@@ -461,7 +544,7 @@ def _aplicar_calibracoes_config(cfg: dict, base_cfg: dict, mapeamento: list[dict
 
 
 def _plano_3mf(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo: str, perfil_dir: str | None,
-               impressora: str | None = None) -> dict:
+               impressora: str | None = None, tipo_peca: str = "auto", nota_utilizador: str = "") -> dict:
     from ponte_slicer import cli as slicer_cli
     plano_id = str(uuid.uuid4())
     base_imp = _impressoras.base_slicer(impressora) or _impressoras.IMPRESSORA_PADRAO
@@ -469,6 +552,7 @@ def _plano_3mf(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
     marca_info = _impressoras.marca_info(marca_id)
     slicer_curto = "Slicer Next" if marca_id == "anycubic" else marca_info["slicer"]
     opcoes = {"bico_mm": bico, "objetivo": objetivo, "slots": slots,
+              "tipo_peca": tipo_peca, "nota_utilizador": nota_utilizador,
               "impressora": base_imp, "impressora_rotulo": _impressoras.rotulo(base_imp),
               "marca": marca_info["nome"], "marca_id": marca_id, "backend": marca_info["backend"],
               "slicer": marca_info["slicer"], "perfil_id": base_imp}
@@ -587,15 +671,21 @@ def _plano_3mf(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
     if "filament_colour_info" in final_cfg:
         final_cfg["filament_colour_info"] = cores_finais
     # Preservar definições do autor que pertencem ao processo; substituir máquina/filamento.
-    # Num destino Bambu, um 3MF que não veio do Bambu Studio (ou cujos
-    # identificadores de impressora não são Bambu) não deve transpor os valores
-    # de processo da outra marca: alguns (por exemplo larguras de linha em %)
-    # são rejeitados pelo Bambu Studio e tornam o 3MF inválido.
-    preservar_autor = marca_id != "bambu" or _autor_bambu_consistente(orig_cfg)
-    if marca_id == "bambu" and orig_cfg and not preservar_autor:
+    # Lote 2: só se transpõem chaves de processo quando a família de slicer de
+    # origem coincide com a família de destino. Num 3MF de outra família (ou
+    # com identidade indeterminada), valores como larguras de linha em % podem
+    # ter outra semântica e tornar o projeto inválido no slicer de destino.
+    familia_origem = _familia_origem(orig_cfg)
+    familia_destino = _familia_destino(marca_id)
+    preservar_autor = bool(orig_cfg) and familia_origem is not None and familia_origem == familia_destino
+    if orig_cfg and not preservar_autor:
+        slicer_destino = marca_info["slicer"]
         avisos.append(_aviso(
             "autor-processo-nao-transposto",
-            "O 3MF de origem não foi criado no Bambu Studio (ou as definições de impressora não são da Bambu). As definições de processo do autor não foram transpostas para o perfil oficial Bambu; a geometria, a pintura, o G-code personalizado e os modificadores foram preservados. Revê o diff.",
+            f"O 3MF de origem não foi criado no {slicer_destino} (ou as definições de impressora não são dessa família de slicer). "
+            f"As definições de processo do autor não foram transpostas para o perfil oficial de destino; "
+            "a geometria, a pintura, o G-code personalizado e os modificadores foram preservados. "
+            "Usa-se o perfil oficial + a receita do tipo de peça. Revê o diff.",
             "aviso"))
     for k, v in ((orig_cfg or {}).items() if preservar_autor else ()):
         if k in _BOOKKEEPING or k == "different_settings_to_system" or k in chaves_maquina or k in chaves_filamento:
@@ -620,6 +710,34 @@ def _plano_3mf(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
     # calibração nem IA. A calibração e a IA são aplicadas por cima.
     cfg_antes = copy.deepcopy(final_cfg)
     _remover_chaves_perigosas(cfg_antes)
+    # Lote 2: receita determinística por tipo de peça, limitada ao perfil
+    # oficial e sempre antes da calibração aceite (que prevalece) e da IA.
+    receita_info: dict | None = None
+    if tipo_peca != "auto":
+        from .receitas import aplicar_receita_em_config
+
+        perfil_receita = {
+            "oficial": {k: base_cfg.get(k) for k in base_cfg
+                        if k in chaves_processo or _owner(k) == "processo"},
+            "maquina": {k: base_cfg.get(k) for k in ("min_layer_height", "max_layer_height",
+                                                       "nozzle_diameter", "printable_height")
+                        if k in base_cfg},
+            "marca_id": marca_id,
+        }
+        metricas = (rep.get("medicoes") or {}) if isinstance(rep, dict) else {}
+        material_receita = ""
+        for mapeado in mapeamento:
+            material_receita = str(mapeado.get("slot_material") or "").strip().upper()
+            if material_receita:
+                break
+        rec_res = aplicar_receita_em_config(final_cfg, tipo_peca, objetivo, material_receita,
+                                            bico, perfil_receita, metricas)
+        receita_info = {
+            "tipo_peca": tipo_peca, "alteracoes": rec_res["aplicadas"],
+            "ignoradas": rec_res["ignoradas"], "criterios": rec_res["criterios"],
+        }
+        for a in rec_res["avisos"]:
+            avisos.append(_aviso(a.get("codigo", "receita"), a.get("mensagem", ""), a.get("nivel", "info")))
     conflitos_calibracao = _aplicar_calibracoes_config(final_cfg, base_cfg, mapeamento)
     final_cfg["filament_type"] = [str(m.get("slot_material") or "").strip().upper() for m in mapeamento]
     final_cfg["filament_settings_id"] = list(filamentos_finais)
@@ -643,6 +761,20 @@ def _plano_3mf(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
     marcadores = [";".join(sorted(process_changes))] + [";".join(sorted(filament_changes))] * len(mapeamento) + [";".join(sorted(machine_changes))]
     final_cfg["different_settings_to_system"] = marcadores
     diff = _montar_diff_3mf(orig_cfg, final_cfg, chaves_maquina, chaves_processo, chaves_filamento, mapeamento)
+    from .receitas import anotar_diff, explicacao_aviso
+
+    origens_diff: dict[str, str] = {}
+    for c in conflitos_calibracao:
+        origens_diff[c["chave"]] = "calibracao_bobina"
+    for a in (receita_info or {}).get("alteracoes") or []:
+        origens_diff.setdefault(a["chave"], "regra_receita")
+    anotar_diff(diff, origens_diff, padrao="perfil_oficial")
+    for a in avisos:
+        if isinstance(a, dict) and a.get("codigo") in (
+                "autor-processo-nao-transposto", "vaso-espiral-nao-confirmado",
+                "articulada-saliências", "receita-chave-ignorada",
+                "tipo-provavel-sugerido"):
+            a.setdefault("explicacao", explicacao_aviso(a["codigo"]))
     calibracoes_usadas = []
     for m in mapeamento:
         cal = m.get("calibracao")
@@ -671,8 +803,10 @@ def _plano_3mf(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
         elif m.get("slot_material") == "PLA+":
             if marca_id == "anycubic":
                 avisos.append(_aviso("filamento-pla-plus", "O slot mapeado é PLA+. O perfil oficial Anycubic PLA+ é usado; confirma no Slicer que o material e a temperatura correspondem à bobina real.", "info"))
-            else:
+            elif marca_id == "bambu":
                 avisos.append(_aviso("filamento-pla-plus", f"O slot mapeado é PLA+. Foi usado o perfil oficial Bambu mapeado para PLA+; confirma no {marca_info['slicer']} que o material e a temperatura correspondem à bobina real.", "info"))
+            else:
+                avisos.append(_aviso("filamento-pla-plus", "O slot mapeado é PLA+. Foi usado um perfil oficial compatível com PLA+ do OrcaSlicer; confirma no OrcaSlicer que o material e a temperatura correspondem à bobina real.", "info"))
     if conflitos_calibracao:
         detalhes = "; ".join(f"filamento {c['indice_filamento']} {c['rotulo']}: oficial {c['oficial']} → calibração {c['calibracao']}" for c in conflitos_calibracao)
         if any(c.get("origem_calibracao") == "referencia_oficial" for c in conflitos_calibracao):
@@ -697,6 +831,7 @@ def _plano_3mf(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
                   "slicer_nome": marca_info["slicer"], "perfil_id": base_imp,
                   "origem_perfis": lote.get("origem", "")},
         "diff": diff,
+        **({"receita": receita_info} if receita_info is not None else {}),
         "resultado_previsto": {"printer_settings_id": maquina, "print_settings_id": processo, "filament_settings_id": filamentos_finais, "formato": "3MF editável com definições embutidas", "pintura_preservada": True, "gcode_personalizado_preservado": True, "modificadores_preservados": True},
         "calibracoes_usadas": calibracoes_usadas, "conflitos_calibracao": conflitos_calibracao,
         "analise": rep,
@@ -714,13 +849,14 @@ def _plano_3mf(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
 
 
 def _plano_stl(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo: str, perfil_dir: str | None,
-               impressora: str | None = None) -> dict:
+               impressora: str | None = None, tipo_peca: str = "auto", nota_utilizador: str = "") -> dict:
     plano_id = str(uuid.uuid4())
     base_imp = _impressoras.base_slicer(impressora) or _impressoras.IMPRESSORA_PADRAO
     marca_id = _impressoras.marca_id(base_imp)
     marca_info = _impressoras.marca_info(marca_id)
     slicer_curto = "Slicer Next" if marca_id == "anycubic" else marca_info["slicer"]
     opcoes = {"bico_mm": bico, "objetivo": objetivo, "slots": slots,
+              "tipo_peca": tipo_peca, "nota_utilizador": nota_utilizador,
               "impressora": base_imp, "impressora_rotulo": _impressoras.rotulo(base_imp),
               "marca": marca_info["nome"], "marca_id": marca_id, "backend": marca_info["backend"],
               "slicer": marca_info["slicer"], "perfil_id": base_imp}
@@ -738,17 +874,42 @@ def _plano_stl(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
     for ln in rec.get("linhas", []):
         k = ln.get("chave")
         if ln.get("alterado") and k in _TUNING_STL:
-            v = ln.get("sugerido")
+            v = ln.get("valor_config", ln.get("sugerido"))
             if k == "sparse_infill_density":
                 v = f"{int(round(float(v)))}%"
             overrides[k] = v
             if ln.get("origem") == "calibracao_usuario":
-                origem = "referência oficial aceite" if ln.get("origem_calibracao") == "referencia_oficial" else "calibração aceite do utilizador"
+                origen_uniforme = "calibracao_bobina"
+            elif ln.get("origem") == "regra_receita":
+                origen_uniforme = "regra_receita"
             else:
-                origem = "estimativa para testar"
-            alteracoes.append({"chave": k, "rotulo": ln.get("rotulo"), "de": ln.get("oficial"), "para": ln.get("sugerido"), "unidade": ln.get("unidade"), "motivo": ln.get("motivo"), "origem": origem})
+                origen_uniforme = "perfil_oficial"
+            item = {"chave": k, "rotulo": ln.get("rotulo"), "de": ln.get("oficial"), "para": ln.get("sugerido"), "unidade": ln.get("unidade"), "motivo": ln.get("motivo"), "origem": origen_uniforme}
+            if ln.get("explicacao"):
+                item["explicacao"] = ln.get("explicacao")
+            alteracoes.append(item)
         else:
-            mantidas.append({"chave": k, "rotulo": ln.get("rotulo"), "valor": ln.get("oficial"), "unidade": ln.get("unidade"), **({"origem": "calibracao_usuario"} if ln.get("origem") == "calibracao_usuario" else {}), **({"revisar": True, "motivo": ln.get("motivo")} if ln.get("revisar") else {})})
+            mantenida = {"chave": k, "rotulo": ln.get("rotulo"), "valor": ln.get("oficial"), "unidade": ln.get("unidade")}
+            if ln.get("origem") == "calibracao_usuario":
+                mantenida["origem"] = "calibracao_bobina"
+            elif ln.get("origem") == "regra_receita":
+                mantenida["origem"] = "regra_receita"
+            if ln.get("revisar"):
+                mantenida.update({"revisar": True, "motivo": ln.get("motivo")})
+            mantidas.append(mantenida)
+    # Linhas da receita (Lote 2) que não pertencem ao conjunto histórico
+    # _TUNING_STL mas são opções de processo seguras e confirmadas no CLI.
+    _TUNING_RECEITA_STL = {"layer_height", "seam_position", "brim_type", "enable_support",
+                           "support_type", "spiral_mode", "fan_min_speed", "fan_max_speed"}
+    for ln in rec.get("linhas", []):
+        k = ln.get("chave")
+        if k == "ventoinha" or ln.get("origem") != "regra_receita":
+            continue
+        if k not in _TUNING_RECEITA_STL:
+            continue
+        v = ln.get("valor_config", ln.get("sugerido"))
+        if v is not None:
+            overrides[k] = v
     # O CLI escolhe a variante de bico (HS/BRASS) e pode baixar a 1.ª camada
     # de 230 para 220 °C. Fixar as temperaturas oficiais lidas no perfil
     # mantém o projeto aplicado igual à tabela oficial apresentada.
@@ -779,11 +940,27 @@ def _plano_stl(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
         if rec.get("calibracao") else fonte.get("filamento")
     )
     diff = {"tipo": "stl: novo projeto oficial da impressora selecionada; não existe configuração de autor para preservar", "alteracoes": alteracoes, "removidas": [], "mantidas": mantidas, "contagem": {"alteradas": len(alteracoes), "adicionadas": 0, "removidas": 0, "mantidas": len(mantidas)}}
+    from .receitas import anotar_diff, explicacao_aviso
+
+    origens_stl: dict[str, str] = {}
+    for ln in rec.get("linhas", []):
+        if ln.get("origem") == "calibracao_usuario":
+            origens_stl[ln.get("chave")] = "calibracao_bobina"
+        elif ln.get("origem") == "regra_receita":
+            origens_stl[ln.get("chave")] = "regra_receita"
+    anotar_diff(diff, origens_stl, padrao="perfil_oficial")
+    for a in avisos:
+        if isinstance(a, dict) and a.get("codigo") in (
+                "autor-processo-nao-transposto", "vaso-espiral-nao-confirmado",
+                "articulada-saliências", "receita-chave-ignorada",
+                "tipo-provavel-sugerido"):
+            a.setdefault("explicacao", explicacao_aviso(a["codigo"]))
     if bloqueios:
         return {"schema": 1, "plano_id": plano_id, "criado_em": _agora(), "tipo": "stl", "pode_aplicar": False,
                 "caminho_entrada": str(caminho), "sha256_original": rep["hashes"]["ficheiro_sha256"],
                 "opcoes": opcoes, "bloqueios": bloqueios, "avisos": avisos,
                 "recomendacoes_stl": rec, "diff": diff, "analise": rep,
+                **({"receita": rec.get("receita")} if rec.get("receita") else {}),
                 "calibracao": rec.get("calibracao"), "calibracoes_usadas": [rec["calibracao"]] if rec.get("calibracao") else [],
                 "conflitos_calibracao": rec.get("conflitos_calibracao", [])}
     plano = {
@@ -791,6 +968,7 @@ def _plano_stl(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
         "caminho_entrada": str(caminho), "sha256_original": rep["hashes"]["ficheiro_sha256"],
         "opcoes": opcoes,
         "bloqueios": bloqueios, "avisos": avisos, "recomendacoes_stl": rec, "diff": diff, "fonte": fonte,
+        **({"receita": rec.get("receita")} if rec.get("receita") else {}),
         "calibracao": rec.get("calibracao"), "calibracoes_usadas": [rec["calibracao"]] if rec.get("calibracao") else [],
         "conflitos_calibracao": rec.get("conflitos_calibracao", []),
         "resultado_previsto": {"maquina": fonte.get("maquina"), "processo": fonte.get("processo"), "filamento": filamento_efetivo, "filamento_base": fonte.get("filamento"), "formato": f"3MF editável gerado pelo {slicer_curto} a partir do STL", "overrides": overrides},
@@ -801,7 +979,8 @@ def _plano_stl(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
 
 
 def propor(caminho: str, slots: list | None = None, bico: str = "0.4", objetivo: str = "funcional",
-           perfil_dir: str | None = None, impressora: str | None = None) -> dict:
+           perfil_dir: str | None = None, impressora: str | None = None,
+           tipo_peca: str | None = None, nota_utilizador: str | None = None) -> dict:
     from .analisar import _normalizar_slots, analisar
     if not caminho:
         raise ErroPreparacao("caminho-vazio", "Não foi indicado nenhum ficheiro.")
@@ -817,16 +996,21 @@ def propor(caminho: str, slots: list | None = None, bico: str = "0.4", objetivo:
     objetivo = str(objetivo or "funcional")
     if objetivo not in obter_regras()["stl"]["objetivos"]:
         raise ErroPreparacao("objetivo-invalido", "Objetivo desconhecido.")
+    tipo_peca = validar_tipo_peca(tipo_peca)
+    nota_utilizador = validar_nota_utilizador(nota_utilizador)
     slots_norm = _normalizar_slots(slots)
     # Normalizar cores reconhecidas antes de as guardar no plano.
     for s in slots_norm:
         c = normalizar_cor(s["cor"])
         if c:
             s["cor"] = c
-    rep = analisar(str(p), slots_norm, bico, objetivo, perfil_dir, impressora=base_imp)
-    plano = (_plano_3mf(p, rep, slots_norm, bico, objetivo, perfil_dir, impressora=base_imp)
+    rep = analisar(str(p), slots_norm, bico, objetivo, perfil_dir, impressora=base_imp,
+                     tipo_peca=tipo_peca, nota_utilizador=nota_utilizador)
+    plano = (_plano_3mf(p, rep, slots_norm, bico, objetivo, perfil_dir, impressora=base_imp,
+                        tipo_peca=tipo_peca, nota_utilizador=nota_utilizador)
              if p.suffix.lower() == ".3mf"
-             else _plano_stl(p, rep, slots_norm, bico, objetivo, perfil_dir, impressora=base_imp))
+             else _plano_stl(p, rep, slots_norm, bico, objetivo, perfil_dir, impressora=base_imp,
+                             tipo_peca=tipo_peca, nota_utilizador=nota_utilizador))
     return plano
 
 

@@ -25,12 +25,14 @@ from .impressoras import (
     perfis_para as _perfis_para, perfil_base_calibracao as _perfil_base_calibracao,
 )
 from .regras import obter_regras
+from .tipos_peca import validar_nota_utilizador, validar_tipo_peca
 
 
 _KEYS_PROCESSO = [
     "layer_height", "initial_layer_print_height", "wall_loops", "top_shell_layers", "bottom_shell_layers",
     "sparse_infill_density", "sparse_infill_pattern", "outer_wall_speed", "inner_wall_speed",
     "initial_layer_speed", "brim_type", "brim_width", "enable_support", "support_type",
+    "seam_position", "elefant_foot_compensation", "spiral_mode", "ironing_type",
 ]
 _KEYS_FILAMENTO = [
     "nozzle_temperature", "nozzle_temperature_initial_layer", "nozzle_temperature_range_low",
@@ -195,12 +197,15 @@ def _nao_disponivel(bico: str, objetivo: str, motivo: str, codigo: str, **extra)
 
 
 def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str | None = None,
-                  impressora: str | None = None) -> dict:
+                  impressora: str | None = None, tipo_peca: str | None = None,
+                  nota_utilizador: str | None = None, metricas: dict | None = None) -> dict:
     from ponte_slicer import cli as slicer_cli
 
     regras = obter_regras()
     objetivos = regras["stl"]["objetivos"]
     ajustes = regras["stl"]["ajustes"]
+    tipo_peca = validar_tipo_peca(tipo_peca)
+    nota_utilizador = validar_nota_utilizador(nota_utilizador)
     bico = str(bico or "0.4").replace(",", ".")
     objetivo = str(objetivo or "funcional")
     base_imp = _base_impressora(impressora) or IMPRESSORA_PADRAO
@@ -427,6 +432,28 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
                 ln["revisar"] = True
                 ln["motivo"] = "Perfil oficial instalado contradiz a faixa oficial do filamento; confirmar antes de usar."
 
+    # Lote 2: receita determinística por tipo de peça (STL). Só atua fora de
+    # "auto"; limita-se ao perfil oficial e nunca toca valores de calibração.
+    receita_info: dict | None = None
+    if tipo_peca != "auto":
+        from .receitas import aplicar_receita_em_linhas
+
+        perfil = {
+            "oficial": {k: proc.get(k) for k in _KEYS_PROCESSO if k in proc},
+            "maquina": {k: maq.get(k) for k in _KEYS_MAQUINA if k in maq},
+            "marca_id": marca_id,
+        }
+        rec2 = aplicar_receita_em_linhas(linhas, tipo_peca, objetivo, material, bico, perfil,
+                                         metricas if isinstance(metricas, dict) else None)
+        linhas = rec2["linhas"]
+        receita_info = {
+            "tipo_peca": tipo_peca,
+            "alteracoes": rec2["aplicadas"],
+            "ignoradas": rec2["ignoradas"],
+            "criterios": rec2["criterios"],
+        }
+        avisos.extend(rec2["avisos"])
+
     conflitos_calibracao: list[dict] = []
     if calibracao:
         referencia_cal = str(calibracao.get("origem") or "medicao") == "referencia_oficial"
@@ -520,6 +547,8 @@ def recommend_stl(bico: str, objetivo: str, slots: list[dict], perfil_dir: str |
     return {
         "disponivel": True, "tipo": "stl", "bico_mm": bico, "material": material, "slot_material": slot_n,
         "objetivo": objetivo, "objetivo_rotulo": obj["rotulo"],
+        "tipo_peca": tipo_peca, "nota_utilizador": nota_utilizador,
+        "receita": receita_info,
         "ambiente_referencia": "Divisão não aquecida, cerca de 17 °C; bobinas de plástico; PLA já falhou uma vez (spaghetti).",
         "fonte": fonte,
         "linhas": linhas, "avisos": avisos, "revisar": sorted(revisar),

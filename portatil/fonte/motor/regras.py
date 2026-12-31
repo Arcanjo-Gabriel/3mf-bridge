@@ -351,7 +351,14 @@ def _validar(bruto: dict) -> dict:
     for material in compat:
         if material not in teto:
             raise _erro(f"stl.ajustes.teto_fluxo_mm3_s tem de definir {material}.")
+    impressoras_ajustes = ajustes.get("impressoras")
+    if impressoras_ajustes is None:
+        impressoras_ajustes = ["Anycubic Kobra S1 Max"]
+    if not isinstance(impressoras_ajustes, list) or not all(
+            isinstance(x, str) and x.strip() for x in impressoras_ajustes):
+        raise _erro("stl.ajustes.impressoras tem de ser uma lista de nomes de impressora.")
     ajustes_norm = {
+        "impressoras": [x.strip() for x in impressoras_ajustes],
         "acrescimo_mesa_c": _numero(ajustes.get("acrescimo_mesa_c"), "stl.ajustes.acrescimo_mesa_c", minimo=0, maximo=50),
         "mesa_maxima_c": _numero(ajustes.get("mesa_maxima_c"), "stl.ajustes.mesa_maxima_c", minimo=0, maximo=200),
         "brim_minimo_mm": _numero(ajustes.get("brim_minimo_mm"), "stl.ajustes.brim_minimo_mm", minimo=0, maximo=100),
@@ -400,15 +407,75 @@ def _validar(bruto: dict) -> dict:
         raise _erro("ia.temperatura_bico_min_c tem de ser menor do que ia.temperatura_bico_max_c.")
     if ia_norm["enchimento_min_pct"] > ia_norm["enchimento_max_pct"]:
         raise _erro("ia.enchimento_min_pct não pode ser maior do que ia.enchimento_max_pct.")
+    receitas_norm = _validar_receitas(bruto.get("receitas"))
     return {
         "schema": 1,
         "versao": bruto["versao"],
         "cor": {"delta_e_maximo": delta},
         "materiais": {"compatibilidade": compat},
         "stl": {"ajustes": ajustes_norm, "objetivos": objetivos},
+        "receitas": receitas_norm,
         "prioridades": [x.strip().lower() for x in prioridades],
         "ia": ia_norm,
     }
+
+
+_RECEITAS_TIPOS = ("escultura", "vaso", "caixa", "funcional", "articulada")
+_RECEITAS_LISTAS = ("padrao_preenchimento", "costura", "suportes")
+_RECEITAS_MAPAS = ("camada_mm",)
+
+
+def _validar_receitas(bruto) -> dict:
+    """Valida o bloco ``receitas`` (valores podem ser ajustados pelo utilizador).
+
+    Aceita um subconjunto dos tipos/chaves para retrocompatibilidade com
+    ficheiros de regras personalizados. Os números são apenas normalizados
+    para float; a validação de aplicabilidade a cada slicer é feita em
+    ``motor.receitas`` contra o perfil oficial resolvido.
+    """
+    if bruto is None:
+        return {}
+    if not isinstance(bruto, dict):
+        raise _erro("receitas tem de ser um mapa.")
+    saida: dict = {}
+    for tipo, obj in bruto.items():
+        if not isinstance(obj, dict):
+            raise _erro(f"receitas.{tipo} tem de ser um mapa.")
+        norm: dict = {}
+        for chave, valor in obj.items():
+            onde = f"receitas.{tipo}.{chave}"
+            if isinstance(valor, bool):
+                raise _erro(f"{onde} tem de ser texto, número ou lista, não booleano.")
+            if isinstance(valor, str):
+                if not valor.strip():
+                    raise _erro(f"{onde} tem de ser texto não vazio.")
+                norm[str(chave)] = valor.strip()
+            elif isinstance(valor, (int, float)):
+                norm[str(chave)] = _numero(valor, onde, minimo=0, maximo=100000)
+            elif isinstance(valor, list):
+                if not valor or not all(isinstance(x, (str, int, float)) and not isinstance(x, bool) for x in valor):
+                    raise _erro(f"{onde} tem de ser uma lista não vazia de valores simples.")
+                norm[str(chave)] = [x.strip() if isinstance(x, str) else x for x in valor]
+            elif isinstance(valor, dict):
+                if chave == "camada_mm":
+                    mapa: dict = {}
+                    for bico, v in valor.items():
+                        b = str(bico).strip()
+                        if b not in _BICOS:
+                            raise _erro(f"{onde} tem um bico desconhecido: {bico!r}.")
+                        mapa[b] = _numero(v, f"{onde}.{bico}", minimo=0.01, maximo=2.0)
+                    norm[chave] = mapa
+                else:
+                    mapa = {}
+                    for k, v in valor.items():
+                        if not isinstance(v, (str, int, float)) or isinstance(v, bool):
+                            raise _erro(f"{onde}.{k} tem de ser um valor simples.")
+                        mapa[str(k)] = v.strip() if isinstance(v, str) else float(v)
+                    norm[chave] = mapa
+            else:
+                raise _erro(f"{onde} tem um valor não suportado.")
+        saida[str(tipo)] = norm
+    return saida
 
 
 def caminho_regras() -> Path:

@@ -1,4 +1,4 @@
-"""Servidor MCP por stdio do Preparar 3MF 0.7.5.
+"""Servidor MCP por stdio do Preparar 3MF 0.8.0.
 
 O MCP é uma consola separada sobre o MESMO motor e a MESMA pasta de dados da
 app. Não confirma nem aplica nada por conta própria: ``alterar_slots`` e
@@ -538,10 +538,14 @@ def _analisar(caminho: str, bico_mm: str | None = None, objetivo: str | None = N
 
 # ---- propor_definicoes -----------------------------------------------------
 def _propor_definicoes(trabalho_id: str, bico_mm: str | None = None, objetivo: str | None = None,
-                       usar_ia: bool = True) -> dict[str, Any]:
+                       usar_ia: bool = True, tipo_peca: str | None = None,
+                       nota_utilizador: str | None = None) -> dict[str, Any]:
     bico = _bico(bico_mm)
     objetivo = _objetivo(objetivo)
-    plano = servico.propor_trabalho(str(trabalho_id or ""), bico, objetivo, bool(usar_ia))
+    plano = servico.propor_trabalho(
+        str(trabalho_id or ""), bico, objetivo, bool(usar_ia),
+        tipo_peca=tipo_peca, nota_utilizador=nota_utilizador,
+    )
     vista = mcp_vista.vista_plano(plano)
     return {
         "ok": True,
@@ -632,7 +636,9 @@ DESCRICOES = {
         "plano_id, sha256_plano, pode_aplicar, bloqueios, avisos sanitizados, diff atual→proposto→motivo, "
         "análise, mapeamento (se existir), comparação resumida e estado da IA. Valores de calibração nunca "
         "são mostrados; campos controlados por calibração são omitidos com nota genérica. Sem chave ou se a "
-        "IA falhar, cai nas regras e indica-o. Mostra ao utilizador antes de aplicar; não apliques sem "
+        "IA falhar, cai nas regras e indica-o. Aceita opcionalmente tipo_peca (auto, escultura, vaso, caixa, "
+        "funcional, articulada) e nota_utilizador (até 300 caracteres); neste lote são só metadados e não "
+        "alteram o slicing nem o payload da IA. Mostra ao utilizador antes de aplicar; não apliques sem "
         "confirmação."
     ),
     "aplicar": (
@@ -656,7 +662,7 @@ DESCRICOES = {
 }
 
 INSTRUCTIONS = (
-    "Servidor MCP do Preparar 3MF 0.7.5 para impressoras Anycubic, Bambu Lab, Creality, Prusa, Elegoo e Voron compatíveis (por omissão: Anycubic Kobra S1 Max Combo + ACE 2 Pro; a Bambu Lab lê os perfis do Bambu Studio e a Creality, Prusa, Elegoo e Voron leem os perfis do OrcaSlicer instalado).\n\n"
+    "Servidor MCP do Preparar 3MF 0.8.0 para impressoras Anycubic, Bambu Lab, Creality, Prusa, Elegoo e Voron compatíveis (por omissão: Anycubic Kobra S1 Max Combo + ACE 2 Pro; a Bambu Lab lê os perfis do Bambu Studio e a Creality, Prusa, Elegoo e Voron leem os perfis do OrcaSlicer instalado).\n\n"
     "ORDEM DE USO: 1) estado(); 2) propor_slots() e/ou alterar_slots() se for preciso comparar ou acertar "
     "slots; 3) analisar(caminho) para copiar o ficheiro e obter o trabalho_id; 4) propor_definicoes(trabalho_id) "
     "para gerar o plano; 5) mostra ao utilizador o diff atual→proposto→motivo, os bloqueios e os avisos; "
@@ -719,9 +725,11 @@ def analisar(caminho: str, bico_mm: str | None = None, objetivo: str | None = No
 
 @servidor.tool(name="propor_definicoes", description=DESCRICOES["propor_definicoes"])
 def propor_definicoes(trabalho_id: str, bico_mm: str | None = None, objetivo: str | None = None,
-                      usar_ia: bool = True) -> dict[str, Any]:
+                      usar_ia: bool = True, tipo_peca: str | None = None,
+                      nota_utilizador: str | None = None) -> dict[str, Any]:
     """Passo 4: gera a proposta e devolve a vista sanitizada do plano."""
-    return _protegido("propor_definicoes", _propor_definicoes, trabalho_id, bico_mm, objetivo, usar_ia)
+    return _protegido("propor_definicoes", _propor_definicoes, trabalho_id, bico_mm, objetivo, usar_ia,
+                      tipo_peca, nota_utilizador)
 
 
 @servidor.tool(name="aplicar", description=DESCRICOES["aplicar"])

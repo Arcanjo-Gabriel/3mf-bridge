@@ -1,4 +1,4 @@
-"""Testes da Fase 2: Propor/Aplicar/Validar com o Slicer Next instalado."""
+﻿"""Testes da Fase 2: Propor/Aplicar/Validar com o Slicer Next instalado."""
 
 from __future__ import annotations
 
@@ -15,7 +15,8 @@ sys.path.insert(0, str(RAIZ))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ambiente import (  # noqa: E402
-    confirmar, preparar_ambiente, slots_pla_quatro_cores_anycubic, slots_vermelho_azul_anycubic,
+    confirmar, preparar_ambiente, slots_pla_anycubic, slots_pla_quatro_cores_anycubic,
+    slots_vermelho_azul_anycubic,
 )
 
 preparar_ambiente("p3mf-preparar-")
@@ -152,7 +153,8 @@ class BloqueiosEConservacao(unittest.TestCase):
             self.assertEqual(len(rem), 1)
             self.assertIn("segurança", rem[0]["motivo"])
 
-    def test_definicao_de_processo_do_autor_e_mantida_e_marcada(self):
+    def test_definicao_de_processo_do_autor_nao_e_transposta_entre_familias(self):
+        """Lote 2: Bambu -> Anycubic não transpõe processo do autor, mas preserva o resto."""
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
             src = RAIZ / "amostras" / "bambu-multicor-pintado.3mf"
@@ -167,10 +169,49 @@ class BloqueiosEConservacao(unittest.TestCase):
             plano = propor(str(custom), slots_vermelho_azul_anycubic(vazios_com_chaves=True), "0.4", "funcional")
             self.assertTrue(plano["pode_aplicar"], plano["bloqueios"])
             cfg = plano["_interno"]["config_final"]
+            # A parede 7 do autor (Bambu) não é transposta; fica o valor oficial.
+            self.assertEqual(cfg["wall_loops"], "2")
+            self.assertNotIn("wall_loops", plano["diff"]["mantidas"])
+            self.assertNotIn("wall_loops", cfg["different_settings_to_system"][0])
+            codigos = {a.get("codigo") for a in plano.get("avisos", [])}
+            self.assertIn("autor-processo-nao-transposto", codigos)
+            aviso = next(a for a in plano["avisos"] if a.get("codigo") == "autor-processo-nao-transposto")
+            self.assertTrue(aviso.get("explicacao", {}).get("porque"))
+            self.assertEqual(cfg["print_settings_id"], "0.20mm Standard @Anycubic Kobra S1 Max 0.4 nozzle")
+            # Geometria, pintura e G-code personalizado continuam preservados.
+            self.assertTrue(plano["resultado_previsto"]["pintura_preservada"])
+            self.assertTrue(plano["resultado_previsto"]["gcode_personalizado_preservado"])
+            self.assertTrue(plano["resultado_previsto"]["modificadores_preservados"])
+            self.assertEqual(plano["analise"]["pintura"]["atributos"], 68)
+            self.assertEqual(plano["analise"]["gcode_personalizado"]["total"], 3)
+
+    def test_definicao_de_processo_da_mesma_familia_e_mantida_e_marcada(self):
+        """Lote 2: Anycubic -> Anycubic continua a transpor processo compatível."""
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            src = RAIZ / "amostras" / "so-malha.3mf"
+            custom = d / "anycubic-parede-7.3mf"
+            with zipfile.ZipFile(src) as zi, zipfile.ZipFile(custom, "w", zipfile.ZIP_DEFLATED) as zo:
+                for info in zi.infolist():
+                    zo.writestr(info, zi.read(info))
+                cfg = {
+                    "app_full_name": "AnycubicSlicerNext", "app_version": "2.0.0.7",
+                    "printer_settings_id": "Anycubic Kobra S1 Max 0.4 nozzle",
+                    "printer_model": "Anycubic Kobra S1 Max",
+                    "print_settings_id": "0.20mm Standard @Anycubic Kobra S1 Max 0.4 nozzle",
+                    "filament_colour": ["#000000"], "filament_type": ["PLA"],
+                    "filament_settings_id": ["Anycubic PLA @Anycubic Kobra S1 Max 0.4 nozzle"],
+                    "wall_loops": "7",
+                }
+                zo.writestr("Metadata/project_settings.config", json.dumps(cfg))
+            plano = propor(str(custom), slots_pla_anycubic(), "0.4", "funcional")
+            self.assertTrue(plano["pode_aplicar"], plano["bloqueios"])
+            cfg = plano["_interno"]["config_final"]
             self.assertEqual(cfg["wall_loops"], "7")
             self.assertIn("wall_loops", plano["diff"]["mantidas"])
             self.assertIn("wall_loops", cfg["different_settings_to_system"][0])
-            self.assertEqual(cfg["print_settings_id"], "0.20mm Standard @Anycubic Kobra S1 Max 0.4 nozzle")
+            codigos = {a.get("codigo") for a in plano.get("avisos", [])}
+            self.assertNotIn("autor-processo-nao-transposto", codigos)
 
 
 class STLEndToEnd(unittest.TestCase):

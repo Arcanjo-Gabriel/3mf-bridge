@@ -335,6 +335,20 @@ def pdf_relatorio(ctx: dict, preview: dict | None = None) -> bytes:
         secao("Parâmetros", [f"{k}: {v}" for k, v in ctx["parametros"]])
     if ctx.get("perfis"):
         secao("Perfis", [f"{k}: {v}" for k, v in ctx["perfis"]])
+    if ctx.get("alteracoes"):
+        linhas_alt = []
+        for a in ctx["alteracoes"]:
+            unidade = (" " + str(a.get("unidade") or "")).rstrip()
+            de = a.get("de", "—")
+            para = a.get("para", "—")
+            linhas_alt.append(f"{a.get('chave')}: {de} → {para}{unidade} · Origem: {a.get('origem')}")
+            if a.get("o_que"):
+                linhas_alt.append(f"   O que muda: {a['o_que']}")
+            if a.get("porque"):
+                linhas_alt.append(f"   Porquê: {a['porque']}")
+            if a.get("compromisso"):
+                linhas_alt.append(f"   O que esperar: {a['compromisso']}")
+        secao("Alterações e explicações", linhas_alt, 8.8)
     if ctx.get("cortes"):
         linhas = []
         for c in ctx["cortes"]:
@@ -499,6 +513,29 @@ def html_relatorio(ctx: dict, preview: dict | None = None) -> str:
             "<th>Posição absoluta (mm)</th><th>Normal</th><th>Conector</th><th>Aplicado</th></tr></thead>"
             f"<tbody>{''.join(linhas)}</tbody></table>"
         )
+    alteracoes_html = ""
+    if ctx.get("alteracoes"):
+        linhas_alt = []
+        for a in ctx["alteracoes"]:
+            unidade = (" " + str(a.get("unidade") or "")).rstrip()
+            o_que = a.get("o_que") or ""
+            porque = a.get("porque") or ""
+            compromisso = a.get("compromisso") or ""
+            linhas_alt.append(
+                "<tr>"
+                f"<td><strong>{_esc_html(str(a.get('chave') or '—'))}</strong></td>"
+                f"<td>{_esc_html(str(a.get('de', '—')))} → {_esc_html(str(a.get('para', '—')))}{_esc_html(unidade)}</td>"
+                f"<td>{_esc_html(str(a.get('origem') or ''))}</td>"
+                f"<td>{_esc_html(o_que)}"
+                + (f"<div class='ajuda'>Porquê: {_esc_html(porque)}</div>" if porque else "")
+                + (f"<div class='ajuda'>O que esperar: {_esc_html(compromisso)}</div>" if compromisso else "")
+                + "</td></tr>"
+            )
+        alteracoes_html = (
+            "<h2>Alterações e explicações</h2><table><thead><tr><th>Definição</th>"
+            "<th>Valor</th><th>Origem</th><th>Explicação</th></tr></thead>"
+            f"<tbody>{''.join(linhas_alt)}</tbody></table>"
+        )
     checklist = "".join(f"<li class='check'><span class='caixa'></span>{_esc_html(str(i))}</li>" for i in ctx.get("checklist") or [])
     avisos = "".join(f"<li>{_esc_html(str(a))}</li>" for a in ctx.get("avisos") or [])
     return "".join([
@@ -532,6 +569,7 @@ def html_relatorio(ctx: dict, preview: dict | None = None) -> str:
         "<h2>Parâmetros</h2><table>", linhas_tabela(ctx.get("parametros")), "</table>",
         "<h2>Perfis</h2><table>", linhas_tabela(ctx.get("perfis")), "</table>",
         cortes_html,
+        alteracoes_html,
         (f"<h2>Pré-visualização 3D</h2><div class='preview'>{svg}</div>" if svg else ""),
         partes_html,
         "<h2>Hashes SHA-256</h2><table>",

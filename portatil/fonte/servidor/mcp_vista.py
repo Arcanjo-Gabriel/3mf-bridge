@@ -25,6 +25,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from motor.tipos_peca import ler_nota_utilizador, ler_tipo_peca
+
 NOTA_CALIBRACAO = "Foi aplicada uma calibração aceite; esses valores não são partilhados."
 NOTA_SEM_CALIBRACAO = "Nenhuma calibração aplicada neste plano."
 NOTA_CAMPOS_OMITIDOS = "Os valores de temperatura/fluxo controlados por calibração não são partilhados."
@@ -86,6 +88,7 @@ _AVISO_BOBINA_ALTERADA = (
 # literalmente um nome/fonte/data/ID de calibração.
 _CHAVES_TEXTO_LIVRE = frozenset({
     "motivo", "motivo_ia", "motivo_bloqueio", "mensagem", "resumo", "nota",
+    "nota_utilizador",
     "significado_antes", "significado_depois", "erros", "warnings",
     "passos_desbloqueio", "titulo", "aviso", "avisos", "conferir_visualmente",
 })
@@ -499,24 +502,29 @@ def vista_diff(diff, *, houve_calibracao: bool = False, sensiveis=()) -> dict:
         if controlada(item.get("chave")):
             omitidos += 1
             continue
-        alteracoes.append({k: item.get(k) for k in (
-            "chave", "rotulo", "de", "para", "unidade", "motivo", "origem",
-            "categoria", "parametro_ia", "motivo_ia",
-        ) if k in item})
+        copia = {k: item.get(k) for k in (
+            "chave", "rotulo", "de", "para", "unidade", "motivo", "origem", "origem_uniforme",
+            "categoria", "parametro_ia", "motivo_ia", "explicacao",
+        ) if k in item}
+        alteracoes.append(copia)
     for item in _l(diff.get("adicionadas")):
         if not isinstance(item, dict):
             continue
         if controlada(item.get("chave")):
             omitidos += 1
             continue
-        adicionadas.append({k: item.get(k) for k in ("chave", "valor", "motivo") if k in item})
+        adicionadas.append({k: item.get(k) for k in (
+            "chave", "rotulo", "valor", "unidade", "motivo", "origem", "origem_uniforme", "explicacao",
+        ) if k in item})
     for item in _l(diff.get("removidas")):
         if not isinstance(item, dict):
             continue
         if controlada(item.get("chave")):
             omitidos += 1
             continue
-        removidas.append({k: item.get(k) for k in ("chave", "valor_anterior", "motivo") if k in item})
+        removidas.append({k: item.get(k) for k in (
+            "chave", "valor_anterior", "motivo", "origem", "origem_uniforme", "explicacao",
+        ) if k in item})
     for item in _l(diff.get("mantidas")):
         if isinstance(item, str):
             if controlada(item):
@@ -528,7 +536,8 @@ def vista_diff(diff, *, houve_calibracao: bool = False, sensiveis=()) -> dict:
                 omitidos += 1
                 continue
             mantidas.append({k: item.get(k) for k in (
-                "chave", "rotulo", "valor", "unidade", "origem", "revisar", "motivo",
+                "chave", "rotulo", "valor", "unidade", "origem", "origem_uniforme", "revisar", "motivo",
+                "explicacao",
             ) if k in item})
     out: dict[str, Any] = {
         "alteracoes": alteracoes,
@@ -718,6 +727,15 @@ def vista_analise(analise, *, sensiveis=None, houve_calibracao=None) -> dict:
         "avisos": vista_avisos(a.get("avisos"), houve_calibracao=bool(houve_calibracao), sensiveis=sensiveis),
         "bloqueios": vista_bloqueios(a.get("bloqueios")),
     }
+    sug = _d(a.get("sugestao_tipo"))
+    if sug:
+        out["sugestao_tipo"] = {
+            "disponivel": bool(sug.get("disponivel")),
+            "tipo_provavel": _texto(sug.get("tipo_provavel"), 40) or None,
+            "confianca": _texto(sug.get("confianca"), 20),
+            "motivo": _texto(sug.get("motivo"), 600),
+            "nota": _texto(sug.get("nota"), 300),
+        }
     if a.get("motor"):
         out["motor"] = _texto(a.get("motor"), 20)
     return _redigir_estrutura(out, sensiveis)
@@ -862,7 +880,12 @@ def vista_plano(plano: dict) -> dict:
             "slots": sorted(slots_cal),
             "nota": NOTA_CALIBRACAO if aplicada else NOTA_SEM_CALIBRACAO,
         },
-        "opcoes": {k: _d(p.get("opcoes")).get(k) for k in ("bico_mm", "objetivo") if k in _d(p.get("opcoes"))},
+        "opcoes": {
+            "bico_mm": _d(p.get("opcoes")).get("bico_mm"),
+            "objetivo": _d(p.get("opcoes")).get("objetivo"),
+            "tipo_peca": ler_tipo_peca(_d(p.get("opcoes")).get("tipo_peca")),
+            "nota_utilizador": _texto(ler_nota_utilizador(_d(p.get("opcoes")).get("nota_utilizador")), 300),
+        },
         "fonte": _vista_fonte(p.get("fonte")),
         "resultado_previsto": _vista_resultado_previsto(p.get("resultado_previsto")),
     }

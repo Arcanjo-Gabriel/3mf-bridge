@@ -69,7 +69,7 @@ MARCAS: tuple[Marca, ...] = (
         bundled=False,
         prioridade=2,
         bicos=("0.4", "0.6"),
-        materiais_por_bico={"0.4": ("PLA", "PETG"), "0.6": ("PLA", "PETG")},
+        materiais_por_bico={"0.4": ("PLA", "PLA+", "PETG"), "0.6": ("PLA", "PLA+", "PETG")},
         prefixo_perfis="Creality",
     ),
     Marca(
@@ -82,7 +82,7 @@ MARCAS: tuple[Marca, ...] = (
         bundled=False,
         prioridade=3,
         bicos=("0.4",),
-        materiais_por_bico={"0.4": ("PLA", "PETG")},
+        materiais_por_bico={"0.4": ("PLA", "PLA+", "PETG")},
         prefixo_perfis="Prusa",
     ),
     Marca(
@@ -95,7 +95,7 @@ MARCAS: tuple[Marca, ...] = (
         bundled=False,
         prioridade=4,
         bicos=("0.4", "0.6"),
-        materiais_por_bico={"0.4": ("PLA", "PETG"), "0.6": ("PLA", "PETG")},
+        materiais_por_bico={"0.4": ("PLA", "PLA+", "PETG"), "0.6": ("PLA", "PLA+", "PETG")},
         prefixo_perfis="Elegoo",
     ),
     Marca(
@@ -108,7 +108,7 @@ MARCAS: tuple[Marca, ...] = (
         bundled=False,
         prioridade=5,
         bicos=("0.4", "0.6"),
-        materiais_por_bico={"0.4": ("PLA", "PETG"), "0.6": ("PLA", "PETG")},
+        materiais_por_bico={"0.4": ("PLA", "PLA+", "PETG"), "0.6": ("PLA", "PLA+", "PETG")},
         prefixo_perfis="Voron",
     ),
 )

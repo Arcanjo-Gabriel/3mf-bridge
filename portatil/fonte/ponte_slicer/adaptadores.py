@@ -36,18 +36,22 @@ _PREFERENCIA_PROCESSO_ORCA = (
 _PREFERENCIA_FILAMENTO_ORCA: dict[str, dict[str, tuple[str, ...]]] = {
     "creality": {
         "PLA": ("CR-PLA", "Hyper PLA", "Creality Hyper PLA", "Ender Fast PLA", "CR-PLA Matte", "Generic PLA"),
+        "PLA+": ("EN-PLA+", "eSUN PLA+", "CR-PLA+"),
         "PETG": ("CR-PETG", "Hyper PETG", "Creality Hyper PETG", "Generic PETG"),
     },
     "prusa": {
         "PLA": ("Prusament PLA", "Generic PLA @Prusa", "Generic PLA @System", "Generic PLA"),
+        "PLA+": ("Prusament PLA+", "eSUN PLA+", "Generic PLA+"),
         "PETG": ("Prusament PETG", "Generic PETG @Prusa", "Generic PETG @System", "Generic PETG"),
     },
     "elegoo": {
         "PLA": ("Elegoo PLA", "Generic PLA @System", "Generic PLA"),
+        "PLA+": ("Elegoo PLA+", "eSUN PLA+", "Generic PLA+"),
         "PETG": ("Elegoo PETG", "Generic PETG @System", "Generic PETG"),
     },
     "voron": {
         "PLA": ("Generic PLA @System", "Generic PLA"),
+        "PLA+": ("eSUN PLA+", "Generic PLA+"),
         "PETG": ("Generic PETG @System", "Generic PETG"),
     },
 }
@@ -95,12 +99,23 @@ def material_base(marca=None, material: str = "", bico: str = "0.4") -> str:
 
 
 def ajustes_locais_ativos(impressora: str | None = None, marca=None) -> bool:
-    """Os ajustes conservadores de regras.yaml são só da família Anycubic.
+    """Os ajustes conservadores de regras.yaml aplicam-se SÓ às impressoras listadas.
 
-    A Bambu Studio trabalha com os valores oficiais do perfil, sem herdar a
-    mesa +5 °C, o brim mínimo ou o teto de fluxo desenhados para a S1 Max.
+    A lista vive em ``stl.ajustes.impressoras`` (regras.yaml) e é comparada por
+    igualdade exata com o nome-base do perfil de destino (ex.: apenas
+    ``Anycubic Kobra S1 Max``). Outras Anycubic, a S1 não-Max, a Bambu e as
+    marcas OrcaSlicer recebem apenas os valores oficiais do perfil.
     """
-    return marca_de_impressora(impressora, marca).id == "anycubic"
+    base = _base_impressora(impressora) or ""
+    if not base:
+        return False
+    try:
+        from motor.regras import obter_regras
+
+        alvos = obter_regras()["stl"]["ajustes"].get("impressoras") or []
+    except Exception:
+        alvos = ["Anycubic Kobra S1 Max"]
+    return base.casefold() in {str(x).strip().casefold() for x in alvos if str(x).strip()}
 
 
 def _alturas_objetivo(bico: str) -> list[str]:
@@ -222,7 +237,22 @@ def _compat_orca(preset, maquina: str) -> bool:
     compativeis = preset.raw.get("compatible_printers") or []
     if isinstance(compativeis, str):
         compativeis = [compativeis]
-    return not compativeis or maquina in compativeis
+    if compativeis:
+        return maquina in compativeis
+    # Sem lista de compatibilidade explícita: o sufixo do nome pode indicar
+    # outra impressora (ex.: «@BBL A1», «@K2 Plus-all», «@Ender-3»). Só se
+    # aceita quando o sufixo é genérico ou refere a própria máquina, para não
+    # oferecer perfis de outra impressora (ex.: PLA+ da Bambu numa Creality).
+    nome = str(getattr(preset, "name", "") or "")
+    if " @" not in nome:
+        return True
+    sufixo = nome.split(" @", 1)[1].strip()
+    sufixo_base = re.sub(r"-all$", "", sufixo, flags=re.IGNORECASE).strip()
+    genericos = {"base", "system", "all", "generic"}
+    if sufixo_base.casefold() in genericos:
+        return True
+    maq_base = re.sub(r"\s+\d+(?:\.\d+)?\s+nozzle$", "", maquina, flags=re.IGNORECASE).strip()
+    return sufixo_base.casefold() == maq_base.casefold()
 
 
 def _rank_processo_orca(nome: str) -> int:
@@ -268,6 +298,33 @@ def _rank_filamento_orca(marca_id: str, nome: str, material: str) -> int:
     return len(preferencias)
 
 
+def _rank_filamento_orca_extra(nome: str, material: str) -> tuple[int, int]:
+    """Desempate: (compatibilidade específica da máquina, marca no nome).
+
+    Os perfis ``... @System`` são genéricos; um perfil explicitamente
+    compatível (ou com sufixo da própria máquina) deve ganhar-lhes. Para
+    PLA+, um perfil que começa por ``EN-PLA+``/``eSUN PLA+`` é preferível a
+    um genérico de outra marca quando ambos são específicos.
+    """
+    sufixo = nome.split(" @", 1)[1].strip() if " @" in nome else ""
+    generico = 1 if re.sub(r"-all$", "", sufixo, flags=re.IGNORECASE).strip().casefold() in (
+        "base", "system", "all", "generic", "") else 0
+    return (generico, 0 if str(material).upper() == "PLA+" and "PLA+" in nome.split(" @", 1)[0].upper() else 1)
+
+
+def _e_pla_plus_orca(nome: str, tipos: set[str]) -> bool:
+    """Perfil oficial Orca que representa PLA+ (pelo nome oficial ou pelo tipo).
+
+    Nos perfis reais do OrcaSlicer muitos PLA+ têm ``filament_type: ["PLA"]``
+    e distinguem-se apenas pelo nome do preset (ex.: ``eSUN PLA+ @K2 Plus``).
+    Usa-se só o que o perfil instalado declara; nunca se inventam nomes.
+    """
+    base = str(nome or "").split(" @", 1)[0].upper()
+    if "PLA+" in base or "PLA PLUS" in base:
+        return True
+    return any(t in ("PLA+", "PLA PLUS") for t in tipos)
+
+
 def filamento_orca(store: PresetStore, maquina: str, material: str, marca_id: str) -> str | None:
     """Filamento oficial compatível, determinístico e sem inventar PLA+."""
     material = str(material or "").strip().upper()
@@ -278,10 +335,22 @@ def filamento_orca(store: PresetStore, maquina: str, material: str, marca_id: st
         tipos = preset.raw.get("filament_type") or []
         if isinstance(tipos, str):
             tipos = [tipos]
-        if material not in {str(t).upper() for t in tipos}:
+        tipos_u = {str(t).upper() for t in tipos}
+        if material == "PLA+":
+            if not _e_pla_plus_orca(nome, tipos_u):
+                continue
+        elif material == "PLA":
+            # Um perfil explicitamente PLA+ não deve ser usado como PLA normal;
+            # o PLA normal usa os perfis PLA reais (compatíveis) do slicer.
+            if _e_pla_plus_orca(nome, tipos_u):
+                continue
+            if "PLA" not in tipos_u:
+                continue
+        elif material not in tipos_u:
             continue
-        candidatos.append((_rank_filamento_orca(marca_id, nome, material), nome))
-    return min(candidatos)[1] if candidatos else None
+        candidatos.append((_rank_filamento_orca(marca_id, nome, material),
+                           *_rank_filamento_orca_extra(nome, material), nome))
+    return min(candidatos)[-1] if candidatos else None
 
 
 def nomes_perfis(marca=None, impressora: str | None = None, bico: str = "0.4",
@@ -520,7 +589,11 @@ def listar_impressoras(marca=None, store: PresetStore | None = None) -> list[dic
                 requeridas = {round(float(h), 2) for h in _alturas_objetivo(bico)}
                 if not requeridas or not requeridas.issubset(alturas):
                     continue
-                if not all(filamento_orca(store, maquina, mat, m.id)
+                # PLA+ é um extra opcional nas marcas OrcaSlicer: a impressora
+                # continua disponível para PLA/PETG mesmo quando não há perfil
+                # oficial PLA+ compatível; nesse caso o PLA+ fica bloqueado em
+                # filamento_orca/nomes_perfis (falha fechada, nunca inventa).
+                if not all(mat == "PLA+" or filamento_orca(store, maquina, mat, m.id)
                            for mat in m.materiais_por_bico.get(bico, ())):
                     continue
                 bons.append(bico)
@@ -606,6 +679,88 @@ def info_marca(marca=None) -> dict:
     return {
         "id": m.id, "nome": m.nome, "backend": m.backend, "slicer": m.slicer_nome,
         "bicos": list(m.bicos), "bundled": m.bundled,
+    }
+
+
+def perfis_bobina(marca=None, impressora: str | None = None, bico: str = "0.4",
+                  material: str = "", marca_bobina: str | None = None) -> dict:
+    """Perfis oficiais REAIS do slicer que correspondem a uma marca de bobina.
+
+    Só de leitura: devolve nomes de perfis que existem no slicer instalado
+    (ou na cópia oficial incluída da Anycubic), filtrados por material e,
+    quando indicados, pela marca da bobina e pela compatibilidade com a
+    impressora/bico. Nunca inventa nomes nem tabelas de temperaturas: os
+    valores continuam a vir do próprio perfil.
+    """
+    m = obter_marca(marca_de_impressora(impressora, marca).id)
+    material_u = str(material or "").strip().upper()
+    bobina = str(marca_bobina or "").strip().casefold()
+    base_imp = _base_impressora(impressora) or ("Anycubic Kobra S1 Max" if m.id == "anycubic" else "")
+    maquina = f"{base_imp} {str(bico or '0.4').replace(',', '.')} nozzle" if base_imp else ""
+    # Perfis da Anycubic: o nome oficial carrega o material; quando não há
+    # cópia instalada, o seletor de cores usa o conf do slicer. Não inventar.
+    try:
+        store = criar_store(m.id)
+    except Exception as e:
+        return {"disponivel": False, "marca": m.id, "slicer": m.slicer_nome,
+                "motivo": f"Não consegui ler os perfis do {m.slicer_nome} ({type(e).__name__}).",
+                "perfis": []}
+    if store.erro_carga:
+        return {"disponivel": False, "marca": m.id, "slicer": m.slicer_nome,
+                "motivo": f"{m.slicer_nome}: {store.erro_carga}", "perfis": []}
+    encontrados: list[dict] = []
+    for nome, preset in store.presets["filament"].items():
+        if not preset.visible:
+            continue
+        if m.backend == "orca-slicer":
+            if maquina and not _compat_orca(preset, maquina):
+                continue
+            tipos = preset.raw.get("filament_type") or []
+            if isinstance(tipos, str):
+                tipos = [tipos]
+            tipos_u = {str(t).upper() for t in tipos}
+            if material_u == "PLA+" and not _e_pla_plus_orca(nome, tipos_u):
+                continue
+            if material_u == "PLA" and (_e_pla_plus_orca(nome, tipos_u) or "PLA" not in tipos_u):
+                continue
+            if material_u not in ("PLA", "PLA+", "") and material_u not in tipos_u:
+                continue
+        elif m.backend == "bambu-studio":
+            if maquina and not store.is_compatible("filament", nome, maquina):
+                continue
+            tipos = preset.raw.get("filament_type") or []
+            if isinstance(tipos, str):
+                tipos = [tipos]
+            tipos_u = {str(t).upper() for t in tipos}
+            if material_u and material_u not in tipos_u:
+                continue
+        else:
+            if material_u:
+                # Anycubic: o nome oficial inclui o material como token
+                # (``PLA``, ``PLA+``, ``PETG``, ``PLA Silk``…). Comparar por
+                # token evita que ``PLA`` apanhe ``PLA+``/``PLA-CF``.
+                base_fil = nome.split(" @", 1)[0]
+                tokens = {t for t in re.split(r"\s+", base_fil.upper()) if t}
+                if material_u not in tokens:
+                    continue
+            if maquina and " @" in nome and nome.split(" @", 1)[1].strip().casefold() != maquina.casefold():
+                continue
+        if bobina and bobina not in nome.casefold():
+            continue
+        encontrados.append({"nome": nome, "marca_perfil": str(preset.raw.get("filament_vendor") or ""),
+                            "origem": preset.source})
+    # Preferir perfis cujo nome começa pela marca da bobina, depois ordem alfabética.
+    if bobina:
+        encontrados.sort(key=lambda x: (not x["nome"].casefold().startswith(bobina), x["nome"].casefold()))
+    else:
+        encontrados.sort(key=lambda x: (not x["origem"] == "slicer-instalado", x["nome"].casefold()))
+    return {
+        "disponivel": bool(encontrados), "marca": m.id, "slicer": m.slicer_nome,
+        "impressora": base_imp, "bico_mm": str(bico or "0.4"), "material": material_u,
+        "marca_bobina": str(marca_bobina or ""),
+        "perfis": encontrados[:40], "total": len(encontrados),
+        "nota": "Nomes de perfis oficiais existentes no slicer instalado (só leitura). "
+                "A marca do perfil pode não coincidir com o fabricante da bobina; confirma no slicer.",
     }
 
 

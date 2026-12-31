@@ -1,4 +1,4 @@
-Preparar 3MF 0.7.5 — Windows portátil
+Preparar 3MF 0.8.0 — Windows portátil
 ======================================
 
 Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
@@ -10,6 +10,27 @@ acontece depois de validar o mesmo ficheiro.
 
 Podes mudar o idioma da interface no seletor do cabeçalho: Português, English
 ou Français. A escolha fica guardada para as próximas aberturas.
+
+
+NOVIDADES DA 0.8.0
+------------------
+- Tipos de peça e receitas educativas em linguagem simples: escolhes o tipo
+  (automático, escultura, vaso, caixa, funcional ou articulada), podes escrever
+  uma nota curta de contexto (até 300 caracteres) e o programa explica o que
+  muda, porquê e o compromisso.
+- Ajustes locais só para a Anycubic Kobra S1 Max; as outras impressoras e marcas
+  usam os valores oficiais do perfil.
+- Troca de slicer mais segura: o processo do autor não é copiado entre
+  famílias diferentes (Anycubic, Bambu, Orca; um 3MF Prusa sem indicação clara
+  de OrcaSlicer também não é transposto).
+- Sugestão de tipo de peça provável, só como sugestão (nunca muda a tua escolha).
+- Nota de contexto mais segura para a IA (sanitizada e delimitada como dado não
+  confiável, com proteção contra prompt injection).
+- Botão «Ver perfis do slicer» em Avançado > Bobinas e slots, só leitura.
+- PLA+ reconhecido pelo nome do perfil oficial no OrcaSlicer e oferecido no
+  planeamento das marcas Orca quando existe um perfil oficial compatível;
+  sem perfil compatível fica bloqueado e nunca se inventa um nome.
+
 
 NÃO PRECISA DE INSTALADOR NEM DE PYTHON
 ---------------------------------------
@@ -32,9 +53,11 @@ PRIMEIRA ABERTURA
    a Kobra S1 Max Combo + ACE 2 Pro como omissão (bicos 0,25/0,4/0,6 mm); a
    Bambu Lab aparece quando o Bambu Studio está instalado (bicos 0,4/0,6 mm);
    Creality, Elegoo e Voron usam o OrcaSlicer instalado (0,4/0,6 mm) e a Prusa
-   usa o OrcaSlicer com o MK4 a 0,4 mm. Só PLA e PETG; PLA+ fica bloqueado
-   nestas marcas. Escolhe a tua impressora e confirma com um clique; podes
-   mudar depois em Avançado > Máquina.
+   usa o OrcaSlicer com o MK4 a 0,4 mm. Nestas marcas há PLA, PLA+ e PETG;
+   o PLA+ só é oferecido quando existe um perfil oficial PLA+ compatível no
+   OrcaSlicer instalado (caso contrário fica bloqueado e não se inventam
+   nomes). Escolhe a tua impressora e confirma com um clique; podes mudar
+   depois em Avançado > Máquina.
 2. Preenche material, marca e cor de cada slot (na S1 Max Combo + ACE 2 Pro são
    4 slots). As cores têm seletor. Marca é opcional; "Sem bobina" deixa o slot livre.
    Em Avançado > Bobinas e slots, o botão "Ler cores do slicer" lê as cores do
@@ -191,6 +214,11 @@ IA E PRIVACIDADE
   calibração aceite são recusados; a calibração aceite prevalece sempre.
 - A aplicação nunca imprime nem envia para a impressora. O slicer da marca é aberto
   apenas na janela; fatiar e mandar imprimir são cliques teus.
+- As novidades da 0.8.0 (tipos de peça e receitas educativas, ajustes só na S1 Max,
+  bloqueio de processo entre famílias de slicer, sugestão de tipo, nota sanitizada
+  para a IA, botão «Ver perfis do slicer» e PLA+ no OrcaSlicer) mantêm as
+  proteções de segurança e foram validadas em testes automáticos; os testes manuais
+  do utilizador correram bem.
 
 LIGAÇÕES A ASSISTENTES
 ----------------------
@@ -296,9 +324,11 @@ TESTES E LIMITAÇÕES CONHECIDAS
   (0,4/0,6 mm) e Prusa MK4 (0,4 mm) foram gerados, aplicados e fatiados pelo CLI.
   Foram oferecidos apenas Creality K2/K2 Plus/K2 Pro, Elegoo Centauri/Centauri 2/
   Carbon/Carbon 2, os oito Voron single-extruder e Prusa MK4; a Prusa 0,6 mm não
-  é oferecida porque faltam as camadas 0,18/0,42 mm e PLA+ não é oferecido. A
-  aceitação visual, a impressão física e o comportamento CFS/MMU/multicor
-  continuam por validar.
+  é oferecida porque faltam as camadas 0,18/0,42 mm. O PLA+ foi ativado no
+  planeamento destas marcas: usa um perfil oficial PLA+ compatível do
+  OrcaSlicer instalado (por exemplo EN-PLA+ @K2 Plus-all, Elegoo PLA+ @ECC ou
+  eSUN PLA+ @System) e fica bloqueado se não existir. A aceitação visual, a
+  impressão física e o comportamento CFS/MMU/multicor continuam por validar.
 - O Claude Code foi instalado para teste; a configuração foi reconhecida pelo
   CLI e o MCP respondeu à sonda, mas não foi feita uma sessão real de modelo
   nem o health-check do Claude Code.
@@ -320,4 +350,4 @@ TESTES E LIMITAÇÕES CONHECIDAS
 - O browser usado como janela é um componente do sistema; no Windows é o Edge
   já incluído. No Linux é preciso haver Firefox/Chromium (ver LEIA-ME-Linux).
 
-Versão 0.7.5 — ver HANDOFF.md e estado.md para o registo de testes e escritas.
+Versão 0.8.0 — ver HANDOFF.md e estado.md para o registo de testes e escritas.

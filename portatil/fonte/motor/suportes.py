@@ -696,6 +696,7 @@ def diagnosticar_suportes(caminho: str, bico: str = "0.4", objetivo: str = "func
         "garantia": False,
         "aviso": "Sugestão baseada em geometria e, quando executada, em fatiamento real local com os perfis oficiais. "
                  "Não é garantia de impressão, de remoção de suportes nem de encaixe; valida no slicer e fisicamente.",
+        "sugestao_tipo": _sugerir_tipo_suportes(med, path),
         "avisos": [
             {"codigo": "sugestao-nao-garantia", "nivel": "info",
              "mensagem": "A recomendação é uma sugestão de engenharia; confirma sempre a orientação, os suportes e a primeira camada no slicer."},
@@ -703,6 +704,29 @@ def diagnosticar_suportes(caminho: str, bico: str = "0.4", objetivo: str = "func
                "mensagem": "A malha tem volume assinado negativo (normais invertidas). O diagnóstico usa a orientação corrigida em memória; o ficheiro original não foi alterado."}]
              if normais_invertidas else []),
     }
+
+
+def _sugerir_tipo_suportes(med: dict, caminho) -> dict:
+    """Sugestão geométrica do tipo provável para o diagnóstico (informativa)."""
+    try:
+        from .tipos_peca import sugerir_tipo_provavel
+
+        comp = None
+        try:
+            malha, _ = ler_malha(caminho)
+            from .malha import validar_malha
+
+            val = validar_malha(malha)
+            comp = val.get("componentes") if val.get("valida") else None
+        except ErroPreparacao:
+            comp = None
+        return sugerir_tipo_provavel(med, componentes=comp)
+    except Exception:
+        from .tipos_peca import explicacao_sugestao_tipo
+
+        return {"disponivel": False, "tipo": None, "tipo_provavel": None,
+                "confianca": "indeterminada", "motivo": explicacao_sugestao_tipo(None)["porque"],
+                "explicacao": explicacao_sugestao_tipo(None), "metricas": {}}
 
 
 # ---- fatiamento real: variantes de suporte e orientação -------------------

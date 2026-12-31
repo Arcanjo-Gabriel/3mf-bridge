@@ -186,6 +186,7 @@ def aplicar_ia_ao_plano(plano: dict, ia: dict) -> dict:
                     item["motivo_ia"] = "; ".join(dict.fromkeys(razoes))[:1200]
                     item["parametro_ia"] = True
                     item["origem"] = "ia_validada"
+                    item["origem_uniforme"] = "ia_validada"
         plano["diff"] = diff
         intern["config_final"] = cfg
         intern["config_antes_ia"] = cfg_antes_ia
@@ -270,34 +271,42 @@ def aplicar_ia_ao_plano(plano: dict, ia: dict) -> dict:
             alterado = not _mesmo(valor_ex, oficial_ex)
             if alterado:
                 if k in motivos_chave:
-                    origem = "IA (validada pelo código)"
+                    origem = "ia_validada"
                 elif ln.get("origem") == "calibracao_usuario":
-                    origem = "calibração aceite do utilizador"
+                    origem = "calibracao_bobina"
+                elif ln.get("origem") == "regra_receita":
+                    origem = "regra_receita"
                 else:
-                    origem = "estimativa para testar"
+                    origem = "perfil_oficial"
                 motivo = ln.get("motivo") or ""
                 if k in motivos_chave:
                     motivo = (motivo + " IA: " if motivo else "") + "; ".join(dict.fromkeys(motivos_chave[k]))
                 alteracoes.append({
                     "chave": k, "rotulo": ln.get("rotulo"), "de": oficial_ex, "para": valor_ex,
                     "unidade": ln.get("unidade"), "motivo": motivo[:1500], "origem": origem,
+                    "origem_uniforme": origem,
                     **({"parametro_ia": True} if k in motivos_chave else {}),
                 })
             else:
                 mantidas.append({"chave": k, "rotulo": ln.get("rotulo"), "valor": valor_ex, "unidade": ln.get("unidade"),
-                                 **({"origem": "calibracao_usuario"} if ln.get("origem") == "calibracao_usuario" else {})})
+                                 "origem": ("calibracao_bobina" if ln.get("origem") == "calibracao_usuario"
+                                            else ("regra_receita" if ln.get("origem") == "regra_receita" else "perfil_oficial")),
+                                 "origem_uniforme": ("calibracao_bobina" if ln.get("origem") == "calibracao_usuario"
+                                                     else ("regra_receita" if ln.get("origem") == "regra_receita" else "perfil_oficial"))})
         if "filament_type" in overrides and str(overrides.get("filament_type")) != "":
             # PLA+ 0.25 calibrado: o tipo real da bobina é uma alteração relevante.
             antigo_ft = (rec.get("limites_filamento") or {}).get("material_base") or "PLA"
             if str(overrides["filament_type"]).upper() != str(antigo_ft).upper():
                 alteracoes.append({"chave": "filament_type", "rotulo": "Tipo de filamento", "de": antigo_ft,
-                                   "para": overrides["filament_type"], "unidade": "", "origem": "calibração aceite do utilizador",
+                                   "para": overrides["filament_type"], "unidade": "", "origem": "calibracao_bobina",
+                                   "origem_uniforme": "calibracao_bobina",
                                    "motivo": "O tipo de filamento passa a refletir o material real da bobina calibrada."})
         # Garantir que o par mesa/1.ª camada aparece no diff quando a IA os separa.
         if "textured_plate_temp_initial_layer" in overrides and not _mesmo(overrides["textured_plate_temp_initial_layer"], overrides.get(chave_mesa)):
             alteracoes.append({"chave": "textured_plate_temp_initial_layer", "rotulo": "Mesa — 1.ª camada",
                                "de": "igual à mesa", "para": overrides["textured_plate_temp_initial_layer"], "unidade": "°C",
-                               "motivo": "A IA separou a temperatura da mesa na 1.ª camada; confirma no Slicer.", "origem": "IA (validada pelo código)"})
+                               "motivo": "A IA separou a temperatura da mesa na 1.ª camada; confirma no Slicer.", "origem": "ia_validada",
+                               "origem_uniforme": "ia_validada"})
         plano["diff"] = {"tipo": "stl: novo projeto oficial da impressora selecionada; não existe configuração de autor para preservar",
                          "alteracoes": alteracoes, "removidas": [], "mantidas": mantidas,
                          "contagem": {"alteradas": len(alteracoes), "adicionadas": 0, "removidas": 0, "mantidas": len(mantidas)}}
@@ -316,4 +325,17 @@ def aplicar_ia_ao_plano(plano: dict, ia: dict) -> dict:
     plano["ia_sugestoes"] = copy.deepcopy(ia.get("ajustes") or {})
     plano["ia_motivos"] = copy.deepcopy(ia.get("motivos") or {})
     _acrescentar_avisos(plano, ia, ignorados, mudancas)
+    # Lote 2: origem uniforme + explicação educativa em todas as listas.
+    try:
+        from motor.receitas import anotar_diff
+
+        origen_ia = set()
+        for lista in ("alteracoes", "adicionadas"):
+            for item in (plano.get("diff") or {}).get(lista) or []:
+                if isinstance(item, dict) and (item.get("parametro_ia") or item.get("origem") == "ia_validada"):
+                    origen_ia.add(item.get("chave"))
+        origens = {ch: "ia_validada" for ch in origen_ia if ch}
+        anotar_diff(plano["diff"], origens, padrao="perfil_oficial")
+    except Exception:
+        pass
     return plano

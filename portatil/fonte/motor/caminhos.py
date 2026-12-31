@@ -1,6 +1,6 @@
 """Caminhos da aplicação portátil.
 
-Regras desta versão 0.7.5:
+Regras desta versão 0.8.0:
 
 - Windows: dados ao lado do ``Preparar3MF.exe`` (ou do MCP, que fica na mesma
   pasta). Nada é escrito em ``%APPDATA%``, ``%LOCALAPPDATA%`` ou ``%TEMP%``

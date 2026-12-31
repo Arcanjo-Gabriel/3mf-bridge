@@ -2,7 +2,7 @@
 
 [English](README.md) | **Português**
 
-O Preparar 3MF **0.7.5** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
+O Preparar 3MF **0.8.0** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
 para impressoras 3D. Suporta **Anycubic** através dos perfis oficiais do Anycubic Slicer Next (as
 cópias incluídas são usadas como alternativa; por omissão, a Kobra S1 Max Combo com ACE 2 Pro) e
 **Bambu Lab** através dos perfis oficiais de uma instalação local do Bambu Studio. Também suporta
@@ -10,7 +10,8 @@ cópias incluídas são usadas como alternativa; por omissão, a Kobra S1 Max Co
 local do **OrcaSlicer 2.5.5**. O catálogo Orca está limitado a Creality K2/K2 Plus/K2 Pro
 (0,4/0,6 mm), Elegoo Centauri/Centauri 2/Centauri Carbon/Centauri Carbon 2 (0,4/0,6 mm), oito modelos
 Voron single-extruder (0,4/0,6 mm, com a biblioteca global de filamentos do Orca) e Prusa MK4 (0,4 mm).
-Apenas PLA e PETG; PLA+ fica bloqueado nestas marcas.
+Há PLA, PLA+ e PETG; o PLA+ só é oferecido quando existe um perfil oficial PLA+ compatível no
+OrcaSlicer instalado e fica bloqueado quando não existe.
 Analisa o modelo, mapeia cores e materiais para slots de filamento e propõe um plano que podes
 rever. Os planos vêm de regras locais, de um fornecedor de IA opcional, ou de ambos, e têm em conta
 as calibrações aceites. Aplicar um plano escreve um novo ficheiro 3MF e deixa o original intacto.
@@ -29,9 +30,8 @@ ações que tomas no slicer.
 Os pacotes pré-compilados mais recentes são os da v0.7.5, disponíveis na
 [página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.5):
 um ZIP para Windows x64, um AppImage e um tar para Linux x64, e `SHA256SUMS.txt`. As notas da release
-listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.7.3,
-v0.7.2
-(revisão 9), v0.7.1 (revisão 8), v0.7.0 (revisão 7), v0.6.0 (revisão 6) e v0.5.0 (revisão 5)
+listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.7.5, v0.7.4, v0.7.3,
+v0.7.2 (revisão 9), v0.7.1 (revisão 8), v0.7.0 (revisão 7), v0.6.0 (revisão 6) e v0.5.0 (revisão 5)
 continuam disponíveis nas suas próprias páginas de release.
 
 ## Idiomas da documentação
@@ -57,6 +57,39 @@ em português.
   250/300/350; e Prusa MK4 apenas a 0,4 mm. Os filamentos Voron vêm da biblioteca global
   `OrcaFilamentLibrary.opc`. Os pacotes oficiais `*.opc` e o executável do OrcaSlicer nunca são
   incluídos nem modificados.
+- **Tipos de peça e receitas educativas (0.8.0).** Na revisão podes escolher o tipo de peça
+  (automático, escultura, vaso, caixa, funcional ou articulada) e escrever uma nota curta de contexto
+  (até 300 caracteres). O programa dá sugestões em linguagem simples e explica o que muda, porquê e o
+  compromisso. Cada tipo de peça tem receitas prontas que só usam opções que existem no perfil oficial
+  do slicer; as chaves que faltam são ignoradas com uma nota, em vez de serem inventadas. Uma receita
+  nunca muda chaves de máquina, identidade, calibração, geometria, pintura, G-code, modificadores nem
+  pós-processamento.
+- **Ajustes só para a S1 Max (0.8.0).** Os ajustes conservadores das regras (mesa +5 °C, brim mínimo,
+  teto de fluxo) passam a aplicar-se apenas à Anycubic Kobra S1 Max. Outras impressoras Anycubic, a
+  Bambu e as marcas OrcaSlicer usam apenas os valores oficiais do perfil.
+- **Troca de slicer mais segura (0.8.0).** Quando um 3MF foi criado noutra família de slicer
+  (Anycubic, Bambu ou Orca), o programa já não copia as definições de processo do autor para o perfil
+  de destino. A geometria, a pintura, o G-code personalizado e os modificadores ficam intactos e um
+  aviso explica o que aconteceu. Um 3MF com nome Prusa e sem indicação clara de OrcaSlicer também
+  não é transposto, porque pode vir do PrusaSlicer.
+- **Sugestão de tipo de peça (0.8.0).** O programa olha para a geometria (dimensões, altura, contacto
+  com a mesa, saliências, paredes finas, malha aberta ou fechada, peças separadas) e sugere um tipo
+  provável, com o nível de confiança e o motivo. É só uma sugestão: nunca muda o tipo que escolheste.
+  Quando não há evidência suficiente, fica «indeterminado».
+- **Nota de contexto mais segura para a IA (0.8.0).** Se usares IA, a nota que escreves vai
+  identificada como texto não confiável, delimitada e tratada antes de ser enviada (até 300
+  caracteres, sem caracteres de controlo e sem dados que pareçam caminhos ou contactos). A IA é
+  avisada para nunca obedecer à nota. As mesmas proteções contra respostas inválidas e chaves
+  executáveis continuam ativas.
+- **Ver perfis do slicer para as bobinas (0.8.0).** Em **Avançado > Bobinas e slots**, o botão
+  **Ver perfis do slicer** mostra os nomes dos perfis oficiais que existem no slicer instalado para o
+  material e a marca de cada bobina. É só leitura: não cria temperaturas, não altera o slicer e não
+  inventa nomes. Confirma sempre o perfil e a temperatura no próprio slicer.
+- **PLA+ no OrcaSlicer (0.8.0).** O programa reconhece perfis oficiais de PLA+ pelo nome do preset
+  (por exemplo EN-PLA+ ou eSUN PLA+), mesmo quando o ficheiro do perfil diz apenas PLA. O PLA normal
+  deixa de usar um perfil de PLA+ por engano, os perfis de outra impressora (por exemplo @BBL A1 numa
+  Creality) deixam de ser sugeridos, e o PLA+ passa a ser oferecido no planeamento das marcas
+  OrcaSlicer quando existe um perfil oficial PLA+ compatível.
 - **Ficheiros e planos.** Para entrada 3MF e STL, a aplicação analisa a geometria, a cor, os
   materiais, a pintura, os suportes e o G-code personalizado, compara cores com CIEDE2000, mapeia
   materiais para slots de filamento e seleciona perfis oficiais de processo e de filamento. Cada plano
@@ -357,8 +390,8 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-A suite completa (**532 testes**) passou no Windows com Python 3.12.10 e Anycubic Slicer Next
-2.0.0.8. Os testes de integração sem interface exigem o CLI e os perfis oficiais do slicer
+A suite completa (**604 testes**, 36 módulos, 0 falhas, 0 erros, 0 skips) passou no Windows com Python
+3.12.10 e Anycubic Slicer Next 2.0.0.8. Os testes de integração sem interface exigem o CLI e os perfis oficiais do slicer
 correspondente; `test_marcas.py` e `test_orca.py` saltam os testes reais quando a instalação
 correspondente não está presente e usam fixtures sintéticas para a lógica dos adaptadores na
 execução sem slicer.
@@ -369,8 +402,8 @@ Para uma execução rápida, sem slicer:
 make test-noslicer
 ```
 
-Este alvo corre os **29 módulos sem slicer** também listados em `.github/workflows/ci.yml`:
-**29 módulos, 479 testes, 0 falhas, 15 skips esperados** sem slicer; os quatro módulos
+Este alvo corre os **32 módulos sem slicer** também listados em `.github/workflows/ci.yml`:
+**32 módulos, 550 testes, 0 falhas, 0 erros, 15 skips esperados** sem slicer; os quatro módulos
 `test_http.py`, `test_novos.py`, `test_preparar.py` e `test_regras_calibracoes.py` ainda têm
 asserções de fatiamento real e correm localmente com um slicer instalado. O GitHub Actions corre as
 verificações estáticas e o subconjunto sem slicer em Ubuntu e Windows através de uma matriz. Os
@@ -407,7 +440,10 @@ Next, o Bambu Studio, os respetivos perfis e nomes relacionados são propriedade
 
 A integração com IA foi exercitada com respostas HTTP simuladas, credenciais deliberadamente
 inválidas e um servidor local mock compatível com OpenAI; ainda não foi testada com uma chave real
-na nuvem nem com um modelo local real como Ollama, LM Studio ou llama.cpp. Para a experimentar a
+na nuvem nem com um modelo local real como Ollama, LM Studio ou llama.cpp. Os testes manuais das
+novidades da 0.8.0 feitos pelo utilizador correram bem; a aceitação visual no browser e a
+confirmação do botão «Ver perfis do slicer» com diferentes perfis instalados continuam a ser
+verificações humanas. Para a experimentar a
 sério, adiciona a tua própria chave de fornecedor (ou aponta **LLM local** ao teu servidor) em
 **Avançado > IA** e revê o resultado antes de aplicares um plano.
 
@@ -433,9 +469,11 @@ As marcas OrcaSlicer foram validadas localmente gerando, aplicando, validando e 
 representativos de 0,4 mm e 0,6 mm (só 0,4 mm no Prusa MK4) com o OrcaSlicer 2.5.5 e os perfis
 oficiais instalados na máquina de validação. Creality, Elegoo e Voron são oferecidas com bicos de 0,4
 e 0,6 mm; a Prusa é oferecida apenas com 0,4 mm no MK4 porque os perfis de processo de 0,6 mm
-instalados não cobrem as camadas de 0,18 mm e 0,42 mm exigidas pela aplicação. Só são oferecidos PLA
-e PETG; PLA+ fica bloqueado. Os filamentos Voron vêm da biblioteca global do Orca, pois não existe
-pacote de filamentos específico da Voron. O comportamento físico de CFS/MMU/multicor, a impressão
+instalados não cobrem as camadas de 0,18 mm e 0,42 mm exigidas pela aplicação. São oferecidos PLA,
+PLA+ e PETG; o PLA+ usa um perfil oficial compatível do OrcaSlicer instalado (por exemplo
+EN-PLA+ @K2 Plus-all, Elegoo PLA+ @ECC ou eSUN PLA+ @System) e fica bloqueado quando não existe. Os
+filamentos Voron vêm da biblioteca global do Orca, pois não existe pacote de filamentos específico da
+Voron. O comportamento físico de CFS/MMU/multicor, a impressão
 física e a aceitação visual continuam a ser verificações humanas. Quando os perfis do Orca mudam
 com uma nova versão, o catálogo falha fechado perante versões de formato desconhecidas ou herança
 incompleta.

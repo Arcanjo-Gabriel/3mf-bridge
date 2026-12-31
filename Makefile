@@ -9,7 +9,7 @@ static:
 	node --check $(FONTE)/recursos/web/divisao_numeros.js
 	node --check $(FONTE)/recursos/web/app.js
 
-# Full integration suite. Requires Anycubic Slicer Next 2.0.0.7 (CLI headless),
+# Full integration suite. Requires Anycubic Slicer Next 2.0.0.8 (CLI headless),
 # optionally Bambu Studio 02.09.02.65 for the Bambu tests, mcp, and the bundled
 # Anycubic profile/reference resources. Bambu tests skip without Bambu Studio.
 test:
@@ -17,7 +17,7 @@ test:
 
 # Fast CI subset that does not call either slicer CLI.
 test-noslicer:
-	cd $(FONTE) && set -e; for pattern in test_cores_slicer_074.py test_ui_074.py test_ia.py test_motor.py test_mcp.py test_portatil.py test_idiomas.py test_marcas.py test_orca.py test_divisao_suportes.py test_fase5.py test_abrir.py test_ambiente.py test_concorrencia_071.py test_correcoes_071.py test_d8_071.py test_f7_071.py test_ligacoes_d7_071.py test_motor_p2_071.py test_refatoracao_f2_071.py test_servidor_p2_071.py test_ui_071.py test_janela_073.py test_ui_073.py test_seguranca_integridade_lote1.py test_slicers_cores_lote2a.py test_suportes_divisao_lote2b.py test_ia_migracao_lote3a.py test_lote3b_seguranca.py; do \
+	cd $(FONTE) && set -e; for pattern in test_cores_slicer_074.py test_ui_074.py test_ia.py test_motor.py test_mcp.py test_portatil.py test_idiomas.py test_marcas.py test_orca.py test_divisao_suportes.py test_fase5.py test_abrir.py test_ambiente.py test_concorrencia_071.py test_correcoes_071.py test_d8_071.py test_f7_071.py test_ligacoes_d7_071.py test_motor_p2_071.py test_refatoracao_f2_071.py test_servidor_p2_071.py test_ui_071.py test_janela_073.py test_ui_073.py test_seguranca_integridade_lote1.py test_slicers_cores_lote2a.py test_suportes_divisao_lote2b.py test_ia_migracao_lote3a.py test_lote3b_seguranca.py test_tipo_peca_lote1.py test_receitas_lote2.py test_lote3_alargado.py; do \
 		PREPARAR3MF_IGNORAR_SLICER=1 $(PYTHON) -m unittest discover -s testes -p "$$pattern"; \
 	done
 

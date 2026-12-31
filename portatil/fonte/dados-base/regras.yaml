@@ -1,4 +1,4 @@
-# Regras editáveis do DSH Preparar 3MF.
+﻿# Regras editáveis do DSH Preparar 3MF.
 # Depois de guardar, a próxima análise/proposta usa estes valores (não é preciso reiniciar).
 # Os perfis oficiais continuam a vir do Slicer Next. Os ajustes abaixo são estimativas explícitas.
 
@@ -18,6 +18,12 @@ materiais:
 
 stl:
   ajustes:
+    # Ajustes locais conservadores desenhados para uma única impressora.
+    # Só se aplicam quando o identificador base do perfil de destino for
+    # exatamente igual a um destes nomes (nunca qualquer Anycubic nem a S1
+    # não-Max). Fora dessa lista, valem apenas os valores oficiais do perfil.
+    impressoras:
+      - Anycubic Kobra S1 Max
     # Margem de temperatura da mesa texturizada para o ambiente frio referido (~17 °C).
     acrescimo_mesa_c: 5
     mesa_maxima_c: 85
@@ -131,3 +137,102 @@ ia:
   enchimento_min_pct: 5
   enchimento_max_pct: 60
   brim_max_mm: 20
+
+# Receitas determinísticas por tipo de peça (Lote 2). Cada valor é uma
+# proposta limitada pelo perfil oficial de destino; a chave só é aplicada se
+# existir no perfil e o valor for aceite por esse slicer. Ordem de precedência:
+# perfil oficial -> regra_receita -> calibração aceite da bobina -> IA validada.
+receitas:
+  # Valores comuns aos tipos de peça. "camada_fracao_bico" é o teto de camada
+  # em função do bico quando não há um intervalo explícito mais restrito.
+  escultura:
+    camada_mm: {0.25: 0.08, 0.4: 0.12, 0.6: 0.18}
+    paredes: 3
+    paredes_min: 2
+    topo: 4
+    fundo: 3
+    preenchimento_pct: 12
+    padrao_preenchimento: [gyroid]
+    velocidade_parede_externa_pct: 75
+    velocidade_parede_interna_pct: 85
+    velocidade_primeira_camada_pct: 80
+    arrefecimento_pla_pct: 100
+    costura: [back, aligned]
+    brim_pct_base_max: 8
+    brim_mm: 5
+    suportes_saliências_pct: 2.0
+    suportes: [tree(auto)]
+    coisas: "Camada fina para a superfície ficar suave; paredes e topo dão rigidez sem desperdiçar filamento."
+  vaso:
+    camada_mm: {0.25: 0.10, 0.4: 0.20, 0.6: 0.30}
+    paredes: 2
+    paredes_min: 1
+    topo: 3
+    fundo: 2
+    preenchimento_pct: 0
+    paredes_alvo: 2
+    paredes_alvo_min: 1
+    padrao_preenchimento: [gyroid]
+    costura: [aligned]
+    velocidade_parede_externa_pct: 80
+    arrefecimento_pla_pct: 100
+    brim_pct_base_max: 0
+    espiral_espessura_pct_base: 60
+    espiral_altura_min_mm: 20
+    espiral_saliências_pct_max: 0.1
+    espiral_contacto_pct_base_min: 12
+    espiral_espessura_max_mm: 2.5
+    coisas: "Paredes finas e sem preenchimento para a peça ser leve e oca; o modo espiral só é ativado quando a forma o permite."
+  caixa:
+    camada_mm: {0.25: 0.14, 0.4: 0.20, 0.6: 0.28}
+    paredes: 3
+    paredes_min: 2
+    topo: 4
+    fundo: 3
+    preenchimento_pct: 18
+    padrao_preenchimento: [grid, gyroid]
+    velocidade_parede_externa_pct: 85
+    velocidade_parede_interna_pct: 90
+    velocidade_primeira_camada_pct: 100
+    costura: [back]
+    brim_pct_base_max: 0
+    pe_elefante_mm: 0.15
+    suportes: [0]
+    coisas: "Camada média, paredes e topo reforçados dão uma caixa firme que fecha bem e resiste ao uso."
+  funcional:
+    camada_mm: {0.25: 0.14, 0.4: 0.20, 0.6: 0.28}
+    paredes: 4
+    paredes_min: 4
+    topo: 5
+    fundo: 4
+    preenchimento_pct: 30
+    padrao_preenchimento: [gyroid, cubic]
+    velocidade_parede_externa_pct: 70
+    velocidade_parede_interna_pct: 80
+    velocidade_primeira_camada_pct: 100
+    costura: [back, aligned]
+    brim_pct_base_max: 0
+    suportes_saliências_pct: 5.0
+    suportes: [tree(auto)]
+    coisas: "Mais paredes e preenchimento tornam a peça rígida; velocidade moderada melhora a adesão entre camadas."
+  articulada:
+    camada_mm: {0.25: 0.08, 0.4: 0.16, 0.6: 0.24}
+    paredes: 3
+    paredes_min: 2
+    topo: 4
+    fundo: 3
+    preenchimento_pct: 12
+    padrao_preenchimento: [gyroid]
+    velocidade_parede_externa_pct: 65
+    velocidade_parede_interna_pct: 75
+    velocidade_primeira_camada_pct: 90
+    arrefecimento_pla_pct: 100
+    costura: [back]
+    brim_pct_base_max: 0
+    suportes: [0]
+    saliencias_aviso_pct: 5.0
+    coisas: "Camada fina, arrefecimento alto e suportes desligados reduzem o risco de as juntas móveis ficarem coladas."
+  # Regras gerais de segurança das receitas (sem números mágicos no código).
+  regras_gerais:
+    # Percentagem do bico usada como teto absoluto de altura de camada.
+    camada_max_pct_bico: 70

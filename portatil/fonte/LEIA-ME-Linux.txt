@@ -1,4 +1,4 @@
-Preparar 3MF 0.7.5 — Linux (AppImage)
+Preparar 3MF 0.8.0 — Linux (AppImage)
 =====================================
 
 Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
@@ -11,9 +11,30 @@ mesmo ficheiro.
 Podes mudar o idioma da interface no seletor do cabeçalho: Português, English
 ou Français. A escolha fica guardada para as próximas aberturas.
 
+
+NOVIDADES DA 0.8.0
+------------------
+- Tipos de peça e receitas educativas em linguagem simples: escolhes o tipo
+  (automático, escultura, vaso, caixa, funcional ou articulada), podes escrever
+  uma nota curta de contexto (até 300 caracteres) e o programa explica o que
+  muda, porquê e o compromisso.
+- Ajustes locais só para a Anycubic Kobra S1 Max; as outras impressoras e marcas
+  usam os valores oficiais do perfil.
+- Troca de slicer mais segura: o processo do autor não é copiado entre
+  famílias diferentes (Anycubic, Bambu, Orca; um 3MF Prusa sem indicação clara
+  de OrcaSlicer também não é transposto).
+- Sugestão de tipo de peça provável, só como sugestão (nunca muda a tua escolha).
+- Nota de contexto mais segura para a IA (sanitizada e delimitada como dado não
+  confiável, com proteção contra prompt injection).
+- Botão «Ver perfis do slicer» em Avançado > Bobinas e slots, só leitura.
+- PLA+ reconhecido pelo nome do perfil oficial no OrcaSlicer e oferecido no
+  planeamento das marcas Orca quando existe um perfil oficial compatível;
+  sem perfil compatível fica bloqueado e nunca se inventa um nome.
+
+
 FICHEIROS
 ---------
-- Preparar3MF-0.7.5-x86_64.AppImage — a aplicação.
+- Preparar3MF-0.8.0-x86_64.AppImage — a aplicação.
 - Preparar3MF-MCP — executável de consola para o servidor MCP (faz parte da
   aplicação; não é preciso abri-lo à mão).
 - _internal_mcp/ — runtime do executável MCP; tem de ficar ao lado dele.
@@ -45,7 +66,8 @@ Kobra S1 Max Combo + ACE 2 Pro como omissão (bicos 0,25/0,4/0,6 mm); a Bambu La
 aparece quando o Bambu Studio está instalado (perfis oficiais lidos do
 computador, sem redistribuição; bicos 0,4/0,6 mm). Creality, Elegoo e Voron usam
 o OrcaSlicer instalado (0,4/0,6 mm) e a Prusa usa o OrcaSlicer com o MK4 a
-0,4 mm; só PLA e PETG, com PLA+ bloqueado nestas marcas. Depois pede material, marca e cor de cada
+0,4 mm; nestas marcas há PLA, PLA+ e PETG, e o PLA+ só é oferecido quando existe
+um perfil oficial compatível no OrcaSlicer instalado. Depois pede material, marca e cor de cada
 slot (seletor de cor). A IA é opcional: escolhe um fornecedor na nuvem (com
 chave) ou um LLM local (sem chave), indica o modelo (e a URL, no local) e clica
 Testar; podes saltar e usar só as regras. Sem chave não há chamada de rede.
@@ -259,9 +281,16 @@ LIMITAÇÕES DESTA ENTREGA
 - O suporte Orca foi validado localmente no Windows com o OrcaSlicer 2.5.5
   (Creality K2 Plus, Elegoo Centauri Carbon e Voron 2.4 350 a 0,4/0,6 mm;
   Prusa MK4 a 0,4 mm) através do CLI. O catálogo limita-se aos modelos
-  validados; a Prusa 0,6 mm e PLA+ não são oferecidos. A janela do OrcaSlicer,
-  a impressão física e o comportamento CFS/MMU/multicor continuam por validar.
+  validados; a Prusa 0,6 mm não é oferecida. O PLA+ foi ativado no planeamento
+  destas marcas com um perfil oficial PLA+ compatível do OrcaSlicer instalado
+  e fica bloqueado se não existir. A janela do OrcaSlicer, a impressão física e
+  o comportamento CFS/MMU/multicor continuam por validar.
 - O browser é um componente do sistema; o instalador não traz nenhum.
+- As novidades da 0.8.0 (tipos de peça e receitas educativas, ajustes só na S1 Max,
+  bloqueio de processo entre famílias de slicer, sugestão de tipo, nota sanitizada
+  para a IA, botão «Ver perfis do slicer» e PLA+ no OrcaSlicer) mantêm as
+  proteções de segurança e foram validadas em testes automáticos; os testes manuais
+  do utilizador correram bem.
 - Em Avançado > Bobinas e slots, o botão "Ler cores do slicer" lê as cores do
   slicer instalado para a máquina e o bico escolhidos e só preenche o rascunho:
   a leitura é manual e só fica guardada depois de clicares em "Guardar slots".
@@ -269,4 +298,4 @@ LIMITAÇÕES DESTA ENTREGA
   token de confirmação fica em memória/cookie. O backup/rollback da migração
   inclui uma cópia protegida de um cofre existente sem expor o conteúdo.
 
-Versão 0.7.5 — ver HANDOFF.md e estado.md para evidências e testes.
+Versão 0.8.0 — ver HANDOFF.md e estado.md para evidências e testes.

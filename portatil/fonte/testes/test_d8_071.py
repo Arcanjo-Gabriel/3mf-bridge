@@ -113,7 +113,9 @@ class ListagemPlanos(_BaseD8):
         self.assertEqual(plano1, {
             "plano_id": PID1, "criado_em": "2026-12-28T10:00:00+00:00",
             "atualizado_em": "2026-12-28T10:01:00+00:00", "tipo": "stl",
-            "objetivo": "equilibrado", "bico_mm": "0.4", "marca": "Anycubic", "marca_id": "anycubic",
+            "objetivo": "equilibrado", "bico_mm": "0.4",
+            "tipo_peca": "auto", "nota_utilizador": "",
+            "marca": "Anycubic", "marca_id": "anycubic",
             "nome_ficheiro": "cubo-estrela.stl", "pode_aplicar": True, "ia": "ok",
             "aplicado": True, "validado": True, "aberto": True,
         })
@@ -121,6 +123,7 @@ class ListagemPlanos(_BaseD8):
         self.assertEqual(plano2, {
             "plano_id": PID2, "criado_em": "2026-12-28T11:00:00+00:00",
             "atualizado_em": None, "tipo": "3mf", "objetivo": "funcional", "bico_mm": "0.6",
+            "tipo_peca": "auto", "nota_utilizador": "",
             "marca": "Anycubic", "marca_id": "anycubic", "nome_ficheiro": "caixa-azul.3mf",
             "pode_aplicar": False, "ia": None, "aplicado": False, "validado": False, "aberto": False,
         })

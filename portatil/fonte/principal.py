@@ -1,4 +1,4 @@
-"""Entrada do Preparar 3MF 0.7.5 (janela + servidor local).
+"""Entrada do Preparar 3MF 0.8.0 (janela + servidor local).
 
 Duplo clique: garante os dados ao lado do programa, migra os dados antigos na
 primeira abertura, arranca o servidor em 127.0.0.1 e abre a janela no browser

@@ -83,7 +83,7 @@ def _pacote(destino: Path, registos: list[bytes], versao: int = 2) -> None:
     destino.write_bytes(b"ZCRO" + struct.pack("<IQI", versao, len(corpo), 0) + corpo)
 
 
-def _perfis_sinteticos(raiz: Path) -> Path:
+def _perfis_sinteticos(raiz: Path, *, com_pla_plus: bool = True) -> Path:
     perfis = raiz / "profiles"
     perfis.mkdir()
     maquinas = [
@@ -130,7 +130,8 @@ def _perfis_sinteticos(raiz: Path) -> Path:
         inherits="proc_base",
     ))
     filamentos = []
-    for material in ("PLA", "PETG", "PLA+"):
+    materiais = ("PLA", "PETG", "PLA+") if com_pla_plus else ("PLA", "PETG")
+    for material in materiais:
         base = f"fil_base_{material}"
         filamentos.append(_registo(base, f"filament/{base}.json", {
             "filament_type": [material],
@@ -138,6 +139,52 @@ def _perfis_sinteticos(raiz: Path) -> Path:
         }, visivel=False))
         nome = f"Teste {material} @Teste"
         filamentos.append(_registo(nome, f"filament/{nome}.json", {}, inherits=base))
+    _pacote(perfis / "Creality.opc", maquinas + processos + filamentos)
+    return perfis
+
+
+def _pacote_pla_plus_por_nome(raiz: Path) -> Path:
+    """Mini pacote com um PLA+ oficial só pelo nome (filament_type: PLA)."""
+    perfis = _perfis_sinteticos(raiz, com_pla_plus=False)
+    maquinas = [
+        _registo("marca_base", "machine/marca_base.json", {
+            "printer_model": "Marca Teste", "printer_notes": "PRINTER_MODEL_TESTE\nMK",
+            "nozzle_diameter": [0.4], "default_print_profile": "0.20mm Standard @Marca Teste 0.4 nozzle",
+            "default_filament_profile": ["Teste PLA @Teste"],
+        }, visivel=False),
+    ]
+    for bico in ("0.4", "0.6"):
+        maquinas.append(_registo(
+            f"Marca Teste {bico} nozzle", f"machine/Marca Teste {bico} nozzle.json",
+            {"nozzle_diameter": [float(bico)]}, inherits="marca_base"))
+    base_proc = {"layer_height": 0.2, "print_sequence": 1,
+                 "compatible_printers": ["Marca Teste 0.4 nozzle", "Marca Teste 0.6 nozzle"]}
+    processos = [_registo("proc_base", "process/proc_base.json", base_proc, visivel=False)]
+    for bico, itens in {"0.4": [("0.20mm Standard", 0.2), ("0.12mm Fine", 0.12), ("0.28mm Draft", 0.28)],
+                        "0.6": [("0.30mm Standard", 0.3), ("0.18mm Fine", 0.18), ("0.42mm Draft", 0.42)]}.items():
+        for rotulo, altura in itens:
+            nome = f"{rotulo} @Marca Teste {bico} nozzle"
+            processos.append(_registo(nome, f"process/{nome}.json",
+                                      {"layer_height": altura,
+                                       "compatible_printers_condition": f"nozzle_diameter[0]=={bico}"},
+                                      inherits="proc_base"))
+    filamentos = []
+    for material, tipo in (("PLA", "PLA"), ("PETG", "PETG"), ("PLA+", "PLA")):
+        base = f"fil_base_{material}"
+        filamentos.append(_registo(base, f"filament/{base}.json", {
+            "filament_type": [tipo],
+            "compatible_printers": ["Marca Teste 0.4 nozzle", "Marca Teste 0.6 nozzle"],
+        }, visivel=False))
+        nome = f"Teste {material} @Teste"
+        filamentos.append(_registo(nome, f"filament/{nome}.json", {}, inherits=base))
+    # PLA+ real do sistema (outra marca, sem lista de compatibilidade) e uma
+    # variante de outra impressora que nunca pode ser aceite.
+    filamentos += [
+        _registo("EN-PLA+ @System", "filament/EN-PLA+ @System.json",
+                 {"filament_type": ["PLA"]}, visivel=True),
+        _registo("COEX PLA+Silk @BBL A1", "filament/COEX PLA+Silk @BBL A1.json",
+                 {"filament_type": ["PLA"]}, visivel=True),
+    ]
     _pacote(perfis / "Creality.opc", maquinas + processos + filamentos)
     return perfis
 
@@ -205,6 +252,50 @@ class LeituraOrcaOPC(unittest.TestCase):
 
 
 class CatalogoOrcaSintetico(unittest.TestCase):
+    def test_catalogo_tolera_pla_plus_opcional_sem_perfil(self):
+        with tempfile.TemporaryDirectory(prefix="p3mf-orca-sem-pla-plus-") as d:
+            raiz = Path(d)
+            perfis = _perfis_sinteticos(raiz, com_pla_plus=False)
+            exe = raiz / "OrcaSlicer.exe"
+            exe.write_bytes(b"fake")
+            env = {"PREPARAR3MF_ORCA_PROFILES": str(perfis), "PREPARAR3MF_CREALITY_EXE": str(exe)}
+            with patch.dict(os.environ, env, clear=False), \
+                    patch.dict(adaptadores.ORCA_MODELOS_VALIDADOS, {"creality": frozenset({"Marca Teste"})}):
+                os.environ.pop("PREPARAR3MF_IGNORAR_SLICER", None)
+                store = PresetStore("creality")
+                # PLA/PETG continuam a listar a impressora; PLA+ fica bloqueado,
+                # sem nome inventado, porque não há perfil oficial PLA+.
+                self.assertEqual([(x["id"], x["bicos"]) for x in adaptadores.listar_impressoras("creality", store=store)],
+                                 [("Marca Teste", ["0.4", "0.6"])])
+                self.assertIsNone(adaptadores.filamento_para("creality", "Marca Teste", "0.4", "PLA+"))
+                with self.assertRaises(LookupError):
+                    adaptadores.nomes_perfis("creality", "Marca Teste", "0.4", "PLA+", "0.20")
+
+    def test_pla_plus_por_nome_sem_compatibilidade_nao_aceita_outra_maquina(self):
+        with tempfile.TemporaryDirectory(prefix="p3mf-orca-pla-plus-nome-") as d:
+            raiz = Path(d)
+            perfis = _pacote_pla_plus_por_nome(raiz)
+            exe = raiz / "OrcaSlicer.exe"
+            exe.write_bytes(b"fake")
+            env = {"PREPARAR3MF_ORCA_PROFILES": str(perfis), "PREPARAR3MF_CREALITY_EXE": str(exe)}
+            with patch.dict(os.environ, env, clear=False), \
+                    patch.dict(adaptadores.ORCA_MODELOS_VALIDADOS, {"creality": frozenset({"Marca Teste"})}):
+                os.environ.pop("PREPARAR3MF_IGNORAR_SLICER", None)
+                store = PresetStore("creality")
+                # Um preset PLA+ com filament_type PLA é detetado pelo nome e
+                # usado apenas se for compatível; o @BBL A1 nunca é aceite.
+                self.assertTrue(adaptadores._e_pla_plus_orca("Teste PLA+ @Teste", {"PLA"}))
+                fil_plus = adaptadores.filamento_orca(store, "Marca Teste 0.4 nozzle", "PLA+", "creality")
+                self.assertIn(fil_plus, store.presets["filament"])
+                self.assertIn("PLA+", fil_plus.upper())
+                self.assertNotEqual(fil_plus, "COEX PLA+Silk @BBL A1")
+                self.assertEqual(adaptadores.filamento_orca(store, "Marca Teste 0.4 nozzle", "PLA", "creality"),
+                                 "Teste PLA @Teste")
+                self.assertFalse(adaptadores._compat_orca(
+                    store.presets["filament"]["COEX PLA+Silk @BBL A1"], "Marca Teste 0.4 nozzle"))
+                self.assertNotEqual(adaptadores.filamento_orca(store, "Outra Maquina 0.4 nozzle", "PLA+", "creality"),
+                                    "COEX PLA+Silk @BBL A1")
+
     def test_catalogo_completo_e_materiais_suportados(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-orca-cat-") as d:
             raiz = Path(d)
@@ -229,9 +320,10 @@ class CatalogoOrcaSintetico(unittest.TestCase):
                 self.assertEqual(nomes["filamento"], "Teste PLA @Teste")
                 self.assertEqual(adaptadores.filamento_para("creality", "Marca Teste", "0.6", "PETG"),
                                  "Teste PETG @Teste")
-                self.assertIsNone(adaptadores.filamento_para("creality", "Marca Teste", "0.4", "PLA+"))
-                with self.assertRaises(LookupError):
-                    adaptadores.nomes_perfis("creality", "Marca Teste", "0.4", "PLA+", "0.20")
+                self.assertEqual(adaptadores.filamento_para("creality", "Marca Teste", "0.4", "PLA+"),
+                                 "Teste PLA+ @Teste")
+                self.assertEqual(adaptadores.nomes_perfis("creality", "Marca Teste", "0.4", "PLA+", "0.20")["filamento"],
+                                 "Teste PLA+ @Teste")
                 self.assertEqual(impressoras.listar_disponiveis()[0]["id"], "Anycubic Kobra S1 Max")
 
     def test_perfis_em_falta_falha_fechado(self):
@@ -429,33 +521,35 @@ class OrcaSlicerReal(unittest.TestCase):
                     camadas = {f"{float(o['camadas'][bico]):.2f}"
                                for o in objetivos.values()
                                if isinstance(o, dict) and bico in (o.get("camadas") or {})}
-                    for material in ("PLA", "PETG"):
+                    for material in ("PLA", "PETG", "PLA+"):
                         for camada in camadas:
                             nomes = adaptadores.nomes_perfis(mid, item["id"], bico, material, camada)
                             self.assertTrue(nomes["maquina"])
                             self.assertTrue(nomes["processo"])
                             self.assertTrue(nomes["filamento"])
-                    self.assertIsNone(adaptadores.filamento_para(mid, item["id"], bico, "PLA+"))
+                    pla_plus = adaptadores.filamento_para(mid, item["id"], bico, "PLA+")
+                    self.assertIsNotNone(pla_plus)
+                    self.assertIn("PLA+", pla_plus.upper())
 
-    def test_pla_plus_bloqueado_em_todas_as_marcas_orca(self):
+    def test_pla_plus_oferecido_so_com_perfil_oficial_compativel_nas_marcas_orca(self):
         from motor.preparar import propor
 
         slots = [{"nome": "preto", "marca": "X", "cor": "#000000", "material": "PLA+"}]
-        for mid, modelo, bico in (
-            ("creality", "Creality K2 Pro", "0.4"),
-            ("voron", "Voron Trident 300", "0.4"),
-            ("voron", "Voron Trident 300", "0.6"),
-            ("prusa", "Prusa MK4", "0.4"),
+        for mid, modelo, bico, esperado in (
+            ("creality", "Creality K2 Pro", "0.4", "EN-PLA+ @K2 Pro-all"),
+            ("voron", "Voron Trident 300", "0.4", "eSUN PLA+ @System"),
+            ("voron", "Voron Trident 300", "0.6", "eSUN PLA+ @System"),
+            ("prusa", "Prusa MK4", "0.4", "eSUN PLA+ @System"),
         ):
-            self.assertIsNone(adaptadores.filamento_para(mid, modelo, bico, "PLA+"))
+            fil = adaptadores.filamento_para(mid, modelo, bico, "PLA+")
+            self.assertEqual(fil, esperado, (mid, modelo, bico))
+            self.assertIn("PLA+", fil.upper())
             camada = "0.20" if bico == "0.4" else "0.30"
-            with self.assertRaises(LookupError) as cm:
-                adaptadores.nomes_perfis(mid, modelo, bico, "PLA+", camada)
-            self.assertIn("PLA+", str(cm.exception))
+            nomes = adaptadores.nomes_perfis(mid, modelo, bico, "PLA+", camada)
+            self.assertEqual(nomes["filamento"], fil)
             p = propor(str(RAIZ / "amostras" / "cubo.stl"), slots, bico, "equilibrado", impressora=modelo)
-            self.assertFalse(p.get("pode_aplicar"), (mid, modelo, bico))
-            self.assertTrue(any(b.get("codigo") == "perfis-indisponiveis" for b in p.get("bloqueios", [])),
-                            (mid, modelo, bico, p.get("bloqueios")))
+            self.assertTrue(p.get("pode_aplicar"), (mid, modelo, bico, p.get("bloqueios")))
+            self.assertEqual(p["fonte"]["filamento"], fil)
 
     def test_fatiamento_real_representativo(self):
         casos = [

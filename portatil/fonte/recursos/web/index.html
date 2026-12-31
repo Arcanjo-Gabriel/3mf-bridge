@@ -85,6 +85,24 @@
             </details>
           </fieldset>
 
+          <div class="campo">
+            <label for="tipo-peca">Tipo de peça</label>
+            <select id="tipo-peca">
+              <option value="auto">Geral / automático</option>
+              <option value="escultura">Escultura / figura / miniatura</option>
+              <option value="vaso">Vaso / decorativa oca</option>
+              <option value="caixa">Caixa / tampa / organizador</option>
+              <option value="funcional">Peça funcional / mecânica / suporte</option>
+              <option value="articulada">Articulada / print-in-place</option>
+            </select>
+          </div>
+          <div class="campo">
+            <label for="nota-utilizador">Nota de contexto (opcional)</label>
+            <input type="text" id="nota-utilizador" maxlength="300" autocomplete="off"
+                   placeholder="Ex.: leva carga, fica ao sol, encaixe justo"
+                   aria-label="Nota de contexto">
+          </div>
+
           <div class="inicio-acoes">
             <p id="inicio-contexto" class="inicio-contexto"></p>
             <button type="button" id="btn-rever" class="btn btn-primario btn-grande" disabled>Rever resumo</button>

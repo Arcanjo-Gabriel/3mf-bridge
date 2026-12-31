@@ -39,6 +39,10 @@ from motor.abrir import abrir_plano
 from motor.preparar import _sha_file, _escrever_json, aplicar, propor, validar
 from motor.regras import _validar as validar_regras, caminho_regras, ler_yaml, limpar_cache as limpar_cache_regras, resumo_regras, obter_regras
 from motor.tempo import agora_iso
+from motor.tipos_peca import (
+    ler_nota_utilizador, ler_tipo_peca, normalizar_metadados, rotulo_tipo_peca,
+    validar_nota_utilizador, validar_tipo_peca,
+)
 from ponte_slicer import cli
 from ponte_slicer.marcas import marca_de_impressora
 from . import assistente, cores_slicer, escritas
@@ -209,6 +213,29 @@ def ler_cores_do_slicer(impressora=None, bico=None, marca=None) -> dict:
         return {"disponivel": False, "motivo": f"Não consegui ler as cores do slicer ({type(e).__name__}).", "slots": []}
 
 
+def ler_perfis_bobina(impressora=None, bico=None, marca=None, material=None, marca_bobina=None) -> dict:
+    """Perfis oficiais reais do slicer para a bobina/marca indicadas (só leitura).
+
+    O utilizador escolhe a marca e o material na bobina; esta consulta mostra
+    que perfis oficiais desse slicer correspondem a esse material/marca. Nada
+    é escrito e nenhum valor de temperatura é inventado: os nomes vêm do
+    slicer instalado/local e os valores continuam no próprio perfil.
+    """
+    try:
+        from ponte_slicer import adaptadores
+
+        if not impressora or not bico or not marca:
+            cfg = assistente.ler()
+            impressora = impressora or cfg.get("impressora_id") or cfg.get("impressora")
+            bico = bico or cfg.get("bico_mm") or "0.4"
+            marca = marca or cfg.get("marca_id") or "anycubic"
+        return adaptadores.perfis_bobina(marca=marca, impressora=impressora, bico=bico or "0.4",
+                                         material=material or "", marca_bobina=marca_bobina)
+    except Exception as e:  # só leitura: falha fechado
+        return {"disponivel": False, "motivo": f"Não consegui consultar os perfis do slicer ({type(e).__name__}).",
+                "perfis": []}
+
+
 def ler_regras_texto() -> dict:
     p = caminho_regras()
     if not p.is_file():
@@ -311,6 +338,10 @@ def carregar_plano(pid: str) -> dict:
         op.setdefault("backend", m.backend)
         op.setdefault("slicer", m.slicer_nome)
         op.setdefault("perfil_id", op.get("impressora") or "")
+        # Lote 1: planos antigos não traziam estes campos; assumem auto/"".
+        # A leitura é tolerante (não grava nem sobe o schema).
+        op["tipo_peca"] = ler_tipo_peca(op.get("tipo_peca"))
+        op["nota_utilizador"] = ler_nota_utilizador(op.get("nota_utilizador"))
     fonte = plano.get("fonte")
     if isinstance(fonte, dict):
         m2 = marca_de_impressora(op.get("impressora") if isinstance(op, dict) else None,
@@ -455,6 +486,7 @@ def abrir_pasta_api(dados: dict) -> dict:
 
 _CAMPOS_PESQUISA_PLANOS = (
     "nome_ficheiro", "plano_id", "marca", "objetivo", "bico_mm", "tipo", "ia", "criado_em",
+    "tipo_peca", "nota_utilizador",
 )
 
 
@@ -476,6 +508,8 @@ def _item_listagem_plano(p: Path) -> dict:
         "plano_id": pl["plano_id"], "criado_em": pl.get("criado_em"), "atualizado_em": pl.get("atualizado_em"),
         "tipo": pl.get("tipo"), "objetivo": (pl.get("opcoes") or {}).get("objetivo"),
         "bico_mm": (pl.get("opcoes") or {}).get("bico_mm"),
+        "tipo_peca": ler_tipo_peca((pl.get("opcoes") or {}).get("tipo_peca")),
+        "nota_utilizador": ler_nota_utilizador((pl.get("opcoes") or {}).get("nota_utilizador")),
         "marca": (pl.get("opcoes") or {}).get("marca") or (pl.get("fonte") or {}).get("marca") or "Anycubic",
         "marca_id": (pl.get("opcoes") or {}).get("marca_id") or (pl.get("fonte") or {}).get("marca_id") or "anycubic",
         "nome_ficheiro": ((pl.get("analise") or {}).get("ficheiro") or {}).get("nome", ""),
@@ -529,9 +563,16 @@ def relatorio_plano(pid: str, formato: str = "html"):
         ("Pasta de saída", plano.get("pasta_saida") or "—"),
     ]
     pintura = (plano.get("analise") or {}).get("pintura") or {}
+    sugestao_tipo = (plano.get("analise") or {}).get("sugestao_tipo") or {}
     parametros = [
         ("Marca", op.get("marca")), ("Impressora", op.get("impressora_rotulo") or op.get("impressora")),
         ("Bico", f"{op.get('bico_mm')} mm"), ("Objetivo", op.get("objetivo")),
+        ("Tipo de peça", rotulo_tipo_peca(op.get("tipo_peca"))),
+        *([("Tipo provável (sugestão)", f"{rotulo_tipo_peca(sugestao_tipo.get('tipo_provavel'))} · confiança: {sugestao_tipo.get('confianca') or 'indeterminada'} · {sugestao_tipo.get('motivo') or ''}".strip())]
+          if isinstance(sugestao_tipo, dict) and sugestao_tipo.get("tipo_provavel")
+          and ler_tipo_peca(op.get("tipo_peca")) == "auto" else []),
+        *([("Nota de contexto", ler_nota_utilizador(op.get("nota_utilizador")))]
+          if ler_nota_utilizador(op.get("nota_utilizador")) else []),
         ("Suporte candidato", op.get("suporte_variante") or "—"),
         ("Estado IA", (plano.get("ia") or {}).get("estado") if isinstance(plano.get("ia"), dict) else None),
         ("Pintura/cores no original", f"{pintura.get('atributos', 0)} atributo(s)" if pintura else "—"),
@@ -580,6 +621,25 @@ def relatorio_plano(pid: str, formato: str = "html"):
         "Em 3MF com G-code personalizado, confirmar pausas/trocas de cor e instruções personalizadas.",
         "Confirmar que nada foi impresso nem enviado para a impressora por esta aplicação.",
     ]
+    alteracoes_rel = []
+    diff = plano.get("diff") if isinstance(plano.get("diff"), dict) else {}
+    rotulos_origem = {
+        "perfil_oficial": "Perfil oficial", "regra_receita": "Receita determinística",
+        "calibracao_bobina": "Calibração aceite da bobina", "ia_validada": "IA validada",
+    }
+    for item in (diff.get("alteracoes") or []):
+        if not isinstance(item, dict):
+            continue
+        exp = item.get("explicacao") if isinstance(item.get("explicacao"), dict) else {}
+        alteracoes_rel.append({
+            "chave": item.get("rotulo") or item.get("chave") or "—",
+            "de": item.get("de"), "para": item.get("para"), "unidade": item.get("unidade") or "",
+            "origem": rotulos_origem.get(str(item.get("origem") or ""), "Perfil oficial"),
+            "origem_codigo": item.get("origem"),
+            "o_que": exp.get("o_que") or "", "porque": exp.get("porque") or "",
+            "compromisso": exp.get("compromisso") or "",
+            "motivo": item.get("motivo") or "",
+        })
     ctx = {
         "titulo": "Relatório de preparação",
         "subtitulo": f"{(plano.get('ficheiro_original') or {}).get('nome') or Path(str(plano.get('caminho_entrada') or '')).name} · plano {str(pid)[:8]}",
@@ -594,13 +654,15 @@ def relatorio_plano(pid: str, formato: str = "html"):
             "arquivo_3mf": Path(plano["saida_3mf"]).name if plano.get("saida_3mf") else None,
         }],
         "hashes": hashes, "avisos": avisos, "checklist": checklist,
+        "alteracoes": alteracoes_rel,
     }
     return renderizar_relatorio(ctx, preview, formato, f"relatorio_{str(pid)[:8]}")
 
 
 # ---- presets de trabalho, lote, comparação, IA controlada e migração ------
 
-CAMPOS_PRESET_TRABALHO = ("bico_mm", "objetivo", "impressora", "marca_id", "suporte_variante", "usar_ia")
+CAMPOS_PRESET_TRABALHO = ("bico_mm", "objetivo", "impressora", "marca_id", "suporte_variante", "usar_ia",
+                          "tipo_peca", "nota_utilizador")
 
 
 def _caminho_presets_trabalho() -> Path:
@@ -612,7 +674,7 @@ def _ler_documento_presets() -> dict:
     obj = ler_json_ficheiro(p, AUSENTE, codigo="presets-corrompidos",
                             descricao="ficheiro de presets de trabalho (presets_trabalho.json)")
     if obj is AUSENTE:
-        return {"schema": 1, "revisao": 0, "presets": []}
+        return {"schema": 1, "revisao": 0, "presets": [], "_originais": []}
     if not isinstance(obj, dict) or not isinstance(obj.get("presets"), list):
         raise ErroPreparacao(
             "presets-corrompidos",
@@ -631,7 +693,27 @@ def _ler_documento_presets() -> dict:
             "presets-corrompidos",
             "O ficheiro de presets de trabalho contém uma entrada sem id/nome; não foi substituído por valores por omissão.",
         )
-    return {"schema": 1, "revisao": revisao, "presets": lista}
+    # Lote 1: presets antigos não traziam tipo_peca/nota_utilizador. A vista
+    # devolvida assume os valores por omissão; a forma original fica em
+    # "_originais" para que gravar um preset nunca materialize defaults em
+    # entradas antigas só por leitura.
+    return {"schema": 1, "revisao": revisao, "presets": _vista_presets(lista),
+            "_originais": lista}
+
+
+def _vista_presets(lista: list[dict]) -> list[dict]:
+    """Cópia de leitura dos presets com os defaults do Lote 1, sem mutar a origem."""
+    vista: list[dict] = []
+    for item in lista:
+        copia = dict(item)
+        op = copia.get("opcoes")
+        if isinstance(op, dict):
+            copia_op = dict(op)
+            copia_op["tipo_peca"] = ler_tipo_peca(copia_op.get("tipo_peca"))
+            copia_op["nota_utilizador"] = ler_nota_utilizador(copia_op.get("nota_utilizador"))
+            copia["opcoes"] = copia_op
+        vista.append(copia)
+    return vista
 
 
 def _sha_presets(revisao: int, lista: list[dict]) -> str:
@@ -706,6 +788,10 @@ def guardar_preset_trabalho(dados: dict) -> dict:
                 raise ErroPreparacao("preset-invalido", "Bico inválido no preset (0.25, 0.4 ou 0.6).")
         elif k == "usar_ia":
             v = bool(v)
+        elif k == "tipo_peca":
+            v = validar_tipo_peca(v)
+        elif k == "nota_utilizador":
+            v = validar_nota_utilizador(v)
         else:
             v = str(v).strip()
             if len(v) > 200:
@@ -719,6 +805,7 @@ def guardar_preset_trabalho(dados: dict) -> dict:
     with _bloqueio_presets():
         doc = _ler_documento_presets()
         lista = list(doc["presets"])
+        crua = doc.get("_originais", lista)
         revisao = doc["revisao"]
         _verificar_cas_presets(dados, revisao, lista)
         existente = next((p for p in lista if p.get("id") == pid), None) if pid else None
@@ -732,13 +819,15 @@ def guardar_preset_trabalho(dados: dict) -> dict:
             "criado_em": (existente or {}).get("criado_em") or agora, "atualizado_em": agora,
         }
         if existente is not None:
-            lista[lista.index(existente)] = item
+            crua = [item if p.get("id") == pid else p for p in crua]
         else:
-            lista.append(item)
+            crua = list(crua) + [item]
         nova_revisao = revisao + 1
-        _gravar_presets_trabalho(lista, nova_revisao)
-    return {"preset": item, "presets": lista, "revisao": nova_revisao,
-            "sha256": _sha_presets(nova_revisao, lista)}
+        _gravar_presets_trabalho(crua, nova_revisao)
+    vista = _vista_presets(crua)
+    preset_vista = next(p for p in vista if p.get("id") == pid)
+    return {"preset": preset_vista, "presets": vista, "revisao": nova_revisao,
+            "sha256": _sha_presets(nova_revisao, vista)}
 
 
 def remover_preset_trabalho(pid: str, revisao=None, sha256=None) -> dict:
@@ -749,19 +838,23 @@ def remover_preset_trabalho(pid: str, revisao=None, sha256=None) -> dict:
         dados["sha256"] = sha256
     with _bloqueio_presets():
         doc = _ler_documento_presets()
-        lista = doc["presets"]
-        _verificar_cas_presets(dados, doc["revisao"], lista)
-        novos = [p for p in lista if p.get("id") != str(pid or "")]
-        if len(novos) == len(lista):
+        vista = doc["presets"]
+        crua = doc.get("_originais", vista)
+        _verificar_cas_presets(dados, doc["revisao"], vista)
+        novos_vista = [p for p in vista if p.get("id") != str(pid or "")]
+        if len(novos_vista) == len(vista):
             raise ErroPreparacao("preset-inexistente", "O preset de trabalho indicado não existe.")
+        novos_crua = [p for p in crua if p.get("id") != str(pid or "")]
         nova_revisao = doc["revisao"] + 1
-        _gravar_presets_trabalho(novos, nova_revisao)
-    return {"removidos": len(lista) - len(novos), "presets": novos, "revisao": nova_revisao,
-            "sha256": _sha_presets(nova_revisao, novos)}
+        _gravar_presets_trabalho(novos_crua, nova_revisao)
+    vista_final = _vista_presets(novos_crua)
+    return {"removidos": len(vista) - len(novos_vista), "presets": vista_final,
+            "revisao": nova_revisao, "sha256": _sha_presets(nova_revisao, vista_final)}
 
 
 def propor_lote(trabalho_ids, bico: str = "0.4", objetivo: str = "equilibrado",
-                usar_ia: bool = False, impressora: str | None = None) -> dict:
+                usar_ia: bool = False, impressora: str | None = None,
+                tipo_peca: str | None = None, nota_utilizador: str | None = None) -> dict:
     """Modo lote: propõe (sem aplicar) um plano por trabalho, com o mesmo bico/objetivo.
 
     Cada item é independente: uma falha num trabalho não impede os restantes.
@@ -772,6 +865,7 @@ def propor_lote(trabalho_ids, bico: str = "0.4", objetivo: str = "equilibrado",
         raise ErroPreparacao("lote-invalido", "Indica pelo menos um trabalho para o modo lote.")
     if len(trabalho_ids) > 20:
         raise ErroPreparacao("lote-invalido", "O modo lote aceita no máximo 20 trabalhos por pedido.")
+    tipo_peca, nota_utilizador = normalizar_metadados(tipo_peca, nota_utilizador)
     impressora_validada = _validar_impressora(impressora)
     itens: list[dict] = []
     for tid in trabalho_ids:
@@ -779,7 +873,8 @@ def propor_lote(trabalho_ids, bico: str = "0.4", objetivo: str = "equilibrado",
         try:
             t = obter_trabalho(tid_s)
             plano = propor_trabalho(tid_s, str(bico or "0.4"), str(objetivo or "equilibrado"), bool(usar_ia),
-                                    impressora=impressora_validada, _validada=True)
+                                    impressora=impressora_validada, _validada=True,
+                                    tipo_peca=tipo_peca, nota_utilizador=nota_utilizador)
             itens.append({
                 "trabalho_id": tid_s, "nome": t["nome"], "ok": True,
                 "plano_id": plano.get("plano_id"), "pode_aplicar": bool(plano.get("pode_aplicar")),
@@ -866,7 +961,9 @@ def rejeitar_sugestoes_ia(pid: str, chaves=None) -> dict:
     op = plano.get("opcoes") or {}
     base = propor(t["caminho"], ler_slots(), str(op.get("bico_mm") or "0.4"),
                   str(op.get("objetivo") or "equilibrado"),
-                  impressora=op.get("impressora") or _impressora_atual())
+                  impressora=op.get("impressora") or _impressora_atual(),
+                  tipo_peca=ler_tipo_peca(op.get("tipo_peca")),
+                  nota_utilizador=ler_nota_utilizador(op.get("nota_utilizador")))
     motivos = plano.get("ia_motivos") if isinstance(plano.get("ia_motivos"), dict) else {}
     ia = {
         "estado": "ok" if restantes else "rejeitada",
@@ -911,13 +1008,15 @@ def _ia_fallback(codigo: str, mensagem: str) -> dict:
 
 
 def propor_trabalho(tid: str, bico: str, objetivo: str, usar_ia: bool = True,
-                    impressora: str | None = None, _validada: bool = False) -> dict:
+                    impressora: str | None = None, _validada: bool = False,
+                    tipo_peca: str | None = None, nota_utilizador: str | None = None) -> dict:
     t = obter_trabalho(tid)
     slots = ler_slots()
+    tipo_peca, nota_utilizador = normalizar_metadados(tipo_peca, nota_utilizador)
     impressora_validada = impressora if _validada else _validar_impressora(impressora)
     imp = impressora_validada or _impressora_atual()
     base = propor(t["caminho"], slots, str(bico or "0.4"), str(objetivo or "equilibrado"),
-                  impressora=imp)
+                  impressora=imp, tipo_peca=tipo_peca, nota_utilizador=nota_utilizador)
     usar_ia = bool(usar_ia)
     if usar_ia and base.get("pode_aplicar"):
         try:

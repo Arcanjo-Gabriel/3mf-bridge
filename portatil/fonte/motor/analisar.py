@@ -664,7 +664,8 @@ def _analisar_stl(path: Path, bico_mm: str = "0.4") -> dict:
 
 
 def analisar(caminho: str, slots: list | None = None, bico: str = "0.4", objetivo: str = "funcional",
-             perfil_dir: str | None = None, impressora: str | None = None) -> dict:
+             perfil_dir: str | None = None, impressora: str | None = None,
+             tipo_peca: str | None = None, nota_utilizador: str | None = None) -> dict:
     if not caminho:
         raise ErroPreparacao("caminho-vazio", "Não foi indicado nenhum ficheiro.")
     path = Path(caminho)
@@ -692,7 +693,9 @@ def analisar(caminho: str, slots: list | None = None, bico: str = "0.4", objetiv
     slots_norm = _normalizar_slots(slots)
     if ext == ".stl":
         from .recomendacoes import recommend_stl
-        rec = recommend_stl(bico, objetivo, slots_norm, perfil_dir, impressora=base_imp)
+        rec = recommend_stl(bico, objetivo, slots_norm, perfil_dir, impressora=base_imp,
+                            tipo_peca=tipo_peca, nota_utilizador=nota_utilizador,
+                            metricas=r.get("medicoes"))
         r["recomendacoes_stl"] = rec
         for a in rec.get("avisos", []):
             r["avisos"].append(a)
@@ -729,5 +732,40 @@ def analisar(caminho: str, slots: list | None = None, bico: str = "0.4", objetiv
                                  "impressora": base_imp, "impressora_rotulo": rotulo(base_imp)},
         "slots_usados": slots_norm,
         "bloqueios": bloqueios,
+        "sugestao_tipo": _sugerir_tipo(r, tipo_peca),
         **r,
     }
+
+
+def _sugerir_tipo(rep: dict, tipo_peca=None) -> dict:
+    """Sugestão geométrica do tipo provável (informativa; nunca altera ``auto``)."""
+    try:
+        from .tipos_peca import ler_tipo_peca, sugerir_tipo_provavel
+
+        geo = rep.get("geometria") if isinstance(rep.get("geometria"), dict) else {}
+        m = rep.get("medicoes") if isinstance(rep.get("medicoes"), dict) else {}
+        sug = sugerir_tipo_provavel(
+            m, componentes=geo.get("objetos"), objetos=geo.get("componentes"),
+        )
+        # Só se mostra como aviso no modo automático: uma escolha explícita do
+        # utilizador nunca é substituída nem aconselhada a mudar por heurística.
+        if sug.get("tipo_provavel") and ler_tipo_peca(tipo_peca) == "auto":
+            exp = sug.get("explicacao") or {}
+            aviso = _aviso(
+                "tipo-provavel-sugerido",
+                exp.get("o_que", "Tipo provável (sugestão)."),
+                "info",
+            )
+            aviso["explicacao"] = exp
+            aviso["tipo_provavel"] = sug["tipo_provavel"]
+            aviso["confianca"] = sug.get("confianca")
+            rep.setdefault("avisos", []).append(aviso)
+        rep["sugestao_tipo"] = sug
+        rep.setdefault("sugestao_tipo", sug)
+        return sug
+    except Exception:
+        from .tipos_peca import explicacao_sugestao_tipo
+
+        return {"disponivel": False, "tipo": None, "tipo_provavel": None,
+                "confianca": "indeterminada", "motivo": explicacao_sugestao_tipo(None)["porque"],
+                "explicacao": explicacao_sugestao_tipo(None), "metricas": {}}
