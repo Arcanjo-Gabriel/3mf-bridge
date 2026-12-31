@@ -2,7 +2,7 @@
 
 [English](README.md) | **Português**
 
-O Preparar 3MF **0.7.4** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
+O Preparar 3MF **0.7.5** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
 para impressoras 3D. Suporta **Anycubic** através dos perfis oficiais do Anycubic Slicer Next (as
 cópias incluídas são usadas como alternativa; por omissão, a Kobra S1 Max Combo com ACE 2 Pro) e
 **Bambu Lab** através dos perfis oficiais de uma instalação local do Bambu Studio. Também suporta
@@ -26,8 +26,8 @@ ações que tomas no slicer.
 
 ## Download
 
-Os pacotes pré-compilados **publicados** mais recentes são os da v0.7.4, disponíveis na
-[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.4):
+Os pacotes pré-compilados mais recentes são os da v0.7.5, disponíveis na
+[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.5):
 um ZIP para Windows x64, um AppImage e um tar para Linux x64, e `SHA256SUMS.txt`. As notas da release
 listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.7.3,
 v0.7.2
@@ -64,9 +64,10 @@ em português.
 - **Cores dos filamentos a partir do slicer.** Em **Avançado > Bobinas e slots** (e no assistente
   inicial) o botão **Ler cores do slicer** lê, em modo só leitura, as cores dos filamentos guardadas
   pelo slicer instalado: Anycubic Slicer Next (ACE 2 Pro), Bambu Studio (AMS) ou OrcaSlicer
-  (Creality/Prusa/Elegoo/Voron). O programa mostra um aviso de que lê essas cores automaticamente:
-  mantém-nas atualizadas no slicer, ou introduz cores diferentes manualmente nos slots. Nada é
-  escrito no slicer; o utilizador continua a ter de confirmar e guardar os slots.
+  (Creality/Prusa/Elegoo/Voron) para a máquina e o bico selecionados. A leitura é manual: clica em
+  **Ler cores do slicer**, revê o rascunho preenchido e clica em **Guardar slots**. O botão nunca
+  grava sozinho e um aviso explica esse comportamento. Mantém-nas atualizadas no slicer, ou
+  introduz cores diferentes manualmente nos slots. Nada é escrito no slicer.
 - **Preparação para suportes e divisão de modelos.** O ecrã de revisão verifica se o modelo cabe no
   volume de impressão da impressora selecionada, mede a área de saliência (sobrehang)/contacto com suporte e
   compara até 24 orientações candidatas. Pode fatiar essas orientações e variantes de suporte (sem
@@ -84,6 +85,8 @@ em português.
   O encaixe dos conectores depende do bico, do filamento e da calibração e requer um teste físico.
   As comparações de tempo e filamento leem metadados do slicer antes e depois do bloco de
   configuração, incluindo os metadados finais do OrcaSlicer.
+  O G-code personalizado por camada é preservado de facto quando um projeto sem pintura é
+  dividido, e um aviso explica a pintura subdividida antes de aplicar um corte.
 - **Relatórios e ferramentas de fluxo.** As divisões e os planos de preparação normais têm um relatório
   imprimível local em HTML e um PDF mínimo (parâmetros, nomes de impressora/perfis, avisos, hashes
   SHA-256 e checklist manual); as divisões mostram também um preview SVG isométrico com marcadores
@@ -125,13 +128,30 @@ em português.
   `cad3d`), Claude Code e Antigravity, fazer cópia de segurança dos ficheiros dos clientes que altera e
   correr uma sonda de ligação. O bundle do DeepSeek Harness em [`plugin/`](plugin) é só configuração;
   consulta o [README do plugin](plugin/README.pt.md).
+- **Segurança e integridade.** Os pacotes 3MF são inspecionados com descodificação JSON estrita e
+  validação fail-closed: comandos executáveis em perfis, membros extra e divergências em
+  `project_settings.config` são rejeitados, e os perfis resolvidos são sanitizados antes de chamar o
+  CLI do slicer. Os limites ZIP protegem `garantir_sem_scripts()` contra ficheiros ou compressão
+  abusivos. A validação volta a verificar o SHA-256 dos papéis instalados antes e depois da segunda
+  passagem sem reescrever o hash do plano ou da parte, e os caminhos de saída ficam confinados a
+  `dados/saidas`.
+- **Sessão local (schema 2).** `sessao.json` guarda apenas `token_descoberta`, usado para saúde
+  leve e para despertar a janela por `POST /api/despertar`. O token de confirmação fica apenas na
+  memória do servidor e no cookie da UI, nunca no ficheiro. O MCP continua a poder abrir a janela
+  diretamente após um pedido com ficheiro validado por hash. Os pedidos pendentes falham fechados
+  com normalização UTC dos timestamps e `alterar_slots` exige `slots_sha256` (compare-and-swap).
+- **Segurança de IA e migração.** Proxies de ambiente e redirecionamentos 30x são bloqueados; o
+  payload enviado à IA usa uma allowlist de metadados e redige caminhos. Os cofres existentes são
+  preservados e o backup/rollback de uma migração inclui segredos de forma segura, sem expor o
+  conteúdo. O `regras.yaml` em staging é validado antes de publicar, e o formato POSIX `P3MF2`
+  separa `k_enc` de `k_mac`, mantendo a leitura de `P3MF1`.
 
 ## Requisitos
 
 | Componente | Requisito |
 |---|---|
 | Sistema operativo | Windows 10/11 x64 com Microsoft Edge, ou uma distribuição Linux x64 moderna com Firefox ou Chromium (a aplicação abre o browser do sistema) |
-| Anycubic Slicer Next | **2.0.0.7** é a versão usada na validação; opcional para preparar um 3MF com os perfis Anycubic incluídos, mas necessário para validação por fatiamento e abertura Anycubic. Outras versões podem expor perfis diferentes. |
+| Anycubic Slicer Next | **2.0.0.8** é a versão usada na validação; opcional para preparar um 3MF com os perfis Anycubic incluídos, mas necessário para validação por fatiamento e abertura Anycubic. Outras versões podem expor perfis diferentes. |
 | Bambu Studio | **02.09.02.65** é a versão usada na validação; opcional — sem ele, a marca Bambu não é oferecida. Os perfis oficiais são lidos da instalação local e nunca são modificados. |
 | OrcaSlicer | **2.5.5** é a versão usada na validação; opcional — sem ele, Creality, Prusa, Elegoo e Voron não são oferecidas. Os perfis oficiais `*.opc` são lidos da instalação local e nunca são modificados nem incluídos. |
 | Python e Node.js (só para fonte) | Python 3.12+; Node.js 20+ apenas para `node --check` na UI web; sem dependências npm em tempo de execução. Os pacotes compilados não precisam de nenhum dos dois. |
@@ -337,11 +357,11 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-A suite completa (426 testes) passou no Windows com Python 3.12.10, Anycubic Slicer Next 2.0.0.7,
-Bambu Studio 02.09.02.65 e OrcaSlicer 2.5.5. Os testes de integração sem interface exigem o CLI e os
-perfis oficiais do slicer correspondente; `test_marcas.py` e `test_orca.py` saltam os testes reais
-quando a instalação correspondente não está presente e usam fixtures sintéticas para a lógica dos
-adaptadores na execução sem slicer.
+A suite completa (**532 testes**) passou no Windows com Python 3.12.10 e Anycubic Slicer Next
+2.0.0.8. Os testes de integração sem interface exigem o CLI e os perfis oficiais do slicer
+correspondente; `test_marcas.py` e `test_orca.py` saltam os testes reais quando a instalação
+correspondente não está presente e usam fixtures sintéticas para a lógica dos adaptadores na
+execução sem slicer.
 
 Para uma execução rápida, sem slicer:
 
@@ -349,8 +369,9 @@ Para uma execução rápida, sem slicer:
 make test-noslicer
 ```
 
-Este alvo corre os 20 módulos sem slicer também listados em `.github/workflows/ci.yml`. Os quatro
-módulos `test_http.py`, `test_novos.py`, `test_preparar.py` e `test_regras_calibracoes.py` ainda têm
+Este alvo corre os **29 módulos sem slicer** também listados em `.github/workflows/ci.yml`:
+**29 módulos, 479 testes, 0 falhas, 15 skips esperados** sem slicer; os quatro módulos
+`test_http.py`, `test_novos.py`, `test_preparar.py` e `test_regras_calibracoes.py` ainda têm
 asserções de fatiamento real e correm localmente com um slicer instalado. O GitHub Actions corre as
 verificações estáticas e o subconjunto sem slicer em Ubuntu e Windows através de uma matriz. Os
 testes de integração de fatiamento não fazem parte da CI porque os runners alojados no GitHub não têm
@@ -372,6 +393,11 @@ fornecedor recebe apenas um resumo JSON compacto de medições e regras selecion
 configurada recebe esse resumo no endereço local ou da rede privada que indicaste; nenhum fornecedor
 na nuvem é contactado por esse pedido. Os nomes e metadados dos ficheiros são tratados como dados não
 fiáveis, e as respostas da IA são validadas antes de poderem afetar um plano.
+
+O backup/rollback da migração inclui uma cópia protegida do cofre local existente para poder ser
+reposto, sem expor o conteúdo; os cofres existentes nunca são sobrescritos em silêncio. O token de
+confirmação nunca é persistido em `sessao.json`; só lá fica o token de descoberta usado na saúde
+leve e em despertar a janela.
 
 O Preparar 3MF não está afiliado nem é apoiado pela Anycubic ou pela Bambu Lab. O Anycubic Slicer
 Next, o Bambu Studio, os respetivos perfis e nomes relacionados são propriedade dos seus donos; consulta
@@ -434,7 +460,7 @@ Next instalado continua a ser algo em que a comunidade pode ajudar.
 
 O Preparar 3MF é escrito e mantido por [Arcanjo-Gabriel](https://github.com/Arcanjo-Gabriel). Os perfis
 e o material de referência do Anycubic Slicer são conteúdo de terceiros derivado do Anycubic Slicer
-Next (família de perfis 1.3.x; esta entrega foi validada com a versão 2.0.0.7); o Bambu Studio e o
+Next (família de perfis 1.3.x; esta entrega foi validada com a versão 2.0.0.8); o Bambu Studio e o
 OrcaSlicer são usados como fontes locais opcionais de perfis oficiais e de fatiamento por CLI
 (consulta [`THIRD_PARTY_NOTICES.pt.md`](THIRD_PARTY_NOTICES.pt.md)). O servidor MCP usa o SDK `mcp` do
 Python; os pacotes são compilados com PyInstaller, `appimagetool` e o runtime do AppImage. O DeepSeek

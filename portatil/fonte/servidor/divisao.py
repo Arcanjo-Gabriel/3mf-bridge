@@ -76,6 +76,19 @@ def _publico(plano: dict) -> dict:
     return {k: v for k, v in plano.items() if k != "_interno"}
 
 
+def _caminho_dentro_das_saidas(valor, descricao: str) -> Path:
+    """Resolve um caminho do plano e exige que fique dentro de dados/saidas."""
+    try:
+        caminho = Path(str(valor or "")).expanduser().resolve()
+        caminho.relative_to((dados_dir() / "saidas").resolve())
+    except (OSError, ValueError) as e:
+        raise ErroPreparacao(
+            "caminho-fora-das-saidas",
+            f"Por segurança, só aceito {descricao} dentro da pasta de saídas do projeto.",
+        ) from e
+    return caminho
+
+
 def _guardar_divisao(plano: dict) -> tuple[Path, str]:
     plano["atualizado_em"] = _AGORA()
     p = _caminho_divisao(plano["divisao_id"])
@@ -349,6 +362,7 @@ def _aplicar_divisao_sem_lock(dados: dict) -> dict:
             info_parte = resultado["partes"][i - 1]
             entrada_parte = stl
             pintado_path = None
+            gcode_path = None
             deslocamento_mesa = None
             if pintura_origem:
                 pintado_path = stage / f"{nome}_pintado.3mf"
@@ -372,6 +386,21 @@ def _aplicar_divisao_sem_lock(dados: dict) -> dict:
                         f"O fragmento 3MF pintado da {nome} não reproduz a geometria cortada válida; nada foi aplicado.",
                     )
                 entrada_parte = pintado_path
+            elif gcode_origem:
+                # Sem pintura, mas com G-code personalizado: gerar o fragmento
+                # a partir do 3MF original preserva de facto esse G-code e os
+                # restantes membros (o STL perderia-os no fatiamento).
+                gcode_path = stage / f"{nome}_gcode.3mf"
+                escrever_fragmento_3mf(caminho, malha, gcode_path)
+                volta, _meta_volta = ler_3mf_divisivel(gcode_path)
+                val_volta = validar_malha(volta)
+                if (not val_volta["valida"]
+                        or abs(float(val_volta["volume_mm3"]) - float(info_parte.get("volume_mm3") or 0)) > 0.05):
+                    raise ErroPreparacao(
+                        "fragmento-3mf-inconsistente",
+                        f"O fragmento 3MF com G-code da {nome} não reproduz a geometria cortada válida; nada foi aplicado.",
+                    )
+                entrada_parte = gcode_path
             diag = diagnosticar_suportes(str(stl), bico, objetivo, impressora, angulo_suporte_graus=float(op.get("angulo_suporte_graus", ANGULO_PADRAO)))
             var_id, var_motivo, var_overrides = _variante_para_parte(str(op.get("suporte_variante") or "auto"), diag)
             plano_parte = propor(str(entrada_parte), slots, bico, objetivo, impressora=impressora)
@@ -426,9 +455,11 @@ def _aplicar_divisao_sem_lock(dados: dict) -> dict:
                 "papel_conectores": info_parte.get("papel_conectores"),
                 "papeis_conectores": info_parte.get("papeis_conectores"),
                 "pintura_preservada": bool(pintura_origem),
+                "pintura_subdividida": bool((resultado.get("pintura") or {}).get("subdividida")),
                 "atributos_pintura": sum(1 for a in (malha.atributos or []) if a),
                 "gcode_personalizado_preservado": bool(gcode_origem),
                 **({"arquivo_3mf_pintado": f"{nome}_pintado.3mf"} if pintura_origem else {}),
+                **({"arquivo_3mf_gcode": f"{nome}_gcode.3mf"} if gcode_path is not None else {}),
                 **({"deslocamento_para_mesa_mm": deslocamento_mesa} if deslocamento_mesa else {}),
                 "validacao_geometrica": info_parte.get("validacao"),
                 "stl": f"{nome}.stl", "geometria_3mf": f"{nome}_geometria.3mf",
@@ -462,7 +493,7 @@ def _aplicar_divisao_sem_lock(dados: dict) -> dict:
             "resumo": {},
             "avisos": list(dict.fromkeys(
                 [a.get("mensagem") for a in resultado.get("avisos", []) if isinstance(a, dict)] +
-                (["Pintura/multicor preservada nos triângulos originais e subdivididos; as novas faces de corte (tampas e conectores) usam o material/extrusor base do objeto e devem ser revistas/pintadas no slicer."] if pintura_origem else []) +
+                (["Pintura/multicor preservada nos triângulos originais e copiada para os sub-triângulos; se havia pintura subdividida, a subdivisão não foi recalculada e a área pintada pode ficar distorcida — revê no slicer. As novas faces de corte (tampas e conectores) usam o material/extrusor base do objeto e devem ser revistas/pintadas no slicer."] if pintura_origem else []) +
                 (["O G-code personalizado por camada do 3MF original foi preservado; confirma no slicer que continua adequado a cada parte."] if gcode_origem else []) +
                 (["Os fragmentos de 3MF pintado são baixados para a mesa (Z=0) mantendo XY e a orientação, para o slicer os conseguir fatiar; o deslocamento em Z está registado em cada parte."] if pintura_origem else []) +
                 ["Encaixe dos conectores, remoção de suportes e resistência da união exigem teste físico; os valores são sugestões do slicer."]
@@ -498,7 +529,8 @@ def _aplicar_divisao_sem_lock(dados: dict) -> dict:
                 pass
         # Atualizar caminhos absolutos na memória e guardar o estado.
         for p in partes_info:
-            for chave in ("stl", "geometria_3mf", "arquivo_3mf_pintado", "plano_parte", "arquivo_3mf", "relatorio_preparacao"):
+            for chave in ("stl", "geometria_3mf", "arquivo_3mf_pintado", "arquivo_3mf_gcode",
+                          "plano_parte", "arquivo_3mf", "relatorio_preparacao"):
                 if p.get(chave):
                     p[f"{chave}_relativo"] = p[chave]
                     p[chave] = str(final_dir / p[chave])
@@ -546,13 +578,21 @@ def _validar_divisao_sem_lock(dados: dict) -> dict:
     vdirs: list[Path] = []
     if plano.get("estado") != "aplicado" or not plano.get("partes"):
         raise ErroPreparacao("nao-aplicado", "Aplica primeiro a divisão; ainda não há peças preparadas para validar.")
+    rel_path = _caminho_dentro_das_saidas(plano.get("relatorio"), "o relatório da divisão")
     for p in plano["partes"]:
-        pp = Path(p.get("plano_parte") or "")
-        saida = Path(p.get("arquivo_3mf") or "")
+        pp = _caminho_dentro_das_saidas(p.get("plano_parte"), "o plano da parte")
+        saida = _caminho_dentro_das_saidas(p.get("arquivo_3mf"), "o 3MF preparado da parte")
         if not pp.is_file() or not saida.is_file():
             p["validacao"] = {"ok": True, "valido": False, "estrutural": {"ok": False, "erros": ["O ficheiro preparado da parte já não existe."]},
                               "fatiamento": {"ok": False, "executado": False, "mensagem": "Ficheiro em falta."}}
             continue
+        sha_antes = _sha_file(saida)
+        sha_esperado = p.get("arquivo_3mf_sha256")
+        if not sha_esperado or sha_antes != sha_esperado:
+            raise ErroPreparacao(
+                "saida-alterada-desde-aplicar",
+                f"O 3MF preparado da parte {p.get('indice')} mudou depois de Aplicar e já não corresponde ao SHA-256 registado no plano. Volta a Aplicar.",
+            )
         vdir = saida.parent.parent / "validacoes" / f"parte_{p['indice']}-{uuid.uuid4().hex[:8]}"
         vdir.mkdir(parents=True, exist_ok=True)
         vdirs.append(vdir)
@@ -564,8 +604,15 @@ def _validar_divisao_sem_lock(dados: dict) -> dict:
         except Exception as e:
             val = {"ok": True, "valido": False, "estrutural": {"ok": False, "erros": [f"Falha inesperada na validação: {type(e).__name__}"]},
                    "fatiamento": {"ok": False, "executado": False, "mensagem": "Falha inesperada na validação."}}
+        if _sha_file(saida) != sha_antes or val.get("arquivo_saida_sha256") != sha_antes:
+            for vdir in vdirs:
+                shutil.rmtree(vdir, ignore_errors=True)
+            raise ErroPreparacao(
+                "saida-alterada-durante-validar",
+                f"O 3MF preparado da parte {p.get('indice')} mudou durante a validação; o resultado novo foi removido e o hash do plano mantido.",
+            )
         p["validacao"] = val
-        p["arquivo_3mf_sha256"] = _sha_file(saida)
+        p["arquivo_3mf_sha256"] = sha_esperado
         fat = val.get("fatiamento") or {}
         plates = fat.get("plates") or []
         placa = plates[0] if plates else {}
@@ -581,7 +628,6 @@ def _validar_divisao_sem_lock(dados: dict) -> dict:
     plano["resumo"] = _relatorio_publico(plano)
     plano["resultado_confirmado"]["resumo"] = plano["resumo"]
     # Atualizar relatório em disco.
-    rel_path = Path(plano.get("relatorio") or "")
     if rel_path.is_file():
         try:
             rel = json.loads(rel_path.read_text(encoding="utf-8"))
@@ -632,7 +678,9 @@ def _abrir_parte_sem_lock(dados: dict) -> dict:
     val = parte.get("validacao") or {}
     if val.get("valido") is not True:
         raise ErroPreparacao("validacao-em-falta", "Abre primeiro a validação: esta parte ainda não foi validada e fatiada com sucesso.")
-    saida = Path(parte.get("arquivo_3mf") or "")
+    _caminho_dentro_das_saidas(plano.get("relatorio"), "o relatório da divisão")
+    _caminho_dentro_das_saidas(parte.get("plano_parte"), "o plano da parte")
+    saida = _caminho_dentro_das_saidas(parte.get("arquivo_3mf"), "o 3MF preparado da parte")
     if not saida.is_file():
         raise ErroPreparacao("saida-inexistente", "O 3MF preparado desta parte já não existe.")
     if _sha_file(saida) != parte.get("arquivo_3mf_sha256"):
@@ -757,7 +805,9 @@ def _contexto_relatorio(plano: dict, sha_plano: str, resultado: dict, preview=No
     for p in partes_aplicadas:
         if p.get("arquivo_3mf_sha256"):
             hashes.append((f"SHA-256 3MF preparado — parte {p.get('indice')}", p["arquivo_3mf_sha256"]))
-        for chave, rot in (("arquivo_3mf_pintado", "3MF pintado do fragmento"), ("stl", "STL do fragmento")):
+        for chave, rot in (("arquivo_3mf_pintado", "3MF pintado do fragmento"),
+                           ("arquivo_3mf_gcode", "3MF com G-code do fragmento"),
+                           ("stl", "STL do fragmento")):
             cam = p.get(chave)
             if cam and Path(cam).is_file():
                 try:
@@ -779,7 +829,11 @@ def _contexto_relatorio(plano: dict, sha_plano: str, resultado: dict, preview=No
         ("Ângulo de saliência", f"{op.get('angulo_suporte_graus')}°"),
         ("Planos de corte", len(op.get("cortes") or []) or 1),
         ("Fragmentos", len(partes)),
-        ("Pintura/multicor", "sim — preservada onde seguro" if (resultado.get("pintura") or {}).get("presente") else "não"),
+        ("Pintura/multicor", (
+            "sim — cópia dos atributos; pintura subdividida pode ficar distorcida"
+            if (resultado.get("pintura") or {}).get("subdividida")
+            else "sim — preservada onde seguro"
+        ) if (resultado.get("pintura") or {}).get("presente") else "não"),
         ("Ligação à impressora", "nenhuma — nunca imprime nem envia para a impressora"),
     ]
     perfis = [

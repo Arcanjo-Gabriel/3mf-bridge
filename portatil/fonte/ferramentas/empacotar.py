@@ -1,4 +1,4 @@
-"""Empacota o Preparar 3MF 0.7.4 para Windows portátil e Linux AppImage.
+"""Empacota o Preparar 3MF 0.7.5 para Windows portátil e Linux AppImage.
 
 Uso (no sistema de destino, com PyInstaller + dependências de construção):
     python ferramentas/empacotar.py
@@ -12,14 +12,14 @@ Windows:
     plugin-dsh/              cópia do plugin DSH (sem motor/dados; modelo
                              portátil sem caminhos absolutos de build)
     LEIA-ME.txt
-  portatil/Windows/Preparar3MF-0.7.4-Windows-x64.zip
+  portatil/Windows/Preparar3MF-0.7.5-Windows-x64.zip
 
 Linux:
-  portatil/Linux/Preparar3MF-0.7.4-x86_64.AppImage
+  portatil/Linux/Preparar3MF-0.7.5-x86_64.AppImage
   portatil/Linux/Preparar3MF-MCP + _internal_mcp/
   portatil/Linux/plugin-dsh/
   portatil/Linux/LEIA-ME-Linux.txt
-  portatil/Linux/Preparar3MF-0.7.4-Linux-x64.tar.gz
+  portatil/Linux/Preparar3MF-0.7.5-Linux-x64.tar.gz
 
 Os pacotes NÃO incluem dados, slots, calibrações, chaves, logs, planos nem
 saídas. A pasta ``dados`` só nasce no primeiro arranque ao lado do programa.
@@ -102,7 +102,11 @@ def _copiar_plugin(destino: Path) -> None:
         raise SystemExit(f"A pasta do plugin DSH não existe: {origem}")
     dst = destino / "plugin-dsh"
     _limpar(dst)
-    shutil.copytree(origem, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "node_modules"))
+    # HANDOFF.md é documentação interna com caminhos desta máquina; os pacotes
+    # só levam os ficheiros públicos do plugin (metadados, READMEs, locale, ícone).
+    shutil.copytree(origem, dst, ignore=shutil.ignore_patterns(
+        "__pycache__", "*.pyc", "node_modules", "HANDOFF.md"
+    ))
     (dst / "cordis.patch.yml").write_text(_texto_plugin_config_portatil(), encoding="utf-8")
 
 

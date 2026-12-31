@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import copy
 import json
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -38,17 +37,29 @@ def localizar_dados_instalados(marca=None) -> Path | None:
 
 
 def _ler_conf(data: Path, nome_conf: str) -> dict:
+    """Lê o bloco JSON do conf, mesmo com comentários/lixo depois dele.
+
+    Um conf inexistente não é erro (o slicer pode ainda não o ter criado).
+    Um conf existente mas ilegível levanta ``ValueError`` para o chamador o
+    registar em ``erro_carga`` em vez de o silenciar.
+    """
+    if not nome_conf:
+        return {}
     path = data / nome_conf
     try:
         text = path.read_text(encoding="utf-8-sig", errors="replace")
-    except OSError:
+    except FileNotFoundError:
         return {}
-    text = re.sub(r"\n#[^\n]*\s*$", "", text.rstrip())
+    inicio = text.find("{")
+    if inicio < 0:
+        raise ValueError(f"O ficheiro {nome_conf} não contém um objeto JSON.")
     try:
-        conf = json.loads(text)
-    except ValueError:
-        return {}
-    return conf if isinstance(conf, dict) else {}
+        conf, _fim = json.JSONDecoder().raw_decode(text, inicio)
+    except ValueError as e:
+        raise ValueError(f"O ficheiro {nome_conf} tem JSON inválido: {e}") from e
+    if not isinstance(conf, dict):
+        raise ValueError(f"O ficheiro {nome_conf} não contém um objeto JSON.")
+    return conf
 
 
 @dataclass
@@ -82,7 +93,11 @@ class PresetStore:
         self.exe = _localizar_exe(self.marca)
         self.data = _localizar_dados(self.marca)
         self.bundled_root = (recursos_dir() / "perfis-slicer") if self.marca_obj.bundled else None
-        self.conf = _ler_conf(self.data, self.marca_obj.conf_nome) if self.data else {}
+        try:
+            self.conf = _ler_conf(self.data, self.marca_obj.conf_nome) if self.data else {}
+        except (OSError, ValueError) as exc:
+            self.conf = {}
+            self.erro_carga = f"Não foi possível ler {self.marca_obj.conf_nome}: {exc}"
         user_folder = (self.conf.get("app") or {}).get("preset_folder") or "default"
         presets: dict[str, dict[str, Preset]] = {k: {} for k in KINDS}
         shadowed: dict[str, dict[str, Preset]] = {k: {} for k in KINDS}
@@ -235,8 +250,10 @@ class PresetStore:
                 if not isinstance(inc, str) or not inc.strip():
                     continue
                 inc_preset = self.presets[kind].get(inc)
-                if inc_preset is None or id(inc_preset) in ativos:
-                    continue
+                if inc_preset is None:
+                    raise LookupError(f"{kind} '{base.name}' inclui '{inc}', que não existe.")
+                if id(inc_preset) in ativos:
+                    raise ValueError(f"Ciclo de include no perfil '{inc_preset.name}'.")
                 inc_cfg = self._resolve_preset(kind, inc_preset, ativos)
                 for k, v in inc_cfg.items():
                     if k not in _IDENTIDADE_INCLUDE and not k.startswith("_"):

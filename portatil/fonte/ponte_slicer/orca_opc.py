@@ -284,6 +284,8 @@ class PacoteOPC:
                     continue
                 raise ErroOPC(f"Registo OPC inválido em {caminho}: {exc}") from exc
             vistos.add(chave_vista)
+        if not saida:
+            raise ErroOPC("O pacote OPC não contém registos de perfis utilizáveis.")
         return saida
 
 
@@ -423,9 +425,16 @@ def perfis_orca(profiles_dir: str | Path, vendor: str) -> dict[str, dict[str, di
     registos = list(PacoteOPC(caminho).registos)
     biblioteca = raiz / "OrcaFilamentLibrary.opc"
     if biblioteca.is_file():
-        registos += [r for r in PacoteOPC(biblioteca).registos if r.kind == "filament"]
+        registos_biblioteca = list(PacoteOPC(biblioteca).registos)
+        if not any(r.kind == "filament" for r in registos_biblioteca):
+            raise ErroOPC("A biblioteca OPC de filamentos não contém filamentos utilizáveis.")
+        registos += [r for r in registos_biblioteca if r.kind == "filament"]
     perfis = _resolver_registos(registos)
     _aplicar_condicoes(perfis)
+    if not all(perfis.get(kind) for kind in ("machine", "process", "filament")):
+        raise ErroOPC(
+            "O catálogo OPC não produziu perfis utilizáveis de impressoras, processos e filamentos."
+        )
     return perfis
 
 

@@ -39,6 +39,20 @@ _REDES_LOCAIS_V4 = tuple(ipaddress.ip_network(n) for n in (
 _REDES_LOCAIS_V6 = tuple(ipaddress.ip_network(n) for n in ("::1/128", "fc00::/7"))
 _INVALIDO = object()
 
+
+class _SemRedirecionamento(urllib.request.HTTPRedirectHandler):
+    """Nunca segue redirecionamentos: evita reenviar cabeçalhos de autenticação."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _abrir_sem_proxy(req: urllib.request.Request, timeout: int):
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _SemRedirecionamento(),
+    )
+    return opener.open(req, timeout=timeout)
+
 DOCS = {
     "openai": {"url": "https://developers.openai.com/api/docs/guides/structured-outputs", "consultado": "2026-12-27",
                "usado": "Responses API; text.format={type:json_schema, name, strict, schema}"},
@@ -274,12 +288,19 @@ def _http_post(url: str, headers: dict, payload: dict, timeout: int = 90) -> tup
     req = urllib.request.Request(url, data=dados, method="POST",
                                  headers={"Content-Type": "application/json", **headers})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _abrir_sem_proxy(req, timeout) as resp:
             bruto = resp.read(4 * 1024 * 1024 + 1)
             if len(bruto) > 4 * 1024 * 1024:
                 return 502, "resposta da API demasiado grande"
             return resp.status, json.loads(bruto.decode("utf-8", errors="replace"))
     except urllib.error.HTTPError as e:
+        if 300 <= int(getattr(e, "code", 0) or 0) < 400:
+            # Não refletir cabeçalhos (Location/Set-Cookie) nem o corpo do 30x:
+            # apenas o código, para o utilizador perceber por que parou.
+            return e.code, (
+                f"redirecionamento HTTP {e.code} recusado por segurança; "
+                "o pedido não é seguido nem reenvia autenticação para outro destino"
+            )
         try:
             corpo = e.read(64 * 1024).decode("utf-8", errors="replace")
         except Exception:

@@ -1,3 +1,3 @@
 """Motor determinístico do Preparar 3MF."""
 
-VERSAO = "0.7.4"
+VERSAO = "0.7.5"

@@ -1,4 +1,4 @@
-"""Migração segura de dados para a pasta portátil 0.7.4.
+"""Migração segura de dados para a pasta portátil 0.7.5.
 
 O que é migrado, por esta ordem de preferência:
 
@@ -49,6 +49,7 @@ from motor.calibracoes import listar_calibracoes
 from motor.cores import normalizar_cor
 from motor.erros import ErroPreparacao
 from motor.ficheiro import escrever_bytes_atomico, escrever_texto_atomico
+from motor.regras import carregar_regras
 from motor.tempo import agora_iso
 from ponte_slicer.marcas import marca_de_impressora
 
@@ -57,6 +58,8 @@ FICHEIROS_BACKUP = ("slots.json", "regras.yaml", "calibracoes.json", "ia_config.
                     "assistente.json", "ligacoes.json", "presets_trabalho.json")
 SCHEMA_MIGRACAO = 3
 SEGREDOS = ("ia_chave.dpapi", "ia_chave.posix")
+_SEGREDOS_CAMINHOS = tuple(f"segredos/{n}" for n in SEGREDOS)
+FICHEIROS_BACKUP = FICHEIROS_BACKUP + _SEGREDOS_CAMINHOS
 HISTORICO_DIRS = ("planos", "saidas", "validacoes", "relatorios")
 PROVEDORES_VALIDOS = ("openai", "anthropic", "gemini", "deepseek", "openrouter")
 _CAMPOS_CAMINHO = {
@@ -249,11 +252,18 @@ def _migrar_ia(origem: Path, destino: Path) -> dict:
         if p.is_file():
             seg_destino = destino / "segredos"
             seg_destino.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(p, seg_destino / nome)
-            try:
-                os.chmod(seg_destino / nome, 0o600)
-            except OSError:
-                pass
+            alvo = seg_destino / nome
+            if not alvo.exists():
+                shutil.copy2(p, alvo)
+                try:
+                    os.chmod(alvo, 0o600)
+                except OSError:
+                    pass
+            else:
+                # Um cofre existente no destino nunca é substituído em
+                # silêncio (mesmo com forcar=True). O backup de migração
+                # guarda a cópia anterior e o rollback repõe-na.
+                info["chaves_existentes_preservadas"] = True
             info["chave"] = True
     return info
 
@@ -417,8 +427,10 @@ def _relatorio(destino: Path, rel: dict) -> dict:
 def criar_backup_migracao(destino: str | Path | None = None, motivo: str = "migracao") -> dict:
     """Copia (só) os ficheiros de configuração para ``dados/backups/migracao/<ts>/``.
 
-    Nunca copia trabalhos, saídas, segredos, navegador, cache ou logs. Se não
-    houver nada para copiar devolve ``pasta=None`` sem criar diretórios.
+    Inclui cópias protegidas dos segredos existentes (``segredos/ia_chave.*``)
+    para permitir rollback sem os perder, mas nunca expõe o seu conteúdo em
+    relatórios. Nunca copia trabalhos, saídas, navegador, cache ou logs. Se
+    não houver nada para copiar devolve ``pasta=None`` sem criar diretórios.
     """
     destino = Path(destino) if destino is not None else dados_dir()
     conteudos: dict[str, bytes] = {}
@@ -493,6 +505,11 @@ def rollback_migracao(backup: str | Path | None = None, confirmar: bool = False,
             raise ErroPreparacao("backup-migracao-invalido",
                                  f"O backup contém um ficheiro não previsto: {nome}.")
         p = pasta / nome
+        if nome.startswith("segredos/") and p.is_file():
+            try:
+                os.chmod(p, 0o600)
+            except OSError:
+                pass
         try:
             raw = p.read_bytes()
         except OSError as e:
@@ -506,6 +523,11 @@ def rollback_migracao(backup: str | Path | None = None, confirmar: bool = False,
     try:
         for nome, raw in dados.items():
             _escrever_bytes_atomico(destino / nome, raw)
+            if nome.startswith("segredos/"):
+                try:
+                    os.chmod(destino / nome, 0o600)
+                except OSError:
+                    pass
             restaurados.append(nome)
         rel_path = destino / "migracao.json"
         rel = _ler_json(rel_path, {}) if rel_path.is_file() else {}
@@ -535,6 +557,9 @@ def rollback_migracao(backup: str | Path | None = None, confirmar: bool = False,
             + (f"; o backup do estado anterior está em {antes.get('pasta')}." if antes.get("pasta") else ".")
             + (" Falhas ao desfazer: " + "; ".join(falhas) if falhas else " Os ficheiros já restaurados foram repostos.")
         )
+        # O rollback_dir desta função é o backup "antes_rollback" (protegido,
+        # com manifesto). Em falha de restauro mantém-se sempre; só se remove
+        # se o restauro concluiu (ramo de sucesso, mais abaixo).
         raise ErroPreparacao(
             "rollback-migracao-falhou",
             f"O rollback da migração falhou ({type(e).__name__}: {e}). {detalhe}",
@@ -550,11 +575,10 @@ def _validar_ficheiro_config(nome: str, p: Path) -> None:
         if not isinstance(obj, list):
             raise ValueError("slots.json não contém uma lista")
     elif nome == "regras.yaml":
-        # O utilizador pode substituir o conteúdo por texto/comentários; para
-        # decidir se o conjunto está completo basta o ficheiro existir e ser
-        # legível em UTF-8. A validação de domínio continua a ser feita quando
-        # as regras são efetivamente carregadas pelo motor.
-        p.read_text(encoding="utf-8-sig")
+        # Valida com o parser e o esquema reais do motor: um regras.yaml
+        # ilegível, sem o esquema esperado ou com valores inválidos não pode
+        # ser publicado como configuração migrada.
+        carregar_regras(p)
     elif nome == "calibracoes.json":
         listar_calibracoes(p)
 
@@ -596,11 +620,18 @@ def _publicar_staging(staging: Path, destino: Path, forcar: bool, substituir: se
     rollback_dir = Path(tempfile.mkdtemp(prefix=destino.name + ".rollback-", dir=str(destino.parent)))
     publicados: list[tuple[Path, bool, Path | None]] = []
     preservados: list[str] = []
+    manter_rollback = False
     try:
         for src in arquivos:
             rel = src.relative_to(staging)
             rel_norm = rel.as_posix()
             alvo = destino / rel
+            if rel_norm.startswith("segredos/") and alvo.exists():
+                # Um cofre existente nunca é substituído em silêncio por uma
+                # migração, mesmo com forcar=True: a cópia anterior fica no
+                # backup de migração e pode ser reposta pelo rollback.
+                preservados.append(rel_norm)
+                continue
             if not forcar and alvo.exists() and rel_norm not in substituir:
                 preservados.append(rel_norm)
                 continue
@@ -613,7 +644,6 @@ def _publicar_staging(staging: Path, destino: Path, forcar: bool, substituir: se
             alvo.parent.mkdir(parents=True, exist_ok=True)
             os.replace(src, alvo)
             publicados.append((rel, existia, copia))
-        return preservados
     except Exception as e:
         falhas: list[str] = []
         for rel, existia, copia in reversed(publicados):
@@ -625,16 +655,23 @@ def _publicar_staging(staging: Path, destino: Path, forcar: bool, substituir: se
                     alvo.unlink(missing_ok=True)
             except OSError as e2:
                 falhas.append(f"{rel.as_posix()}: {e2}")
+        manter_rollback = bool(falhas)
         raise ErroPreparacao(
             "migracao-publicacao-falhou",
             f"A publicação da migração falhou ({type(e).__name__}: {e}). "
             + ("Os ficheiros publicados foram repostos." if not falhas else
-               "Alguns ficheiros não puderam ser repostos; o marcador de migração em curso foi mantido.")
+               "Alguns ficheiros não puderam ser repostos; o marcador de migração em curso foi mantido "
+               f"e a cópia do estado anterior em {rollback_dir} foi preservada para recuperação manual.")
             + (f" Falhas: {'; '.join(falhas)}" if falhas else ""),
-            {"rollback_falhou": bool(falhas), "falhas": falhas, "origem": str(staging)},
+            {"rollback_falhou": bool(falhas), "falhas": falhas, "origem": str(staging),
+             "rollback_dir": str(rollback_dir) if manter_rollback else None},
         ) from e
     finally:
-        shutil.rmtree(rollback_dir, ignore_errors=True)
+        # Preserva a cópia do estado anterior quando o restauro falhou; só a
+        # remove quando a publicação correu bem ou o restauro foi completo.
+        if not manter_rollback:
+            shutil.rmtree(rollback_dir, ignore_errors=True)
+    return preservados
 
 
 def _relatorio_dados_existentes(destino: Path, estado: dict) -> dict:
@@ -692,6 +729,7 @@ def _migrar_e_publicar(destino: Path, src: Path, origem_bruta: Path | str | None
         }, ensure_ascii=False, indent=2) + "\n")
         try:
             preservados_staging = _publicar_staging(staging, destino, forcar, substituir)
+            segredos_preservados = [x for x in preservados_staging if str(x).startswith("segredos/")]
         except ErroPreparacao as e:
             if not e.detalhes.get("rollback_falhou"):
                 _remover_marcador(destino)
@@ -715,6 +753,8 @@ def _migrar_e_publicar(destino: Path, src: Path, origem_bruta: Path | str | None
             **dados,
         }
         rel["destino"] = str(destino)
+        if segredos_preservados:
+            rel["chaves_existentes_preservadas"] = True
         rel["slots"] = len(normalizar_slots(slots_finais))
         rel["calibracoes"] = len(cals_lista)
         if recuperacao:

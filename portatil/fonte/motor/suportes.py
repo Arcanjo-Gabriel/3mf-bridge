@@ -755,12 +755,58 @@ def comparar_suportes(caminho: str, slots: list | None = None, bico: str = "0.4"
         return {"disponivel": False, "executado": False, "motivo": motivo, "bloqueios": blocos,
                 "diagnostico": diag, "resultados": [], "garantia": False}
     interno = plano.get("_interno") or {}
-    maquina, processo, filamentos = interno.get("maquina"), interno.get("processo"), interno.get("filamentos")
+    es_3mf = plano.get("tipo") == "3mf" or (not plano.get("tipo") and (
+        "identidades" in interno or "config_final" in interno))
+    identidades = interno.get("identidades") if isinstance(interno.get("identidades"), dict) else {}
     overrides_base = dict(interno.get("overrides") or {})
-    marca_id = (plano.get("opcoes") or {}).get("marca_id") or diag.get("marca_id")
-    if not maquina or not processo or not filamentos:
-        return {"disponivel": False, "executado": False, "motivo": "Faltam os perfis oficiais para fatiar.",
-                "diagnostico": diag, "resultados": [], "garantia": False}
+    if es_3mf:
+        cfg_final = interno.get("config_final")
+        cfg_base = interno.get("config_base_oficial")
+        maquina, processo, filamentos = identidades.get("maquina"), identidades.get("processo"), identidades.get("filamentos")
+        if isinstance(cfg_final, dict):
+            if not maquina:
+                maquina = cfg_final.get("printer_settings_id")
+            if not processo:
+                processo = cfg_final.get("print_settings_id")
+            if not filamentos:
+                filamentos = cfg_final.get("filament_settings_id")
+        if isinstance(maquina, (list, tuple)):
+            maquina = maquina[0] if len(maquina) == 1 else None
+        if isinstance(processo, (list, tuple)):
+            processo = processo[0] if len(processo) == 1 else None
+        if isinstance(filamentos, str):
+            filamentos = [filamentos]
+        if (not isinstance(maquina, str) or not maquina.strip()
+                or not isinstance(processo, str) or not processo.strip()
+                or not isinstance(filamentos, (list, tuple)) or not filamentos
+                or any(not isinstance(x, str) or not x.strip() for x in filamentos)):
+            return {"disponivel": False, "executado": False,
+                    "motivo": "O plano .3mf não contém identidades completas de máquina, processo e filamentos para fatiar a comparação em segurança.",
+                    "diagnostico": diag, "resultados": [], "garantia": False}
+        if not isinstance(cfg_final, dict) or not isinstance(cfg_base, dict):
+            return {"disponivel": False, "executado": False,
+                    "motivo": "O plano .3mf não contém a configuração final e a base oficial necessárias para reproduzir o fatiamento da comparação em segurança.",
+                    "diagnostico": diag, "resultados": [], "garantia": False}
+        filamentos = [str(x) for x in filamentos]
+        # A comparação fatia geometria STL com os perfis oficiais; reproduz
+        # as alterações de processo preservadas no plano .3mf sem transpor
+        # chaves que os perfis oficiais não aceitam.
+        chaves_processo = (interno.get("chaves") or {}).get("processo") or []
+        overrides_base = {}
+        for k in chaves_processo:
+            if not isinstance(k, str) or k == "different_settings_to_system":
+                continue
+            if k.lower() == "post_process" or k.lower().endswith("_gcode"):
+                continue
+            if k in cfg_final and cfg_final.get(k) != cfg_base.get(k):
+                overrides_base[k] = cfg_final[k]
+        marca_id = identidades.get("marca_id") or (plano.get("opcoes") or {}).get("marca_id") or diag.get("marca_id")
+    else:
+        maquina, processo, filamentos = interno.get("maquina"), interno.get("processo"), interno.get("filamentos")
+        marca_id = (plano.get("opcoes") or {}).get("marca_id") or diag.get("marca_id")
+        if not maquina or not processo or not filamentos:
+            return {"disponivel": False, "executado": False, "motivo": "Faltam os perfis oficiais para fatiar.",
+                    "diagnostico": diag, "resultados": [], "garantia": False}
     store_exe = getattr(slicer_cli._novo_store(marca_id), "exe", None)
     if store_exe is None:
         return {"disponivel": False, "executado": False, "motivo": "O slicer da marca não está instalado.",

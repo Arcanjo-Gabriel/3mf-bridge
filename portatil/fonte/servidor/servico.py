@@ -191,7 +191,7 @@ def ler_cores_do_slicer(impressora=None, bico=None, marca=None) -> dict:
         cfg = None
         if not impressora:
             cfg = assistente.ler()
-            impressora = cfg.get("impressora") or cfg.get("impressora_id")
+            impressora = cfg.get("impressora_id") or cfg.get("impressora")
         if not bico:
             try:
                 cfg = cfg or assistente.ler()
@@ -986,13 +986,16 @@ def _aplicar_plano_sem_lock(pid: str, confirmado: bool, sha256_plano: str) -> di
             )
         plano["aplicado_em"] = _agora()
         plano["saida_3mf"] = res["arquivo_saida"]
-        plano["saida_3mf_sha256"] = res["arquivo_saida_sha256"]
+        saida_gravada = Path(res["arquivo_saida"])
+        sha_saida_gravada = (_sha_file(saida_gravada) if saida_gravada.is_file()
+                             else res.get("arquivo_saida_sha256"))
+        plano["saida_3mf_sha256"] = sha_saida_gravada
         plano["pasta_saida"] = res["pasta_saida"]
         plano["perfis_dir"] = res.get("perfis_dir")
         plano["relatorio"] = res.get("relatorio")
         plano["aplicacoes"] = list(plano.get("aplicacoes") or []) + [{
             "aplicado_em": plano["aplicado_em"], "saida_3mf": res["arquivo_saida"], "pasta_saida": res["pasta_saida"],
-            "sha256": res["arquivo_saida_sha256"],
+            "sha256": sha_saida_gravada,
         }]
         for k in ("validacao", "validado_em", "aberto_em"):
             plano.pop(k, None)
@@ -1016,14 +1019,42 @@ def _validar_plano_sem_lock(pid: str) -> dict:
     saida = plano.get("saida_3mf")
     if not saida or not Path(saida).is_file():
         raise ErroPreparacao("nao-aplicado", "Aplica primeiro o plano; ainda não há um ficheiro preparado para validar.")
+    try:
+        saida_dir = Path(saida).expanduser().resolve()
+        saida_dir.relative_to((dados_dir() / "saidas").resolve())
+    except (OSError, ValueError) as e:
+        raise ErroPreparacao(
+            "saida-fora-das-saidas",
+            "Por segurança, só valido ficheiros preparados dentro da pasta de saídas do projeto.",
+        ) from e
+    if not saida_dir.is_file():
+        raise ErroPreparacao("nao-aplicado", "Aplica primeiro o plano; ainda não há um ficheiro preparado para validar.")
+    sha_esperado = plano.get("saida_3mf_sha256")
+    sha_antes = _sha_file(saida_dir)
+    if sha_esperado and sha_antes != sha_esperado:
+        raise ErroPreparacao(
+            "saida-alterada-desde-aplicar",
+            "O 3MF preparado mudou depois de Aplicar e já não corresponde ao SHA-256 registado no plano. Volta a Aplicar.",
+        )
     vdir = (dados_dir() / "validacoes" / pid / (datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])).resolve()
     vdir.parent.mkdir(parents=True, exist_ok=True)
-    res = validar(str(p), saida, str(vdir))
+    res = validar(str(p), str(saida_dir), str(vdir))
     try:
         if _sha_file(p) != sha_inicial:
             raise ErroPreparacao(
                 "confirmacao-desatualizada",
                 "O plano mudou durante a validação. O resultado novo foi removido; volta a validar o plano atual.",
+            )
+        sha_validado = res.get("arquivo_saida_sha256")
+        if _sha_file(saida_dir) != sha_antes or (sha_validado and sha_validado != sha_antes):
+            raise ErroPreparacao(
+                "saida-alterada-desde-validar",
+                "O 3MF preparado mudou durante a validação. O resultado novo foi removido; volta a validar.",
+            )
+        if sha_esperado and sha_antes != sha_esperado:
+            raise ErroPreparacao(
+                "saida-alterada-desde-aplicar",
+                "O 3MF preparado já não corresponde ao SHA-256 registado no plano. O resultado novo foi removido.",
             )
         plano["validacao"] = res
         plano["validado_em"] = _agora()

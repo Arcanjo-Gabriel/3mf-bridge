@@ -1,4 +1,4 @@
-"""Entrada do Preparar 3MF 0.7.4 (janela + servidor local).
+"""Entrada do Preparar 3MF 0.7.5 (janela + servidor local).
 
 Duplo clique: garante os dados ao lado do programa, migra os dados antigos na
 primeira abertura, arranca o servidor em 127.0.0.1 e abre a janela no browser
@@ -61,6 +61,44 @@ def _gravar_url_file(caminho: str, url: str) -> Path:
             pass
         raise
     return uf
+
+
+def _token_sessao(s) -> str:
+    """Token que identifica esta instância em ``sessao.json`` (descoberta)."""
+    return str(getattr(s, "token_descoberta", "") or getattr(s, "token", "") or "")
+
+
+def _despertar_servidor(porta: int, token: str, timeout: float = 30.0) -> dict:
+    """Pede ao servidor vivo que reabra a janela (sem token de confirmação)."""
+    import http.client
+    import json
+    from urllib.parse import quote
+
+    c = None
+    try:
+        c = http.client.HTTPConnection("127.0.0.1", int(porta), timeout=timeout)
+        c.request("POST", "/api/despertar", body=b"{}", headers={
+            "Content-Type": "application/json",
+            "Cookie": "p3mf_token=" + quote(token, safe=""),
+            "X-Preparar3mf": "1",
+            "Origin": f"http://127.0.0.1:{int(porta)}",
+        })
+        r = c.getresponse()
+        corpo = r.read(1024 * 1024)
+        if r.status != 200:
+            return {"ok": False, "status": r.status}
+        obj = json.loads(corpo.decode("utf-8"))
+        if not isinstance(obj, dict) or not obj.get("ok"):
+            return {"ok": False, "status": r.status}
+        return {"ok": True, **obj}
+    except (OSError, ValueError, http.client.HTTPException):
+        return {"ok": False}
+    finally:
+        if c is not None:
+            try:
+                c.close()
+            except OSError:
+                pass
 
 
 def _esperar_com_janela(srv, janela: dict, navegador_mod, url: str = "") -> None:
@@ -162,7 +200,12 @@ def main(argv: list[str] | None = None) -> int:
             s = ServidorLocal(port=args.port, abrir_browser=False)
             s.iniciar(abrir=False)
             if escrever_sessao:
-                sessao.escrever(s.porta, s.token)
+                tok = _token_sessao(s)
+                if hasattr(sessao, "escrever_descoberta") and getattr(s, "token_descoberta", None):
+                    sessao.escrever_descoberta(s.porta, s.token_descoberta)
+                else:
+                    # Compatibilidade com servidores simulados/fixtures antigos.
+                    sessao.escrever(s.porta, tok)
             if args.url_file:
                 # Pedido explícito de teste/diagnóstico. O ficheiro contém o token
                 # de sessão; nunca é criado por omissão, nunca vai para logs e
@@ -171,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
                     _gravar_url_file(args.url_file, s.url_arranque)
                 except Exception:
                     if escrever_sessao:
-                        sessao.remover(porta=s.porta, token=s.token, pid=os.getpid())
+                        sessao.remover(porta=s.porta, token=_token_sessao(s), pid=os.getpid())
                     raise
             return s
 
@@ -180,15 +223,16 @@ def main(argv: list[str] | None = None) -> int:
             # escrita entretanto por outra instância.
             stale = sessao.ler()
             if stale is not None:
-                sessao.remover(porta=stale.get("porta"), token=stale.get("token"), pid=stale.get("pid"))
+                sessao.remover(porta=stale.get("porta"), token=sessao.token_descoberta(stale),
+                               pid=stale.get("pid"))
 
         def _remover_sessao_do_servidor(s) -> None:
             # Só remove sessao.json se porta, token e PID forem os desta instância.
             try:
                 with sessao.lock_instancia(timeout=5.0, descricao="encerramento da aplicação"):
-                    sessao.remover(porta=s.porta, token=s.token, pid=os.getpid())
+                    sessao.remover(porta=s.porta, token=_token_sessao(s), pid=os.getpid())
             except Exception:
-                sessao.remover(porta=s.porta, token=s.token, pid=os.getpid())
+                sessao.remover(porta=s.porta, token=_token_sessao(s), pid=os.getpid())
 
         srv = None
         if not args.sem_browser:
@@ -198,10 +242,22 @@ def main(argv: list[str] | None = None) -> int:
                 if reutilizar:
                     ativa = sessao.viva()
                     if ativa is not None:
-                        if args.url_file:
-                            _gravar_url_file(args.url_file, sessao.url_arranque(ativa))
-                        janela = navegador.abrir_janela(sessao.url_arranque(ativa))
-                        if not janela.get("ok"):
+                        if str(ativa.get("token") or ""):
+                            # Sessão legada (schema 1): o ficheiro ainda tem o
+                            # token de confirmação; reabre diretamente.
+                            if args.url_file:
+                                _gravar_url_file(args.url_file, sessao.url_arranque(ativa))
+                            janela = navegador.abrir_janela(sessao.url_arranque(ativa))
+                            ok = bool(janela.get("ok"))
+                        else:
+                            # Sessão atual: o token de confirmação está só na
+                            # memória do servidor vivo; pedimos-lhe que reabra.
+                            tok = sessao.token_descoberta(ativa)
+                            res = _despertar_servidor(ativa.get("porta"), tok)
+                            ok = bool(res.get("ok"))
+                            if args.url_file:
+                                _gravar_url_file(args.url_file, sessao.url(ativa))
+                        if not ok:
                             _erro_arranque("Já existe uma janela do Preparar 3MF aberta, mas não consegui reabri-la. Fecha a janela antiga e abre o programa outra vez.")
                             return 1
                         return 0

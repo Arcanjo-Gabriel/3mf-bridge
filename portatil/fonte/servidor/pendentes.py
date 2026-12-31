@@ -29,6 +29,7 @@ from motor.erros import ErroPreparacao
 from motor.ficheiro import escrever_json_atomico
 
 _ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 TIPOS = ("alterar_slots", "aplicar")
 TTL_SEGUNDOS = 900
 
@@ -76,13 +77,26 @@ def _escrever(p: Path, obj: dict) -> None:
 
 
 def _expirado(obj: dict) -> bool:
-    exp = str(obj.get("expira_em") or "")
-    if not exp:
-        return False
+    """True se expirou ou se o prazo não é válido (fail-closed).
+
+    Sem ``expira_em``, vazio, com tipo errado ou data inválida, o pedido é
+    tratado como expirado. Datas sem fuso são interpretadas como UTC e todas
+    são normalizadas para UTC antes de comparar com o instante atual.
+    """
+    exp = obj.get("expira_em")
+    if not isinstance(exp, str) or not exp.strip():
+        return True
     try:
-        return datetime.fromisoformat(exp.replace("Z", "+00:00")) <= _agora()
-    except ValueError:
-        return False
+        quando = datetime.fromisoformat(exp.strip().replace("Z", "+00:00"))
+    except (ValueError, TypeError, OverflowError):
+        return True
+    try:
+        if quando.tzinfo is None:
+            quando = quando.replace(tzinfo=timezone.utc)
+        quando = quando.astimezone(timezone.utc)
+    except (ValueError, TypeError, OverflowError):
+        return True
+    return quando <= _agora()
 
 
 def _arquivar(pid: str) -> None:
@@ -103,6 +117,13 @@ def novo(tipo: str, dados: dict, origem: str = "MCP", ttl_segundos: int = TTL_SE
         raise ErroPreparacao("pedido-invalido", "Tipo de pedido de confirmação inválido.")
     if not isinstance(dados, dict):
         raise ErroPreparacao("pedido-invalido", "Dados do pedido de confirmação inválidos.")
+    if tipo == "alterar_slots":
+        sha = dados.get("slots_sha256")
+        if not isinstance(sha, str) or not _SHA256.fullmatch(sha):
+            raise ErroPreparacao(
+                "pedido-invalido",
+                "O pedido de slots tem de incluir slots_sha256 válido (SHA-256 do estado atual dos slots).",
+            )
     pid = str(uuid.uuid4())
     agora = _agora()
     obj = {
@@ -205,8 +226,13 @@ def _executar(obj: dict) -> dict:
         slots = dados.get("slots")
         if not isinstance(slots, list):
             raise ErroPreparacao("pedido-invalido", "O pedido de slots não tem a lista proposta.")
-        sha_esperado = str(dados.get("slots_sha256") or "")
-        if sha_esperado and servico.hash_slots(servico.ler_slots()) != sha_esperado:
+        sha_esperado = dados.get("slots_sha256")
+        if not isinstance(sha_esperado, str) or not _SHA256.fullmatch(sha_esperado):
+            raise ErroPreparacao(
+                "pedido-invalido",
+                "O pedido de slots não tem o hash do estado atual (slots_sha256). Nada foi guardado; pede uma nova proposta.",
+            )
+        if servico.hash_slots(servico.ler_slots()) != sha_esperado:
             raise ErroPreparacao(
                 "confirmacao-desatualizada",
                 "Os slots mudaram desde que o pedido foi feito. Nada foi guardado; pede uma nova proposta.",

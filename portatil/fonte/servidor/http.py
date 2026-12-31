@@ -1,8 +1,12 @@
 """Servidor HTTP local (127.0.0.1) com token de sessão.
 
 - Escuta só em 127.0.0.1, porta escolhida pelo sistema.
-- O token vai no URL de arranque; é trocado por um cookie HttpOnly/SameSite=Strict
-  e o URL é limpo por redireção. Nunca é escrito em logs.
+- O **token de confirmação** (ações e decisões) vive só em memória e chega à
+  janela pelo URL de arranque, sendo trocado por um cookie
+  HttpOnly/SameSite=Strict. Nunca é escrito em ``sessao.json`` nem em logs.
+- O **token de descoberta** (saúde leve e despertar) fica em ``sessao.json`` e
+  só autoriza ``GET /api/saude?leve=1`` e ``POST /api/despertar``; não lista nem
+  decide pendentes.
 - POST exige o cabeçalho X-Preparar3mf: 1 (proteção CSRF) e origem local.
 - Nenhuma rota envia para a impressora nem inicia impressões.
 """
@@ -84,9 +88,12 @@ class AplicacaoHTTP(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, endereco, handler, token: str, pasta_web: Path):
+    def __init__(self, endereco, handler, token: str, pasta_web: Path,
+                 token_descoberta: str = "", url_arranque: str = ""):
         super().__init__(endereco, handler)
         self.token = token
+        self.token_descoberta = token_descoberta or token
+        self.url_arranque = url_arranque
         self.pasta_web = pasta_web
         self.porta = self.server_address[1]
 
@@ -155,6 +162,12 @@ class Handler(BaseHTTPRequestHandler):
     def _autorizado(self) -> bool:
         tok = self._token_de()
         return bool(tok) and hmac.compare_digest(tok, self.app.token)
+
+    def _autorizado_descoberta(self) -> bool:
+        tok = self._token_de()
+        if not tok:
+            return False
+        return hmac.compare_digest(tok, self.app.token_descoberta) or hmac.compare_digest(tok, self.app.token)
 
     def _cookie(self, valor: str, max_age: int = 12 * 3600) -> str:
         return f"{COOKIE}={valor}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}"
@@ -249,8 +262,15 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def _post_guardas(self) -> bool:
-        if not self._fechar_seguro():
+    def _post_guardas(self, *, descoberta: bool = False) -> bool:
+        if descoberta:
+            if not self._host_ok():
+                self._enviar_erro(403, "host-invalido", "Host não permitido neste servidor local.")
+                return False
+            if not self._autorizado_descoberta():
+                self._enviar_erro(401, "nao-autenticado", "Sessão sem token válido. Abre o URL indicado pelo programa.")
+                return False
+        elif not self._fechar_seguro():
             return False
         if not self._origem_ok() or self.headers.get("X-Preparar3mf") != "1":
             self._enviar_erro(403, "pedido-nao-confiavel", "Pedido recusado: origem ou cabeçalho de proteção inválido.")
@@ -356,18 +376,22 @@ class Handler(BaseHTTPRequestHandler):
                 self._estatico("estilo.css", "text/css; charset=utf-8"); return
             if rota in ("/favicon.svg", "/favicon.ico"):
                 self._estatico("favicon.svg", "image/svg+xml"); return
-            if not self._fechar_seguro():
-                return
             if rota == "/api/saude":
                 qs = urllib.parse.parse_qs(u.query, keep_blank_values=True)
                 if str((qs.get("leve") or [""])[0]).strip().lower() in ("1", "true", "sim"):
-                    # Endpoint leve para a verificação de sessão viva: não
-                    # depende de deteção de slicers nem de listagens pesadas.
+                    # Saúde leve (descoberta/wake): aceita o token de
+                    # descoberta e nunca expõe dados da aplicação.
+                    if not self._autorizado_descoberta():
+                        self._enviar_erro(401, "nao-autenticado", "Sessão sem token válido. Abre o URL indicado pelo programa.")
+                        return
                     self._enviar_json(200, {
                         "ok": True, "leve": True, "versao": servico.VERSAO,
                         "pid": os.getpid(), "porta": self.app.porta,
                     })
                     return
+            if not self._fechar_seguro():
+                return
+            if rota == "/api/saude":
                 self._enviar_json(200, {"ok": True, **servico.estado()}); return
             if rota == "/api/assistente":
                 self._enviar_json(200, {"ok": True, **servico.assistente_publico()}); return
@@ -456,10 +480,32 @@ class Handler(BaseHTTPRequestHandler):
     # ---- POST -----------------------------------------------------------
     def do_POST(self):  # noqa: N802
         try:
-            if not self._post_guardas():
-                return
             u = urllib.parse.urlsplit(self.path)
             rota = urllib.parse.unquote(u.path)
+            if rota == "/api/despertar":
+                if not self._post_guardas(descoberta=True):
+                    return
+                self._ler_json()
+                try:
+                    from .navegador import abrir_janela
+                    janela = abrir_janela(self.app.url_arranque)
+                except Exception:
+                    janela = {"ok": False}
+                ok = isinstance(janela, dict) and bool(janela.get("ok"))
+                if not ok:
+                    self._enviar_json(503, {
+                        "ok": False,
+                        "erro": {"codigo": "janela-nao-reaberta",
+                                 "mensagem": "Não foi possível reabrir a janela do Preparar 3MF."},
+                    })
+                    return
+                self._enviar_json(200, {"ok": True, "janela": {
+                    "ok": True, "reutilizada": bool(janela.get("reutilizada")),
+                    "motor": str(janela.get("motor") or ""),
+                }})
+                return
+            if not self._post_guardas():
+                return
             if rota == "/api/carregar":
                 self._carregar(u.query); return
             dados = self._ler_json()
@@ -604,14 +650,17 @@ class ServidorLocal:
     def __init__(self, port: int = 0, abrir_browser: bool = True):
         migrar_dados()
         self.token = secrets.token_urlsafe(32)
+        self.token_descoberta = secrets.token_urlsafe(32)
         self.pasta_web = WEB_DIR
-        self.httpd = AplicacaoHTTP(("127.0.0.1", int(port)), Handler, self.token, self.pasta_web)
+        self.httpd = AplicacaoHTTP(("127.0.0.1", int(port)), Handler, self.token, self.pasta_web,
+                                   token_descoberta=self.token_descoberta)
         self.porta = self.httpd.porta
         self.abrir_browser = abrir_browser
         self.thread: threading.Thread | None = None
         self.janela: dict | None = None
         self.url = f"http://127.0.0.1:{self.porta}/"
         self.url_arranque = f"{self.url}?token={self.token}"
+        self.httpd.url_arranque = self.url_arranque
 
     def iniciar(self, abrir: bool | None = None) -> None:
         self.thread = threading.Thread(target=self.httpd.serve_forever, name="preparar3mf-http", daemon=True)

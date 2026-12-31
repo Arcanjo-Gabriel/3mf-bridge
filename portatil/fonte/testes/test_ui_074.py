@@ -53,17 +53,25 @@ class LerCoresDoSlicerUI(unittest.TestCase):
             self.assertGreaterEqual(catalogo.count(chave), 2, chave)  # original em app + chave no dicionário
 
     def test_aviso_de_cores_automaticas_e_manual(self):
-        aviso = ("O programa lê automaticamente as cores dos filamentos do slicer instalado "
-                 "(Anycubic Slicer Next, Bambu Studio ou OrcaSlicer). Mantém essas cores atualizadas "
-                 "no slicer; se quiseres cores diferentes, podes introduzi-las manualmente aqui.")
+        aviso = ("Podes ler as cores dos filamentos do slicer instalado "
+                 "(Anycubic Slicer Next, Bambu Studio ou OrcaSlicer) com o botão «Ler cores do slicer» "
+                 "em Avançado > Bobinas e slots; a leitura só preenche o rascunho e só fica guardada "
+                 "quando clicares em «Guardar slots». Mantém essas cores atualizadas no slicer; "
+                 "se quiseres cores diferentes, podes introduzi-las ou editá-las manualmente aqui.")
+        antigo = ("O programa lê automaticamente as cores dos filamentos do slicer instalado "
+                  "(Anycubic Slicer Next, Bambu Studio ou OrcaSlicer). Mantém essas cores atualizadas "
+                  "no slicer; se quiseres cores diferentes, podes introduzi-las manualmente aqui.")
         painel = bloco_funcao(self.app, "renderPainelSlots")
         self.assertIn("slots-aviso-slicer", painel)
         self.assertIn(aviso, painel)
+        self.assertNotIn(antigo, painel)
         wizard = bloco_funcao(self.app, "renderWizardPasso2")
         self.assertIn("wiz-aviso-slicer", wizard)
         self.assertIn(aviso, wizard)
+        self.assertNotIn(antigo, wizard)
         catalogo = (WEB / "idiomas.js").read_text(encoding="utf-8")
         self.assertIn(aviso, catalogo)
+        self.assertNotIn(antigo, catalogo)
 
 
 if __name__ == "__main__":

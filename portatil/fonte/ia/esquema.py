@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 
 from motor.regras import obter_regras
 from motor.numeros import num_percentual
@@ -445,13 +446,40 @@ def resumo_para_ia(plano: dict, ctx: dict | None = None) -> dict:
     rep = plano.get("analise") or {}
     med = rep.get("medicoes") or {}
     geo = rep.get("geometria") or {}
+    # Metadados do modelo que podem ir para a IA (allowlist). Identidade,
+    # aplicação (que costuma trazer caminhos absolutos), capas e utilizador
+    # ficam de fora; os valores permitidos são redigidos abaixo.
+    _META_SEGURO = ("Title", "Description", "CreationDate", "ModificationDate")
+    _RE_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+    _RE_URL = re.compile(r"(?i)\b(?:https?|ftp|file)://\S+")
+    _RE_CAMINHO = re.compile(
+        r"(?i)(?:[A-Za-z]:[\\/]|\\\\[^\\\s]+\\|\b(?:/home|/Users|/tmp|/var|/etc|/opt|/mnt|/media)/)\S*"
+    )
+
+    def redigir(texto: str) -> str:
+        texto = _RE_URL.sub("[url removida]", texto)
+        texto = _RE_EMAIL.sub("[email removido]", texto)
+        texto = _RE_CAMINHO.sub("[caminho removido]", texto)
+        return texto
+
     # Textos do ficheiro entram apenas como dados truncados e sem caracteres de controlo.
     def limpar(v, n=160):
         s = "".join(ch for ch in str(v or "") if ch >= " " and ch != "\x7f")
-        return s[:n]
-    nome = limpar((rep.get("ficheiro") or {}).get("nome", ""), 120)
+        return redigir(s)[:n]
+
+    nome_bruto = str((rep.get("ficheiro") or {}).get("nome", "") or "")
+    # O nome original do ficheiro só sai se for um nome simples (sem caminho).
+    # Um nome com diretório, URL ou email é omitido em vez de tentar adivinhar.
+    nome = ""
+    if nome_bruto and not _RE_CAMINHO.search(nome_bruto) and not _RE_URL.search(nome_bruto) \
+            and not _RE_EMAIL.search(nome_bruto) and "/" not in nome_bruto and "\\" not in nome_bruto:
+        nome = limpar(nome_bruto, 120)
     metadados = (rep.get("definicoes") or {}).get("metadados_modelo") or {}
-    meta_limpa = {limpar(k, 60): limpar(v, 120) for k, v in list(metadados.items())[:8]}
+    meta_limpa = {
+        chave: limpar(valor, 120)
+        for chave, valor in metadados.items()
+        if str(chave) in _META_SEGURO
+    }
     avisos_importantes = []
     for a in rep.get("avisos", []):
         if isinstance(a, dict) and a.get("codigo") in (

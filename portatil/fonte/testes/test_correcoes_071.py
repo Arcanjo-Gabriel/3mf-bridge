@@ -464,7 +464,12 @@ class A4PedidosConcorrentes(unittest.TestCase):
     def _pedido(self, ttl: int = 900):
         from servidor import servico
 
-        return self.pendentes.novo("alterar_slots", {"slots": servico.ler_slots()}, origem="teste", ttl_segundos=ttl)
+        slots = servico.ler_slots()
+        return self.pendentes.novo(
+            "alterar_slots",
+            {"slots": slots, "slots_sha256": servico.hash_slots(slots)},
+            origem="teste", ttl_segundos=ttl,
+        )
 
     def test_dois_confirmar_executam_acao_uma_vez(self):
         from servidor import servico

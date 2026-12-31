@@ -1,6 +1,6 @@
 'use strict';
 
-/* Preparar 3MF 0.7.4 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
+/* Preparar 3MF 0.7.5 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => Array.from(raiz.querySelectorAll(sel));
@@ -1236,7 +1236,7 @@ async function carregarInicial() {
       estado.migracao = (mig && mig.migracao) || {};
     } catch (e) { /* a nota de migração é acessória */ }
     const versao = $('#rodape-versao');
-    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.7.4'}`;
+    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.7.5'}`;
     ajustarObjetivoSeNecessario();
     estado.wizard = { iniciado: false, passo: 1 };
     if (!assistenteConcluido()) iniciarWizard(1);
@@ -1795,7 +1795,7 @@ function renderWizardPasso2() {
 
   const corpo = h('div', {},
     h('div', { class: 'aviso-inline aviso', id: 'wiz-aviso-slicer', role: 'note' },
-      h('p', {}, 'O programa lê automaticamente as cores dos filamentos do slicer instalado (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer). Mantém essas cores atualizadas no slicer; se quiseres cores diferentes, podes introduzi-las manualmente aqui.')),
+      h('p', {}, 'Podes ler as cores dos filamentos do slicer instalado (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer) com o botão «Ler cores do slicer» em Avançado > Bobinas e slots; a leitura só preenche o rascunho e só fica guardada quando clicares em «Guardar slots». Mantém essas cores atualizadas no slicer; se quiseres cores diferentes, podes introduzi-las ou editá-las manualmente aqui.')),
     h('p', { class: 'nota', style: { marginBottom: '14px' } },
       'Diz-me só o que está em cada slot. Podes deixar slots vazios. Se a cor de uma bobina não mudar, mantenho o nome que já tinha; se mudar, o nome fica vazio.'),
     datalist,
@@ -3338,7 +3338,7 @@ function renderPainelSlots(painel) {
         h('p', { class: 'aba-ajuda', style: { marginBottom: '0' } }, 'Diz o que está em cada um dos quatro slots. A marca e a cor ligam as calibrações à bobina física.'))));
   painel.append(h('p', { class: 'aba-ajuda' }, 'Escolhe «Sem bobina» para deixar um slot vazio. Se mudares a cor ou o material de uma bobina, as calibrações antigas podem ficar inativas.'));
   painel.append(h('div', { class: 'aviso-inline aviso', id: 'slots-aviso-slicer', role: 'note' },
-    h('p', {}, 'O programa lê automaticamente as cores dos filamentos do slicer instalado (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer). Mantém essas cores atualizadas no slicer; se quiseres cores diferentes, podes introduzi-las manualmente aqui.')));
+    h('p', {}, 'Podes ler as cores dos filamentos do slicer instalado (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer) com o botão «Ler cores do slicer» em Avançado > Bobinas e slots; a leitura só preenche o rascunho e só fica guardada quando clicares em «Guardar slots». Mantém essas cores atualizadas no slicer; se quiseres cores diferentes, podes introduzi-las ou editá-las manualmente aqui.')));
   painel.append(h('div', { class: 'aviso-inline aviso oculto', id: 'slots-avisos-calib', 'aria-live': 'polite' }));
   painel.append(h('div', { class: 'aviso-inline oculto', id: 'slots-mensagem', role: 'status', 'aria-live': 'polite' }));
   painel.append(h('datalist', { id: 'marcas-slots' }, MARCAS_SUGERIDAS.map((m) => h('option', { value: m }))));

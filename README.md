@@ -2,7 +2,7 @@
 
 **English** | [Português](README.pt.md)
 
-Preparar 3MF **0.7.4** is a local tool for getting `.3mf` and `.stl` files ready for 3D
+Preparar 3MF **0.7.5** is a local tool for getting `.3mf` and `.stl` files ready for 3D
 printers. It supports **Anycubic** through official profiles from Anycubic Slicer Next (bundled copies
 are used as a fallback; the default is the Kobra S1 Max Combo with ACE 2 Pro) and **Bambu Lab**
 through official profiles from a local Bambu Studio installation. It also supports **Creality**,
@@ -24,12 +24,12 @@ project. Slicing the final job and printing are actions you take in the slicer.
 
 ## Download
 
-The latest published prebuilt packages are v0.7.4, available on the
-[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.4): a Windows
+The latest prebuilt packages are v0.7.5, available on the
+[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.7.5): a Windows
 x64 ZIP, a Linux x64 AppImage and tar, and `SHA256SUMS.txt`. The release notes list the SHA-256
-hashes. The packages do not include user data. Earlier v0.7.3, v0.7.2 (revision 9), v0.7.1 (revision 8),
-v0.7.0 (revision 7), v0.6.0 (revision 6) and v0.5.0 (revision 5) releases remain available on
-their own release pages.
+hashes. The packages do not include user data. Earlier v0.7.4, v0.7.3, v0.7.2 (revision 9), v0.7.1
+(revision 8), v0.7.0 (revision 7), v0.6.0 (revision 6) and v0.5.0 (revision 5) releases remain
+available on their own release pages.
 
 ## Documentation languages
 
@@ -59,9 +59,10 @@ and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) rem
 - **Filament colours from the slicer.** In **Advanced > Spools and slots** (and in the first-run
   assistant) the button **Read colors from slicer** reads, read-only, the filament colours stored by
   the installed slicer: Anycubic Slicer Next (ACE 2 Pro), Bambu Studio (AMS) or OrcaSlicer
-  (Creality/Prusa/Elegoo/Voron). The program shows a notice that it reads these colours
-  automatically: keep them up to date in the slicer, or enter different colours manually in the
-  slots. Nothing is written to the slicer; the user still has to confirm and save the slots.
+  (Creality/Prusa/Elegoo/Voron) for the selected machine and nozzle. Reading is manual: click
+  **Read colors from slicer**, review the filled draft and click **Save slots**. The button never
+  saves by itself and a notice explains this behaviour. Keep the colours up to date in the slicer,
+  or enter different colours manually in the slots. Nothing is written to the slicer.
 - **Support preparation and model splitting.** The review screen checks whether the model fits the
   selected printer's printable volume, measures overhang/support-contact area and compares up to 24
   candidate orientations. It can slice those orientations and support variants (no supports;
@@ -79,6 +80,8 @@ and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) rem
   changed. Connector fit depends on nozzle, filament and calibration and needs a physical test.
   Time and filament comparisons read slicer metadata before and after the configuration block,
   including OrcaSlicer's trailing metadata.
+  Custom per-layer G-code is preserved in real terms when a project without painting is split, and
+  a notice explains subdivided painting before applying a cut.
 - **Reports and workflow tools.** Splits and normal preparation plans have a local printable report in
   HTML and a minimal PDF (parameters, printer/profile names, warnings, SHA-256 hashes and a manual
   print checklist); splits also show an isometric SVG preview with connector markers. History stores
@@ -119,13 +122,29 @@ and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) rem
   Code and Antigravity, back up the client files it changes and run a connection probe. The DeepSeek
   Harness bundle in [`plugin/`](plugin) is configuration only; see the
   [plugin README](plugin/README.md).
+- **Security and integrity.** 3MF packages are inspected with strict JSON decoding and fail-closed
+  validation: executable profile commands, extra members and `project_settings.config` divergences
+  are rejected, and resolved profiles are sanitised before the slicer CLI is called. ZIP limits
+  protect `garantir_sem_scripts()` against abusive files or compression. Validation re-checks the
+  SHA-256 of the installed roles before and after the second pass without overwriting the plan or
+  part hash, and output paths are confined to `dados/saidas`.
+- **Local session (schema 2).** `sessao.json` stores only a `token_descoberta` for lightweight
+  health checks and for waking the window through `POST /api/despertar`. The confirmation token is
+  kept only in server memory and in the UI cookie, never in the file. MCP can still open the window
+  directly after a hash-validated file request. Pending requests are fail-closed with UTC timestamp
+  normalisation and `alterar_slots` requires `slots_sha256` (compare-and-swap).
+- **AI and migration safety.** Environment proxies and 30x redirects are blocked; AI payloads use a
+  metadata allowlist and path redaction. Existing vaults are preserved, and backup/rollback of a
+  migration includes secrets safely without exposing their content. Staged `regras.yaml` is
+  validated before publishing, and POSIX `P3MF2` separates `k_enc` from `k_mac` while still reading
+  `P3MF1`.
 
 ## Requirements
 
 | Component | Requirement |
 |---|---|
 | Operating system | Windows 10/11 x64 with Microsoft Edge, or a modern x64 Linux distribution with Firefox or Chromium (the app opens the system browser) |
-| Anycubic Slicer Next | **2.0.0.7** is the version used for validation; optional for preparing a 3MF with the bundled Anycubic profiles, but required for Anycubic slicing validation and opening. Other versions may expose different profiles. |
+| Anycubic Slicer Next | **2.0.0.8** is the version used for validation; optional for preparing a 3MF with the bundled Anycubic profiles, but required for Anycubic slicing validation and opening. Other versions may expose different profiles. |
 | Bambu Studio | **02.09.02.65** is the version used for validation; optional — without it the Bambu brand is not offered. Its official profiles are read from the local installation and are never modified. |
 | OrcaSlicer | **2.5.5** is the version used for validation; optional — without it Creality, Prusa, Elegoo and Voron are not offered. Its official `*.opc` profiles are read from the local installation and are never modified or bundled. |
 | Python and Node.js (source only) | Python 3.12+; Node.js 20+ only for `node --check` on the web UI; no npm runtime dependencies. Packaged builds need neither. |
@@ -322,11 +341,10 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-The full suite (426 tests) passed on Windows with Python 3.12.10, Anycubic Slicer Next 2.0.0.7,
-Bambu Studio 02.09.02.65 and OrcaSlicer 2.5.5. Its headless integration tests require the matching
-slicer CLI and official profiles; `test_marcas.py` and `test_orca.py` skip their real slicer tests
-when the corresponding installation is absent and use synthetic fixtures for the adapter logic in
-the Slicer-free run.
+The full suite (**532 tests**) passed on Windows with Python 3.12.10 and Anycubic Slicer Next
+2.0.0.8. Its headless integration tests require the matching slicer CLI and official profiles;
+`test_marcas.py` and `test_orca.py` skip their real slicer tests when the corresponding installation
+is absent and use synthetic fixtures for the adapter logic in the Slicer-free run.
 
 For a fast, Slicer-free run:
 
@@ -334,12 +352,13 @@ For a fast, Slicer-free run:
 make test-noslicer
 ```
 
-This target runs the 20 Slicer-free modules also listed in `.github/workflows/ci.yml`. The four
-modules `test_http.py`, `test_novos.py`, `test_preparar.py` and `test_regras_calibracoes.py` still
-contain real slicing assertions and are run locally with a slicer installed. GitHub Actions runs
-the static checks and the Slicer-free subset on Ubuntu and Windows using a matrix. The slicing
-integration tests are not part of CI because GitHub-hosted runners do not have Anycubic Slicer Next,
-Bambu Studio or OrcaSlicer installed.
+This target runs the **29 Slicer-free modules** also listed in `.github/workflows/ci.yml`:
+**29 modules, 479 tests, 0 failures, 15 expected skips** without a slicer; the four modules
+`test_http.py`, `test_novos.py`, `test_preparar.py` and `test_regras_calibracoes.py` still contain
+real slicing assertions and run locally with a slicer installed. GitHub Actions runs the static
+checks and the Slicer-free subset on Ubuntu and Windows using a matrix. The slicing integration
+tests are not part of CI because GitHub-hosted runners do not have Anycubic Slicer Next, Bambu
+Studio or OrcaSlicer installed.
 
 Static checks:
 
@@ -357,6 +376,11 @@ provider receives only a compact JSON summary of measurements and selected rules
 LLM receives that summary at the local or private-network address you specify; no cloud provider is
 contacted for it. File names and metadata are treated as untrusted data, and AI answers are validated
 before they can affect a plan.
+
+Migration backup and rollback also include a protected copy of an existing local vault so it can be
+restored, without exposing its content; existing vaults are never overwritten in silence. The
+confirmation token is never persisted in `sessao.json`; only the discovery token used for health
+and waking the window is stored there.
 
 Preparar 3MF is not affiliated with or endorsed by Anycubic or Bambu Lab. Anycubic Slicer Next,
 Bambu Studio, their profiles and related names are the property of their respective owners; see
@@ -422,7 +446,7 @@ Next installed is still something the community can help with.
 
 Preparar 3MF is written and maintained by [Arcanjo-Gabriel](https://github.com/Arcanjo-Gabriel). The
 Anycubic Slicer profiles and reference material are third-party content derived from Anycubic Slicer
-Next (profile family 1.3.x; this delivery was validated with version 2.0.0.7); Bambu Studio and
+Next (profile family 1.3.x; this delivery was validated with version 2.0.0.8); Bambu Studio and
 OrcaSlicer are used as optional local sources of official profiles and CLI slicing (see
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)). The MCP server uses the Python `mcp` SDK; packages
 are built with PyInstaller, `appimagetool` and the AppImage runtime. DeepSeek Harness, Claude Code

@@ -1046,6 +1046,15 @@ def validar(plano_path: str, arquivo_saida: str, validacao_dir: str, perfil_dir:
     if not saida.is_file():
         return {"ok": True, "valido": False, "estrutural": {"ok": False, "erros": ["O ficheiro preparado não existe."]}, "fatiamento": {"ok": False, "mensagem": "Não executado."}}
     try:
+        sha_saida_antes = _sha_file(saida)
+    except OSError:
+        sha_saida_antes = None
+        erros.append("Não foi possível ler o hash do ficheiro preparado.")
+    sha_esperado = plano.get("saida_3mf_sha256")
+    if (isinstance(sha_esperado, str) and sha_esperado and sha_saida_antes is not None
+            and sha_saida_antes != sha_esperado):
+        erros.append("O ficheiro preparado não corresponde ao SHA-256 registado no plano (SHA-256 diferente); foi alterado depois de Aplicar.")
+    try:
         ha = _sha_file(original)
         if ha != plano.get("sha256_original"):
             erros.append("O ficheiro original mudou depois de Propor; o resultado já não corresponde ao plano.")
@@ -1068,12 +1077,33 @@ def validar(plano_path: str, arquivo_saida: str, validacao_dir: str, perfil_dir:
             erros.append("O hash da pintura/suportes/costuras pintados mudou depois de Aplicar.")
         try:
             membros_novos = _ler_membros(saida)
-            iguais, difs = _membros_protegidos_iguais(plano["_interno"]["membros_protegidos"], membros_novos)
-            estrutura["membros_protegidos_iguais"] = iguais
-            estrutura["membros_protegidos_total"] = len(plano["_interno"]["membros_protegidos"])
-            if not iguais:
-                erros.append("Membros protegidos (geometria, pintura, modificadores, metadados de placas ou G-code) mudaram: " + ", ".join(d["membro"] for d in difs[:8]))
+            interno = plano.get("_interno") if isinstance(plano.get("_interno"), dict) else {}
+            protegidos = interno.get("membros_protegidos")
+            if isinstance(protegidos, list):
+                iguais, difs = _membros_protegidos_iguais(protegidos, membros_novos)
+                estrutura["membros_protegidos_iguais"] = iguais
+                estrutura["membros_protegidos_total"] = len(protegidos)
+                estrutura["membros_protegidos_verificados"] = True
+                if not iguais:
+                    erros.append("Membros protegidos (geometria, pintura, modificadores, metadados de placas ou G-code) mudaram: " + ", ".join(d["membro"] for d in difs[:8]))
+                nomes_esperados = {str(item.get("nome")) for item in protegidos if isinstance(item, dict)}
+                extras = sorted({info.filename for info, _ in membros_novos
+                                 if info.filename != CONFIG_MEMBRO} - nomes_esperados)
+                if extras:
+                    erros.append("O 3MF preparado contém membros não previstos: " + ", ".join(extras[:8]))
+            else:
+                # Planos antigos sem a lista de membros protegidos: não é possível
+                # detetar membros extra nem comparar byte a byte; a geometria, a
+                # pintura, a identidade e a configuração continuam a ser validadas.
+                estrutura["membros_protegidos_verificados"] = False
             cfg_novo = _ler_config_de_membros(membros_novos) or {}
+            config_esperada = interno.get("config_final")
+            if isinstance(config_esperada, dict) and config_esperada:
+                estrutura["project_settings_confere"] = (cfg_novo == config_esperada)
+                if cfg_novo != config_esperada:
+                    erros.append("As definições internas (project_settings.config) do 3MF preparado divergem do plano confirmado.")
+            else:
+                estrutura["project_settings_confere"] = False
         except ErroPreparacao as e:
             cfg_novo = {}
             erros.append(e.mensagem)
@@ -1118,6 +1148,17 @@ def validar(plano_path: str, arquivo_saida: str, validacao_dir: str, perfil_dir:
                           "sem_slicer": e.codigo == "slicer-ausente",
                           "mensagem": (f"Sem {slicer_curto} instalado: o ficheiro foi preparado, mas não houve fatiamento de teste. " + e.mensagem)
                           if e.codigo == "slicer-ausente" else e.mensagem}
+    try:
+        sha_saida_depois = _sha_file(saida)
+    except OSError:
+        sha_saida_depois = None
+    if sha_saida_depois is not None:
+        if sha_saida_antes is not None and sha_saida_depois != sha_saida_antes:
+            if not any("mudou durante" in e for e in erros):
+                erros.append("O ficheiro preparado mudou durante a validação; o resultado não é aceite.")
+        if (isinstance(sha_esperado, str) and sha_esperado and sha_saida_depois != sha_esperado
+                and not any("SHA-256" in e for e in erros)):
+            erros.append("O ficheiro preparado não corresponde ao SHA-256 registado no plano (SHA-256 diferente).")
     estrutura["ok"] = not erros
     estrutura["erros"] = erros
     valido = estrutura["ok"] and fatiamento.get("ok", False)

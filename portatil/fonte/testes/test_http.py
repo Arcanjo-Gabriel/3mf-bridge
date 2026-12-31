@@ -261,8 +261,9 @@ class HTTPServidor(unittest.TestCase):
         self.assertEqual(st, 200, obj)
         atuais = obj["slots"]
         propostos = [dict(s) for s in atuais]; propostos[3]["nome"] = "amarelo-teste"
-        from servidor import pendentes
-        pedido = pendentes.novo("alterar_slots", {"slots": propostos, "alteracoes": [
+        from servidor import pendentes, servico
+        pedido = pendentes.novo("alterar_slots", {"slots": propostos,
+            "slots_sha256": servico.hash_slots(atuais), "alteracoes": [
             {"slot": 4, "campo": "nome", "de": atuais[3]["nome"], "para": "amarelo-teste", "motivo": "teste"},
         ], "avisos": []})
         st, obj = self.json_req("GET", "/api/pendentes", {"Cookie": self.cookie})

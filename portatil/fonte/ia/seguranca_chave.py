@@ -115,7 +115,7 @@ def _dpapi_decrypt(data: bytes) -> bytes:
         kernel32.LocalFree(out.pbData)
 
 
-# ---- POSIX: scrypt + HMAC-SHA256 (keystream) + HMAC de autenticação -----
+# ---- POSIX: scrypt + HMAC-SHA256 (keystream com k_enc) + HMAC (k_mac) ----
 def _machine_id() -> bytes:
     for p in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
         try:
@@ -147,20 +147,30 @@ def _posix_encrypt(data: bytes) -> bytes:
     salt = secrets.token_bytes(16)
     nonce = secrets.token_bytes(16)
     k_enc, k_mac = _derivar(salt)
-    cifra = bytes(a ^ b for a, b in zip(data, _fluxo(k_mac, nonce, len(data))))
+    # k_enc gera o fluxo de cifragem; k_mac autentica (nunca se reutilizam).
+    cifra = bytes(a ^ b for a, b in zip(data, _fluxo(k_enc, nonce, len(data))))
     tag = hmac.new(k_mac, b"P3MF1|" + salt + nonce + cifra, hashlib.sha256).digest()
-    return b"P3MF1" + salt + nonce + tag + cifra
+    return b"P3MF2" + salt + nonce + tag + cifra
 
 
 def _posix_decrypt(data: bytes) -> bytes:
-    if len(data) < 5 + 16 + 16 + 32 or not data.startswith(b"P3MF1"):
+    if len(data) < 5 + 16 + 16 + 32:
+        raise ValueError("Formato de segredo inválido.")
+    if data.startswith(b"P3MF2"):
+        versao, prefixo, chave_fluxo = 2, b"P3MF1|", "enc"
+    elif data.startswith(b"P3MF1"):
+        # Compatibilidade de leitura com o formato anterior (escrito até à
+        # 0.7.4): nesse formato k_mac era reutilizado no fluxo. Só se lê.
+        versao, prefixo, chave_fluxo = 1, b"P3MF1|", "mac"
+    else:
         raise ValueError("Formato de segredo inválido.")
     salt, nonce, tag, cifra = data[5:21], data[21:37], data[37:69], data[69:]
     k_enc, k_mac = _derivar(salt)
-    esperado = hmac.new(k_mac, b"P3MF1|" + salt + nonce + cifra, hashlib.sha256).digest()
+    esperado = hmac.new(k_mac, prefixo + salt + nonce + cifra, hashlib.sha256).digest()
     if not hmac.compare_digest(tag, esperado):
         raise ValueError("A chave guardada não pertence a este PC/conta ou foi alterada.")
-    return bytes(a ^ b for a, b in zip(cifra, _fluxo(k_mac, nonce, len(cifra))))
+    chave = k_enc if chave_fluxo == "enc" else k_mac
+    return bytes(a ^ b for a, b in zip(cifra, _fluxo(chave, nonce, len(cifra))))
 
 
 def guardar_chave(chave: str) -> None:

@@ -263,6 +263,55 @@ def _clip_tri(tri_pts, dvals, manter_pos: bool):
     return poly
 
 
+def _atributos_nao_uniformes(attr) -> list[str]:
+    """Nomes de atributos paint_* com árvore de subdivisão com estados diferentes."""
+    if not isinstance(attr, dict):
+        return []
+    nao_uniformes = []
+    for nome, valor in attr.items():
+        if not str(nome).lower().startswith("paint"):
+            continue
+        texto = str(valor or "").strip()
+        if not texto:
+            continue
+        try:
+            bits = [(int(ch, 16) >> i) & 1 for ch in reversed(texto) for i in range(4)]
+        except ValueError:
+            nao_uniformes.append(str(nome))
+            continue
+        estados: list[int] = []
+        pos = 0
+        falhou = False
+
+        def ler(n: int) -> int:
+            nonlocal pos
+            if pos + n > len(bits):
+                raise IndexError
+            v = sum(bits[pos + k] << k for k in range(n))
+            pos += n
+            return v
+
+        def node():
+            split = ler(2)
+            if split == 0:
+                estado = ler(2)
+                if estado == 3:
+                    estado += ler(4)
+                estados.append(estado)
+                return
+            ler(2)  # lado especial da subdivisão
+            for _ in range(split + 1):
+                node()
+
+        try:
+            node()
+        except IndexError:
+            falhou = True
+        if falhou or len(set(estados)) != 1:
+            nao_uniformes.append(str(nome))
+    return nao_uniformes
+
+
 def _loops_das_arestas(arestas: list[tuple[tuple[float, float], tuple[float, float]]]) -> list[list[tuple[float, float]]]:
     arestas = _fundir_nos(arestas)
     if not arestas:
@@ -336,6 +385,7 @@ def _cortar_bruto(malha: Malha, frame: dict):
     attrs_pos = [] if attrs_orig is not None else None
     segs_neg = []
     segs_pos = []
+    pintura_intersetada: Counter = Counter()
     for ordem, (a, b, c) in enumerate(malha.triangulos):
         attr = None
         if attrs_orig is not None:
@@ -360,6 +410,8 @@ def _cortar_bruto(malha: Malha, frame: dict):
             )
         ponto = (pa, pb, pc)
         dvals = (da, db, dc)
+        for nome in _atributos_nao_uniformes(attr):
+            pintura_intersetada[nome] += 1
         for manter_pos, destino, segs, attrs_dest in (
             (True, tris_pos, segs_pos, attrs_pos), (False, tris_neg, segs_neg, attrs_neg),
         ):
@@ -394,6 +446,7 @@ def _cortar_bruto(malha: Malha, frame: dict):
         "tris_neg": tris_neg, "tris_pos": tris_pos,
         "attrs_neg": attrs_neg, "attrs_pos": attrs_pos,
         "loops_neg": _loops_das_arestas(segs_neg), "loops_pos": _loops_das_arestas(segs_pos),
+        "pintura_intersetada": dict(pintura_intersetada),
     }
 
 
@@ -547,6 +600,20 @@ def cortar_malha(malha: Malha, eixo, posicao_mm: float | None = None, *,
     cut_efetivo = _ajustar_offset(malha, n, cut, low, high)
     frame = _frame_de(n, cut_efetivo)
     bruto = _cortar_bruto(malha, frame)
+    avisos = []
+    intersetados = bruto.get("pintura_intersetada") or {}
+    if intersetados:
+        total = sum(intersetados.values())
+        nomes = ", ".join(sorted(intersetados))
+        avisos.append({
+            "codigo": "pintura-subdividida-corte", "nivel": "aviso",
+            "mensagem": (
+                f"O plano de corte interseta {total} triângulo(s) com pintura subdividida ({nomes}) por vários "
+                "estados. A cópia literal do código para os sub-triângulos não recalcula a subdivisão: a área "
+                "pintada pode ficar distorcida no slicer. Revê a pintura nas faces cortadas; para pintura "
+                "uniforme a cópia mantém-se correta."
+            ),
+        })
     neg = _montar_malha(bruto["tris_neg"], bruto["loops_neg"], frame, attrs_brutos=bruto.get("attrs_neg"))
     pos = _montar_malha(bruto["tris_pos"], bruto["loops_pos"], frame, attrs_brutos=bruto.get("attrs_pos"))
     vn, vp = validar_malha(neg), validar_malha(pos)
@@ -569,6 +636,7 @@ def cortar_malha(malha: Malha, eixo, posicao_mm: float | None = None, *,
         "bruto": bruto,
         "pecas": [neg, pos],
         "validacao": [vn, vp],
+        "avisos": avisos,
     }
 
 
@@ -1401,6 +1469,7 @@ def _aplicar_cortes(malha: Malha, cortes_n: list[dict], bico: str):
     }]
     resultados_cortes = []
     avisos_cortes = []
+    pintura_intersetada_total: Counter = Counter()
     for ci, corte in enumerate(cortes_n, 1):
         n = corte["normal"]
         d_plan, rel_n, pmin_n, pmax_n = _offset_corte(corte, malha)
@@ -1433,6 +1502,8 @@ def _aplicar_cortes(malha: Malha, cortes_n: list[dict], bico: str):
                 })
             plano_ef = _frame_de(n, d_ef)
             br = _cortar_bruto(m, plano_ef)
+            for nome, n_tri in (br.get("pintura_intersetada") or {}).items():
+                pintura_intersetada_total[nome] += int(n_tri)
             neg_base = _montar_malha(br["tris_neg"], br["loops_neg"], plano_ef,
                                      attrs_brutos=br.get("attrs_neg"))
             pos_base = _montar_malha(br["tris_pos"], br["loops_pos"], plano_ef,
@@ -1500,6 +1571,18 @@ def _aplicar_cortes(malha: Malha, cortes_n: list[dict], bico: str):
             "corte-sem-seccao",
             "O plano não atravessa a peça (secção vazia). Escolhe uma posição dentro do modelo.",
         )
+    if pintura_intersetada_total:
+        total = sum(pintura_intersetada_total.values())
+        nomes = ", ".join(sorted(pintura_intersetada_total))
+        avisos_cortes.append({
+            "codigo": "pintura-subdividida-corte", "nivel": "aviso",
+            "mensagem": (
+                f"O corte interseta {total} triângulo(s) com pintura subdividida ({nomes}) por vários estados. "
+                "A cópia literal do código para os sub-triângulos não recalcula a subdivisão: a área pintada "
+                "pode ficar distorcida no slicer. Revê a pintura nas faces cortadas; para pintura uniforme a "
+                "cópia mantém-se correta."
+            ),
+        })
     return pecas, resultados_cortes, avisos_cortes, bmin, bmax, dims, vol_orig
 
 
@@ -1539,6 +1622,7 @@ def analisar_corte(caminho: str, eixo=None, posicao_mm: float | None = None, con
     if len(cortes_n) > MAX_CORTES:
         raise ErroPreparacao("demasiados-cortes", f"O limite é {MAX_CORTES} planos de corte por plano de divisão.")
     pecas, cuts_res, avisos_cortes, bmin, bmax, dims, vol_orig = _aplicar_cortes(malha, cortes_n, bico)
+    pintura_subdiv = any(a.get("codigo") == "pintura-subdividida-corte" for a in avisos_cortes)
     primeiro = cuts_res[0]
     axis0 = primeiro.get("eixo_indice")
     any_con = any(bool(c["conectores"].get("aplicados")) for c in cuts_res)
@@ -1614,6 +1698,7 @@ def analisar_corte(caminho: str, eixo=None, posicao_mm: float | None = None, con
             "presente": bool(meta.get("pintura")),
             "atributos": atributos_pintura_total,
             "preservada": bool(meta.get("pintura")),
+            "subdividida": pintura_subdiv,
             "novas_faces": "sem atributo de pintura: usam o material/extrusor base do objeto",
         },
         "volume_original_mm3": round(vol_orig, 3),

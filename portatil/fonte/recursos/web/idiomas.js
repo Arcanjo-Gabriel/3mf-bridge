@@ -1,4 +1,4 @@
-/* Preparar 3MF 0.7.4 — interface em português, inglês e francês. */
+/* Preparar 3MF 0.7.5 — interface em português, inglês e francês. */
 (function () {
   'use strict';
 
@@ -2189,7 +2189,7 @@
         "Cores lidas do slicer. Revê e guarda os slots.": "Colors read from slicer. Review and save the slots.",
         "Nada foi alterado no slicer.": "Nothing in the slicer was changed.",
         "Não consegui ler as cores do slicer": "Couldn't read colors from slicer",
-        "O programa lê automaticamente as cores dos filamentos do slicer instalado (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer). Mantém essas cores atualizadas no slicer; se quiseres cores diferentes, podes introduzi-las manualmente aqui.": "The program automatically reads the filament colors from the installed slicer (Anycubic Slicer Next, Bambu Studio or OrcaSlicer). Keep those colors updated in the slicer; if you want different colors, you can enter them manually here."
+        "Podes ler as cores dos filamentos do slicer instalado (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer) com o botão «Ler cores do slicer» em Avançado > Bobinas e slots; a leitura só preenche o rascunho e só fica guardada quando clicares em «Guardar slots». Mantém essas cores atualizadas no slicer; se quiseres cores diferentes, podes introduzi-las ou editá-las manualmente aqui.": "You can read the filament colors from the installed slicer (Anycubic Slicer Next, Bambu Studio or OrcaSlicer) with the «Read colors from slicer» button under Advanced > Spools and slots; reading only fills the draft and is saved only when you click «Save slots». Keep those colors updated in the slicer; if you want different colors, you can enter or edit them manually here."
     },
     "fr": {
         "LLM local (Ollama, LM Studio, llama.cpp)": "LLM local (Ollama, LM Studio, llama.cpp)",
@@ -4371,7 +4371,7 @@
         "Cores lidas do slicer. Revê e guarda os slots.": "Couleurs lues depuis le slicer. Vérifie et enregistre les emplacements.",
         "Nada foi alterado no slicer.": "Rien n'a été modifié dans le slicer.",
         "Não consegui ler as cores do slicer": "Impossible de lire les couleurs depuis le slicer",
-        "O programa lê automaticamente as cores dos filamentos do slicer instalado (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer). Mantém essas cores atualizadas no slicer; se quiseres cores diferentes, podes introduzi-las manualmente aqui.": "Le programme lit automatiquement les couleurs des filaments depuis le slicer installé (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer). Garde ces couleurs à jour dans le slicer ; si tu veux des couleurs différentes, tu peux les saisir manuellement ici."
+        "Podes ler as cores dos filamentos do slicer instalado (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer) com o botão «Ler cores do slicer» em Avançado > Bobinas e slots; a leitura só preenche o rascunho e só fica guardada quando clicares em «Guardar slots». Mantém essas cores atualizadas no slicer; se quiseres cores diferentes, podes introduzi-las ou editá-las manualmente aqui.": "Tu peux lire les couleurs des filaments depuis le slicer installé (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer) avec le bouton « Lire les couleurs depuis le slicer » dans Avancé > Bobines et emplacements ; la lecture remplit seulement le brouillon et n’est enregistrée que lorsque tu cliques sur « Enregistrer les emplacements ». Garde ces couleurs à jour dans le slicer ; si tu veux des couleurs différentes, tu peux les saisir ou les modifier manuellement ici."
     }
 };
   const REGRAS = {

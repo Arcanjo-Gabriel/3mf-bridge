@@ -1,4 +1,4 @@
-Preparar 3MF 0.7.4 — Linux (AppImage)
+Preparar 3MF 0.7.5 — Linux (AppImage)
 =====================================
 
 Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
@@ -13,7 +13,7 @@ ou Français. A escolha fica guardada para as próximas aberturas.
 
 FICHEIROS
 ---------
-- Preparar3MF-0.7.4-x86_64.AppImage — a aplicação.
+- Preparar3MF-0.7.5-x86_64.AppImage — a aplicação.
 - Preparar3MF-MCP — executável de consola para o servidor MCP (faz parte da
   aplicação; não é preciso abri-lo à mão).
 - _internal_mcp/ — runtime do executável MCP; tem de ficar ao lado dele.
@@ -176,7 +176,7 @@ para esse servidor e não para a internet; a chave guardada da nuvem nunca é
 usada nem enviada ao local. Sem chave (na nuvem), só regras e nenhuma chamada
 de rede. A chave fica cifrada no cofre local
 (machine-id + UID; não é keyring gráfico). A IA recebe só o resumo, nunca o
-ficheiro, e não recebe chave nem calibrações. Limites e calibrações aceites
+ficheiro nem o caminho local, e não recebe chave nem calibrações. Limites e calibrações aceites
 mandam sempre no código.
 
 MCP E LIGAÇÕES
@@ -225,7 +225,8 @@ CLIQUES PARA CONFIRMAR NO SLICER
 
 LIMITAÇÕES DESTA ENTREGA
 ------------------------
-- A suite automática tem 245 testes; inclui comparação Orca lida depois de
+- A suite automática tem 532 testes com o Anycubic Slicer Next real (29 módulos,
+  479 testes e 15 skips esperados sem slicer); inclui comparação Orca lida depois de
   CONFIG_BLOCK_END, cortes oblíquos/múltiplos, conectores e presets, 3MF
   pintado de peça única, preview/relatórios, lote, presets, histórico,
   comparação, migração/rollback, catálogo Orca configurável e rejeição de
@@ -261,5 +262,11 @@ LIMITAÇÕES DESTA ENTREGA
   validados; a Prusa 0,6 mm e PLA+ não são oferecidos. A janela do OrcaSlicer,
   a impressão física e o comportamento CFS/MMU/multicor continuam por validar.
 - O browser é um componente do sistema; o instalador não traz nenhum.
+- Em Avançado > Bobinas e slots, o botão "Ler cores do slicer" lê as cores do
+  slicer instalado para a máquina e o bico escolhidos e só preenche o rascunho:
+  a leitura é manual e só fica guardada depois de clicares em "Guardar slots".
+  Nada é escrito no slicer. Em sessao.json fica só o token de descoberta; o
+  token de confirmação fica em memória/cookie. O backup/rollback da migração
+  inclui uma cópia protegida de um cofre existente sem expor o conteúdo.
 
-Versão 0.7.4 — ver HANDOFF.md e estado.md para evidências e testes.
+Versão 0.7.5 — ver HANDOFF.md e estado.md para evidências e testes.

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
@@ -169,26 +170,59 @@ def _escolher_preset(presets, impressora=None, bico=None) -> dict | None:
     validos = [p for p in presets if isinstance(p, dict) and str(p.get("filament_colors") or "").strip()]
     if not validos:
         return None
-    imp = _norm(impressora)
-    boc = str(bico or "").strip()
+    pedido = _separar_maquina_bico(impressora)
+    if pedido is None:
+        return None
+    imp, bico_nome = pedido
+    boc = _normalizar_bico(bico)
+    if bico_nome and boc and bico_nome != boc:
+        return None
+    alvo_bico = boc or bico_nome
+    if not imp or not alvo_bico:
+        return None
+    for p in validos:
+        atual = _separar_maquina_bico(p.get("machine"))
+        if atual is None:
+            continue
+        maq, maq_bico = atual
+        if maq_bico is None:
+            continue
+        if maq == imp and maq_bico == alvo_bico:
+            return p
+    # Sem correspondência exata de máquina+bico: nunca adivinhar outra máquina.
+    return None
 
-    def maq(p) -> str:
-        return _norm(p.get("machine"))
 
-    if imp:
-        alvo = _norm(f"{impressora} {boc} nozzle") if boc else ""
-        if alvo:
-            for p in validos:
-                if maq(p) == alvo:
-                    return p
-        for p in validos:
-            if maq(p).startswith(imp + " "):
-                return p
-        for p in validos:
-            if imp in maq(p):
-                return p
-    # Sem correspondência: preferir o preset com mais cores (normalmente 4).
-    return max(validos, key=lambda p: len([c for c in str(p.get("filament_colors") or "").split(",") if c.strip()]))
+_RE_NOZZLE = re.compile(r"^(.*?)\s+([0-9]+(?:[.,][0-9]+)?)\s+nozzle\s*$", re.IGNORECASE)
+
+
+def _normalizar_bico(valor) -> str | None:
+    s = _norm(valor)
+    if not s:
+        return None
+    s = re.sub(r"\s*(?:mm|nozzle)\s*$", "", s).strip()
+    if not s:
+        return None
+    try:
+        return f"{float(s.replace(',', '.')):g}"
+    except ValueError:
+        return " ".join(s.split())
+
+
+def _separar_maquina_bico(texto) -> tuple[str, str | None] | None:
+    """Separa ``<máquina> <bico> nozzle`` em (máquina normalizada, bico)."""
+    s = " ".join(_norm(texto).split())
+    if not s:
+        return None
+    m = _RE_NOZZLE.match(s)
+    if not m:
+        return s, None
+    maq = m.group(1).strip()
+    try:
+        bico = f"{float(m.group(2).replace(',', '.')):g}"
+    except ValueError:
+        return s, None
+    return maq, bico
 
 
 def _extrair_slots(preset: dict) -> list[dict]:
@@ -213,7 +247,9 @@ def _preset_do_backend(backend: str, obj: dict, impressora, bico) -> dict | None
     if backend == "bambu":
         pres = obj.get("presets")
         if isinstance(pres, dict) and str(pres.get("filament_colors") or "").strip():
-            return pres
+            escolhido = _escolher_preset([pres], impressora, bico)
+            if escolhido is not None:
+                return escolhido
         lista = obj.get("bambu_presets")
         if isinstance(lista, list):
             return _escolher_preset(lista, impressora, bico)

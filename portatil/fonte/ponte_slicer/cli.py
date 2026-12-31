@@ -25,7 +25,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from motor import VERSAO
+from motor import VERSAO, leitura as _leitura
 from motor.caminhos import dados_dir, recursos_dir
 from motor.cores import normalizar_cor
 from motor.dominio import BED_KEYS
@@ -33,7 +33,9 @@ from motor.erros import ErroPreparacao
 from motor.hashing import sha256_ficheiro
 from motor.numeros import num_percentual
 from .catalogo import KINDS, PresetStore
-from .marcas import fonte_perfis, marca_de_impressora, obter_marca
+from .marcas import (
+    fonte_perfis, marca_de_impressora, marca_id_do_nome, normalizar_marca, obter_marca,
+)
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
@@ -214,8 +216,8 @@ def _apply_colours(filament_cfgs: list[dict], colours: list[str]) -> list[str]:
 def _preset_configs(store: PresetStore, printer: str, process: str, filaments: list[str]):
     system_printer = store.system_root_name("machine", printer)
     configs = {
-        "machine": store.resolve("machine", printer),
-        "process": store.resolve("process", process),
+        "machine": _sem_chaves_executaveis(store.resolve("machine", printer)),
+        "process": _sem_chaves_executaveis(store.resolve("process", process)),
         "filament": None,
     }
     if configs["machine"]["name"] != system_printer:
@@ -229,7 +231,7 @@ def _preset_configs(store: PresetStore, printer: str, process: str, filaments: l
     configs["process"]["curr_bed_type"] = "Textured PEI Plate"
     fil_cfgs = []
     for f in filaments:
-        cfg = store.resolve("filament", f)
+        cfg = _sem_chaves_executaveis(store.resolve("filament", f))
         cfg["compatible_printers"] = compat
         cfg["compatible_printers_condition"] = ""
         cfg["compatible_prints"] = []
@@ -239,15 +241,37 @@ def _preset_configs(store: PresetStore, printer: str, process: str, filaments: l
     return configs, fil_cfgs
 
 
+def _sem_chaves_executaveis(obj):
+    """Cópia de uma configuração sem ``post_process`` (qualquer capitalização)."""
+    if isinstance(obj, dict):
+        return {
+            k: _sem_chaves_executaveis(v)
+            for k, v in obj.items()
+            if str(k).casefold() != "post_process"
+        }
+    if isinstance(obj, list):
+        return [_sem_chaves_executaveis(v) for v in obj]
+    return obj
+
+
 def _write_settings(work: Path, configs: dict[str, dict], fil_cfgs: list[dict]) -> list[str]:
+    def _dados(cfg: dict) -> bytes:
+        limpo = _sem_chaves_executaveis(cfg)
+        limpo = {k: v for k, v in limpo.items() if not str(k).startswith("_origem")}
+        dados = json.dumps(limpo, indent=1, ensure_ascii=False).encode("utf-8")
+        if _scripts_in_config(dados):
+            raise ErroPreparacao(
+                "post-process-ativo",
+                "Os perfis resolvidos contêm post_process ativo; nada foi entregue ao slicer.",
+            )
+        return dados
+
     for name, cfg in (("machine.json", configs["machine"]), ("process.json", configs["process"])):
-        cfg = {k: v for k, v in cfg.items() if not k.startswith("_origem")}
-        (work / name).write_text(json.dumps(cfg, indent=1, ensure_ascii=False), encoding="utf-8")
+        (work / name).write_bytes(_dados(cfg))
     files = []
     for i, cfg in enumerate(fil_cfgs):
         fn = f"filament_{i}.json"
-        cfg = {k: v for k, v in cfg.items() if not k.startswith("_origem")}
-        (work / fn).write_text(json.dumps(cfg, indent=1, ensure_ascii=False), encoding="utf-8")
+        (work / fn).write_bytes(_dados(cfg))
         files.append(fn)
     return ["--load-settings", "machine.json;process.json", "--load-filaments", ";".join(files)]
 
@@ -302,11 +326,13 @@ def _detalhe_result_json(out_dir: Path) -> str:
 
 def _scripts_in_config(data: bytes) -> bool:
     try:
-        txt = data.decode("utf-8-sig", errors="replace")
-    except Exception:
+        txt = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
         return True
-    if "post_process" not in txt.lower():
-        return False
+    # ``model_settings.config`` e ``slice_info.config`` são XML, não JSON;
+    # não são analisados como configurações do slicer.
+    if txt.lstrip().startswith("<"):
+        return "post_process" in txt.casefold()
     try:
         obj = json.loads(txt)
     except ValueError:
@@ -315,7 +341,7 @@ def _scripts_in_config(data: bytes) -> bool:
     def contem(o) -> bool:
         if isinstance(o, dict):
             for k, v in o.items():
-                if str(k).lower() == "post_process":
+                if str(k).casefold() == "post_process":
                     vals = v if isinstance(v, list) else [v]
                     if any(str(x).strip() for x in vals):
                         return True
@@ -330,18 +356,16 @@ def _scripts_in_config(data: bytes) -> bool:
 def garantir_sem_scripts(caminho: Path) -> None:
     if caminho.suffix.lower() != ".3mf":
         return
-    try:
-        with zipfile.ZipFile(caminho) as z:
-            for info in z.infolist():
-                low = info.filename.lower()
-                if info.is_dir() or not (low.startswith("metadata/") or low.endswith((".config", ".json"))):
-                    continue
-                if info.file_size > 32 * 1024 * 1024:
-                    raise ErroPreparacao("3mf-grande", "Um ficheiro de configuração do 3MF é demasiado grande; nada foi fatiado.")
-                if _scripts_in_config(z.read(info)):
-                    raise ErroPreparacao("post-process-ativo", "O 3MF contém post_process ativo. Por segurança não é fatiado nem aberto; aplica de novo pelo preparador para o remover.")
-    except zipfile.BadZipFile as e:
-        raise ErroPreparacao("zip-invalido", "O ficheiro não é um 3MF válido.") from e
+    z, _membros = _leitura.ler_zip(caminho)
+    with z:
+        for info in z.infolist():
+            low = info.filename.lower()
+            if info.is_dir() or not low.endswith((".config", ".json")):
+                continue
+            if info.file_size > 32 * 1024 * 1024:
+                raise ErroPreparacao("3mf-grande", "Um ficheiro de configuração do 3MF é demasiado grande; nada foi fatiado.")
+            if _scripts_in_config(_leitura.ler_bytes_membro(z, info, 32 * 1024 * 1024)):
+                raise ErroPreparacao("post-process-ativo", "O 3MF contém post_process ativo. Por segurança não é fatiado nem aberto; aplica de novo pelo preparador para o remover.")
 
 
 def consultar_lote(consultas: list[dict], perfil_dir: str | None = None, marca=None) -> dict:
@@ -599,14 +623,7 @@ def _config_projeto(store: PresetStore, printer: str, process: str, filaments: l
     overrides = overrides or {}
     placed = apply_overrides(configs, overrides, fil_cfgs[1:]) if overrides else {}
     avisos = _apply_colours(fil_cfgs, cores or [])
-    ref = recursos_dir() / "projetos-referencia" / _REFERENCIA_3MF
-    base = {}
-    if ref.is_file():
-        try:
-            with zipfile.ZipFile(ref) as z:
-                base = json.loads(z.read("Metadata/project_settings.config").decode("utf-8-sig"))
-        except (OSError, ValueError, KeyError, zipfile.BadZipFile):
-            base = {}
+    base = _ler_config_referencia()
     cfg = copy.deepcopy(base)
     # Machine keys: preservar listas como no project_settings.config.
     for k, v in configs["machine"].items():
@@ -658,6 +675,39 @@ def _config_projeto(store: PresetStore, printer: str, process: str, filaments: l
     cfg["different_settings_to_system"] = marks
     cfg.pop("post_process", None)
     return cfg
+
+
+def _referencia_3mf() -> Path:
+    ref = recursos_dir() / "projetos-referencia" / _REFERENCIA_3MF
+    if not ref.is_file():
+        raise ErroPreparacao("referencia-ausente", "O projeto de referência incluído não existe.")
+    return ref
+
+
+def _ler_config_referencia() -> dict:
+    """Lê as definições base do 3MF de referência; falha fechado se não servir."""
+    ref = _referencia_3mf()
+    try:
+        with zipfile.ZipFile(ref) as z:
+            if "Metadata/project_settings.config" not in set(z.namelist()):
+                raise ErroPreparacao(
+                    "referencia-invalida",
+                    "O projeto de referência incluído não tem definições (project_settings.config).",
+                )
+            base = json.loads(z.read("Metadata/project_settings.config").decode("utf-8-sig"))
+    except ErroPreparacao:
+        raise
+    except (OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile) as e:
+        raise ErroPreparacao(
+            "referencia-invalida",
+            "O projeto de referência incluído está corrompido ou não tem definições legíveis.",
+        ) from e
+    if not isinstance(base, dict) or not base:
+        raise ErroPreparacao(
+            "referencia-invalida",
+            "O projeto de referência incluído não tem definições utilizáveis.",
+        )
+    return base
 
 
 def _stl_triangulos(path: Path) -> tuple[list[tuple[float, float, float]], list[tuple[int, int, int]]]:
@@ -748,21 +798,26 @@ def _escrever_projeto_puro_sem_cli(destino: Path, modelo: Path | None, config: d
             z.writestr("Metadata/project_settings.config", cfg_bytes)
         return
     # Sem modelo STL: usar o projeto de referência incluído e substituir só a configuração.
-    ref = recursos_dir() / "projetos-referencia" / _REFERENCIA_3MF
-    if not ref.is_file():
-        raise ErroPreparacao("referencia-ausente", "O projeto de referência incluído não existe.")
+    ref = _referencia_3mf()
+    _ler_config_referencia()
     tmp = destino.with_name(destino.name + ".tmp-" + _sha_curto())
     try:
-        with zipfile.ZipFile(ref) as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
-            viu = False
-            for info in zin.infolist():
-                data = zin.read(info)
-                if info.filename == "Metadata/project_settings.config":
-                    data = cfg_bytes
-                    viu = True
-                zout.writestr(info, data)
-            if not viu:
-                zout.writestr("Metadata/project_settings.config", cfg_bytes)
+        try:
+            with zipfile.ZipFile(ref) as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
+                viu = False
+                for info in zin.infolist():
+                    data = zin.read(info)
+                    if info.filename == "Metadata/project_settings.config":
+                        data = cfg_bytes
+                        viu = True
+                    zout.writestr(info, data)
+                if not viu:
+                    zout.writestr("Metadata/project_settings.config", cfg_bytes)
+        except (OSError, RuntimeError, zipfile.BadZipFile) as e:
+            raise ErroPreparacao(
+                "referencia-invalida",
+                "O projeto de referência incluído está corrompido ou não pode ser lido.",
+            ) from e
         os.replace(tmp, destino)
     finally:
         tmp.unlink(missing_ok=True)
@@ -892,15 +947,32 @@ def _marca_do_3mf(path: Path) -> str | None:
                 return None
             for chave in ("printer_settings_id", "printer_model", "printer_vendor"):
                 valor = cfg.get(chave)
-                if isinstance(valor, list):
-                    valor = valor[0] if valor else ""
-                valor = str(valor or "").strip()
-                if valor.casefold().startswith("bambu"):
-                    return "bambu"
-                if valor.casefold().startswith("anycubic"):
-                    return "anycubic"
-    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+                valores = valor if isinstance(valor, list) else [valor]
+                for item in valores:
+                    texto = str(item or "").strip()
+                    if not texto:
+                        continue
+                    mid = normalizar_marca(texto) or marca_id_do_nome(texto)
+                    if mid:
+                        return mid
+    except (OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile):
         return None
+    return None
+
+
+def _exigir_marca_determinada(path: Path, marca):
+    """Sem marca explícita, o 3MF tem de identificar uma marca conhecida."""
+    if marca is not None and str(marca).strip():
+        return marca
+    if path.is_file() and path.suffix.lower() == ".3mf":
+        detectada = _marca_do_3mf(path)
+        if detectada is None:
+            raise ErroPreparacao(
+                "marca-indeterminada",
+                "Não foi possível determinar a marca do 3MF. Indica a marca explicitamente; "
+                "nada foi fatiado nem aberto por omissão.",
+            )
+        return detectada
     return None
 
 
@@ -908,8 +980,7 @@ def fatiar_teste(caminho_3mf: str | Path, output_dir: str | Path, output_name: s
                  timeout_s: int = 240, perfil_dir: str | None = None,
                  marca: str | None = None, impressora: str | None = None) -> dict:
     src = Path(caminho_3mf).expanduser().resolve()
-    if marca is None and src.is_file() and src.suffix.lower() == ".3mf":
-        marca = _marca_do_3mf(src)
+    marca = _exigir_marca_determinada(src, marca)
     m = marca_de_impressora(impressora or (src.name if src.is_file() else ""), marca)
     store = _novo_store(m.id)
     if store.exe is None:
@@ -971,8 +1042,7 @@ def _hash(path: Path) -> str:
 
 def abrir_no_slicer(caminho_3mf: str | Path, perfil_dir: str | None = None, marca: str | None = None) -> dict:
     alvo = Path(caminho_3mf).expanduser().resolve()
-    if marca is None and alvo.is_file() and alvo.suffix.lower() == ".3mf":
-        marca = _marca_do_3mf(alvo)
+    marca = _exigir_marca_determinada(alvo, marca)
     m = marca_de_impressora(alvo.name if alvo.is_file() else "", marca)
     store = _novo_store(m.id)
     if store.exe is None:

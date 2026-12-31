@@ -1,4 +1,4 @@
-Preparar 3MF 0.7.4 — Windows portátil
+Preparar 3MF 0.7.5 — Windows portátil
 ======================================
 
 Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
@@ -37,6 +37,10 @@ PRIMEIRA ABERTURA
    mudar depois em Avançado > Máquina.
 2. Preenche material, marca e cor de cada slot (na S1 Max Combo + ACE 2 Pro são
    4 slots). As cores têm seletor. Marca é opcional; "Sem bobina" deixa o slot livre.
+   Em Avançado > Bobinas e slots, o botão "Ler cores do slicer" lê as cores do
+   slicer instalado para a máquina e o bico escolhidos e só preenche o
+   rascunho: a leitura é manual e só fica guardada depois de clicares em
+   "Guardar slots". Nada é escrito no slicer.
 3. A IA é opcional: escolhe um fornecedor na nuvem (com chave) ou um LLM local
    (Ollama/LM Studio/llama.cpp, sem chave), indica o modelo (e a URL, no local)
    e clica Testar. Podes saltar e usar só as regras. Sem chave não há chamada
@@ -257,7 +261,8 @@ Bambu Studio ou OrcaSlicer):
 
 TESTES E LIMITAÇÕES CONHECIDAS
 ------------------------------
-- A suite automática tem 245 testes: inclui os testes herdados, portabilidade,
+- A suite automática tem 532 testes com o Anycubic Slicer Next real (29 módulos,
+  479 testes e 15 skips esperados sem slicer): inclui os testes herdados, portabilidade,
   migração, IA, pedidos pendentes, MCP, ligações, OpenRouter, impressoras,
   idiomas, os testes multi-marca/Bambu/Orca e os testes das fases 1–6
   (comparação Orca lida depois de CONFIG_BLOCK_END, cortes oblíquos/múltiplos,
@@ -308,7 +313,11 @@ TESTES E LIMITAÇÕES CONHECIDAS
   a tua impressora. O ACE 2 Pro (multicolor) só está confirmado na S1 Max Combo;
   noutras impressoras, várias cores podem exigir trocas manuais.
 - O executável Windows não tem assinatura de código (pode aparecer SmartScreen).
+- O backup/rollback da migração inclui uma cópia protegida de um cofre existente
+  para o poder repor, sem expor o conteúdo; um cofre existente nunca é
+  sobrescrito em silêncio. Em sessao.json fica só o token de descoberta
+  (saúde leve e despertar); o token de confirmação fica em memória/cookie.
 - O browser usado como janela é um componente do sistema; no Windows é o Edge
   já incluído. No Linux é preciso haver Firefox/Chromium (ver LEIA-ME-Linux).
 
-Versão 0.7.4 — ver HANDOFF.md e estado.md para o registo de testes e escritas.
+Versão 0.7.5 — ver HANDOFF.md e estado.md para o registo de testes e escritas.

@@ -131,10 +131,12 @@ class MigracaoPortatil(unittest.TestCase):
                 # A origem não foi tocada.
                 self.assertEqual(hashlib.sha256((old / "slots.json").read_bytes()).hexdigest(), hash_antes)
                 # Segunda chamada preserva alterações locais.
-                (novo / "regras.yaml").write_text("# alterado pelo utilizador\n", encoding="utf-8")
+                regras_local = (novo / "regras.yaml").read_text(encoding="utf-8")
+                (novo / "regras.yaml").write_text(
+                    regras_local.replace("delta_e_maximo: 10", "delta_e_maximo: 5"), encoding="utf-8")
                 rel2 = migrar_dados(old)
                 self.assertEqual(rel2["modo"], "dados-existentes")
-                self.assertEqual((novo / "regras.yaml").read_text(encoding="utf-8"), "# alterado pelo utilizador\n")
+                self.assertIn("delta_e_maximo: 5", (novo / "regras.yaml").read_text(encoding="utf-8"))
 
     def test_detecta_sozinho_a_pasta_0_4_0_vizinha(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-mig-auto-") as d:
@@ -267,11 +269,14 @@ class PedidosPendentes(unittest.TestCase):
         return servico.ler_slots()
 
     def test_rejeitar_nao_altera_e_confirmar_slots_altera(self):
+        from servidor import servico
+
         atuais = self._slots()
         propostos = [dict(s) for s in atuais]
         propostos[1]["marca"] = "Anycubic"
         propostos[1]["material"] = "PETG"
-        pedido = self.pendentes.novo("alterar_slots", {"slots": propostos, "alteracoes": [
+        pedido = self.pendentes.novo("alterar_slots", {"slots": propostos,
+            "slots_sha256": servico.hash_slots(atuais), "alteracoes": [
             {"slot": 2, "campo": "marca", "de": "", "para": "Anycubic", "motivo": "bobina nova"},
             {"slot": 2, "campo": "material", "de": atuais[1]["material"], "para": "PETG", "motivo": "bobina nova"},
         ], "avisos": []})
@@ -282,7 +287,8 @@ class PedidosPendentes(unittest.TestCase):
         # Uma segunda decisão não pode executar outra vez.
         with self.assertRaises(ErroPreparacao):
             self.pendentes.decidir(pedido["id"], "confirmar")
-        pedido2 = self.pendentes.novo("alterar_slots", {"slots": propostos, "alteracoes": [], "avisos": []})
+        pedido2 = self.pendentes.novo("alterar_slots", {"slots": propostos,
+            "slots_sha256": servico.hash_slots(atuais), "alteracoes": [], "avisos": []})
         self.pendentes.decidir(pedido2["id"], "confirmar")
         self.assertEqual(self._slots()[1]["marca"], "Anycubic")
         self.assertEqual(self._slots()[1]["material"], "PETG")
@@ -308,7 +314,11 @@ class PedidosPendentes(unittest.TestCase):
             self.assertEqual(aplicar.call_count, 1)
 
     def test_aguardar_le_a_decisao_e_arquiva(self):
-        pedido = self.pendentes.novo("alterar_slots", {"slots": self._slots(), "alteracoes": [], "avisos": []})
+        from servidor import servico
+
+        atuais = self._slots()
+        pedido = self.pendentes.novo("alterar_slots", {"slots": atuais,
+            "slots_sha256": servico.hash_slots(atuais), "alteracoes": [], "avisos": []})
         def responder():
             time.sleep(0.25)
             self.pendentes.decidir(pedido["id"], "rejeitar")
@@ -320,7 +330,11 @@ class PedidosPendentes(unittest.TestCase):
         self.assertTrue((self.d / "pendentes" / "arquivo" / (pedido["id"] + ".json")).exists())
 
     def test_pendente_expirado_nao_aparece_nem_executa(self):
-        pedido = self.pendentes.novo("alterar_slots", {"slots": self._slots(), "alteracoes": [], "avisos": []})
+        from servidor import servico
+
+        atuais = self._slots()
+        pedido = self.pendentes.novo("alterar_slots", {"slots": atuais,
+            "slots_sha256": servico.hash_slots(atuais), "alteracoes": [], "avisos": []})
         p = self.d / "pendentes" / (pedido["id"] + ".json")
         obj = json.loads(p.read_text(encoding="utf-8")); obj["expira_em"] = "2000-01-01T00:00:00+00:00"
         p.write_text(json.dumps(obj), encoding="utf-8")
