@@ -253,7 +253,7 @@ class ProvedoresEFormatos(unittest.TestCase):
         ch = tr.chamadas[0]
         self.assertEqual(ch["url"], "https://openrouter.ai/api/v1/chat/completions")
         self.assertEqual(ch["headers"]["Authorization"], "Bearer sk-or-teste-123")
-        self.assertEqual(ch["headers"]["X-Title"], "Preparar 3MF")
+        self.assertEqual(ch["headers"]["X-Title"], "PrintPilot")
         self.assertEqual(ch["payload"]["model"], "openai/gpt-test")
         self.assertEqual(ch["payload"]["response_format"], {"type": "json_object"})
         self.assertNotIn("sk-or-teste-123", json.dumps(ch["payload"]))
@@ -269,7 +269,7 @@ class ProvedoresEFormatos(unittest.TestCase):
         self.assertEqual(r["codigo"], "ia-teste-ok")
         self.assertEqual(r["fornecedor"], "openrouter")
         self.assertEqual(tr.chamadas[0]["url"], "https://openrouter.ai/api/v1/chat/completions")
-        self.assertEqual(tr.chamadas[0]["headers"]["X-Title"], "Preparar 3MF")
+        self.assertEqual(tr.chamadas[0]["headers"]["X-Title"], "PrintPilot")
         self.assertNotIn("sk-or-teste-123", json.dumps(r))
 
     def test_testar_conexao_sem_chave_nao_chama_rede_e_erro_nao_vaza_chave(self):

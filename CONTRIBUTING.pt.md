@@ -1,8 +1,8 @@
-# Contribuir para o Preparar 3MF
+# Contribuir para o PrintPilot
 
 [English](CONTRIBUTING.md) | **Português**
 
-Obrigado por reservares tempo para melhorar o Preparar 3MF. Relatórios de erros,
+Obrigado por reservares tempo para melhorar o PrintPilot. Relatórios de erros,
 correções de documentação, testes, traduções e alterações de código focadas são
 todos bem-vindos.
 
@@ -25,7 +25,7 @@ traduzi-las ou alinhá-las antes de as integrar.
 ## Configuração de desenvolvimento
 
 Requisitos: Python 3.12+, Node.js 20+ (apenas para a verificação de sintaxe
-JavaScript), Anycubic Slicer Next 2.0.0.7 para os testes de integração Anycubic,
+JavaScript), Anycubic Slicer Next 2.0.0.8 para os testes de integração Anycubic,
 Bambu Studio 02.09.02.65 (opcional) para os testes de integração Bambu e,
 opcionalmente, um compilador/toolchain C apenas se a tua plataforma precisar de
 um para as wheels.

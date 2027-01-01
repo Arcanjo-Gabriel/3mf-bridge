@@ -917,6 +917,45 @@ def vista_plano(plano: dict) -> dict:
     comp = vista_comparacao(p.get("comparacao"), sensiveis=sensiveis)
     if comp is not None:
         out["comparacao"] = comp
+    ma = p.get("malhas_avancado")
+    if isinstance(ma, dict):
+        malha = _d(ma.get("malha"))
+        rep = _d(ma.get("reparacao"))
+        simp = _d(ma.get("simplificacao"))
+        reorg = _d(ma.get("reorganizacao"))
+        niveis = _d(simp.get("niveis"))
+        resumo: dict[str, Any] = {
+            "disponivel": bool(ma.get("disponivel")),
+            "malha": {
+                "triangulos": malha.get("triangulos") if isinstance(malha.get("triangulos"), int) else None,
+                "valida": bool(malha.get("valida")) if malha.get("disponivel") else None,
+                "degeneradas": malha.get("degeneradas") if isinstance(malha.get("degeneradas"), int) else None,
+                "arestas_abertas": malha.get("arestas_abertas") if isinstance(malha.get("arestas_abertas"), int) else None,
+                "orientacao_invertida": bool(malha.get("orientacao_invertida")) if malha.get("disponivel") else None,
+            },
+            "reparacao": {
+                "disponivel": bool(rep.get("disponivel")),
+                "motivo": _texto(rep.get("motivo"), 300) if rep.get("motivo") else None,
+            },
+            "simplificacao": {
+                "disponivel": bool(simp.get("disponivel")),
+                "motivo": _texto(simp.get("motivo"), 300) if simp.get("motivo") else None,
+                "niveis": {
+                    str(k): {
+                        "disponivel": bool(_d(v).get("disponivel")),
+                        "triangulos_previstos": _d(v).get("triangulos_previstos") if isinstance(_d(v).get("triangulos_previstos"), (int, float)) else None,
+                    }
+                    for k, v in niveis.items() if k in ("alta", "equilibrada", "leve")
+                },
+            },
+            "reorganizacao": {
+                "disponivel": bool(reorg.get("ok")),
+                "total_tabuleiros": reorg.get("total_tabuleiros") if isinstance(reorg.get("total_tabuleiros"), int) else None,
+                "cores_distintas": reorg.get("cores_distintas") if isinstance(reorg.get("cores_distintas"), int) else None,
+                "motivo": _texto(reorg.get("motivo"), 300) if reorg.get("motivo") else None,
+            },
+        }
+        out["malhas_avancado"] = resumo
     g = p.get("gcode_estrangeiro")
     if isinstance(g, dict):
         out["gcode_estrangeiro"] = {

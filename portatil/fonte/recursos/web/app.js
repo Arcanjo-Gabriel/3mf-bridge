@@ -1,6 +1,6 @@
 'use strict';
 
-/* Preparar 3MF 0.8.1 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
+/* PrintPilot 0.9.0 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => Array.from(raiz.querySelectorAll(sel));
@@ -484,6 +484,21 @@ function textoSobreMigracao() {
 /* ---------- API ---------- */
 
 async function api(metodo, caminho, corpo, arquivo, opcoes = {}) {
+  const tentativasIniciais = Math.max(1, Number(opcoes.tentativasLigacao || 1));
+  const esperaInicial = Math.max(0, Number(opcoes.esperaTentativaMs || 350));
+  for (let tentativa = 1; tentativa <= tentativasIniciais; tentativa += 1) {
+    try {
+      return await _apiUmaVez(metodo, caminho, corpo, arquivo, opcoes);
+    } catch (e) {
+      const semServidor = e && e.codigo === 'sem-servidor';
+      if (!semServidor || tentativa >= tentativasIniciais) throw e;
+      await new Promise((resolver) => setTimeout(resolver, esperaInicial));
+    }
+  }
+  throw Object.assign(new Error('Não consegui falar com o programa. O programa pode ter sido fechado ou o servidor local parou.'), { codigo: 'sem-servidor' });
+}
+
+async function _apiUmaVez(metodo, caminho, corpo, arquivo, opcoes = {}) {
   const headers = { 'X-Preparar3mf': '1' };
   let body;
   if (arquivo) {
@@ -793,7 +808,7 @@ function diagnosticarErro(erro, opcoes) {
 
   if (codigo === 'sem-servidor') {
     titulo = 'Não consegui falar com o programa';
-    texto = 'O programa pode ter sido fechado ou o servidor local parou. Verifica se a janela do Preparar 3MF continua aberta e tenta de novo.';
+    texto = 'O programa pode ter sido fechado ou o servidor local parou. Verifica se a janela do PrintPilot continua aberta e tenta de novo.';
     icone = 'erro';
   } else if (codigo === 'nao-autenticado' || status === 401) {
     titulo = 'A sessão terminou';
@@ -1013,6 +1028,19 @@ function mostrarErro(erro, opcoes = {}) {
     }
     adicionarBotao('Fechar', d.mostrarAvancado ? 'btn-secundario' : 'btn-primario', fecharAcao, true);
   }
+  // 0.9.0 Fase 2: em contextos de falha (servidor, ficheiro corrompido, erro
+  // inesperado) oferece um botão direto para exportar o diagnóstico.
+  if (ctx !== 'validacao' && ctx !== 'confirmacao' && ctx !== 'abrir-pasta') {
+    adicionarBotao('Exportar diagnóstico', 'btn-secundario', async () => {
+      try {
+        const r = await api('POST', '/api/diagnostico/exportar', {}, undefined, { timeoutMs: 60000 });
+        if (r && r.ok) toast(`Diagnóstico guardado em ${r.ficheiro || ''}.`, 'ok', 6000);
+        else toast((r && r.mensagem) || 'Não foi possível exportar o diagnóstico.', 'aviso', 5000);
+      } catch (e) {
+        toast('Não foi possível exportar o diagnóstico agora.', 'aviso', 5000);
+      }
+    }, false, true);
+  }
   caixa.append(rodapeAcoes);
   modal._cancelar = fecharAcao;
   abrirModal(modal);
@@ -1097,7 +1125,7 @@ function atualizarTituloDocumento() {
   const mapa = {
     assistente: 'Configuração inicial', inicio: 'Início', revisao: 'Rever resumo', resultado: 'Resultado', avancado: 'Avançado',
   };
-  document.title = mapa[estado.tela] ? `${mapa[estado.tela]} · Preparar 3MF` : 'Preparar 3MF';
+  document.title = mapa[estado.tela] ? `${mapa[estado.tela]} · PrintPilot` : 'PrintPilot';
 }
 
 function ajustarObjetivoSeNecessario() {
@@ -1245,12 +1273,12 @@ async function carregarInicial() {
   renderCarregando();
   try {
     const [saude, assistente, ia, slots, regras, calib] = await Promise.all([
-      api('GET', '/api/saude', undefined, undefined, { timeoutMs: 15000 }),
-      api('GET', '/api/assistente', undefined, undefined, { timeoutMs: 15000 }),
-      api('GET', '/api/ia/config', undefined, undefined, { timeoutMs: 15000 }),
-      api('GET', '/api/slots', undefined, undefined, { timeoutMs: 15000 }),
-      api('GET', '/api/regras', undefined, undefined, { timeoutMs: 15000 }),
-      api('GET', '/api/calibracoes', undefined, undefined, { timeoutMs: 15000 }),
+      api('GET', '/api/saude', undefined, undefined, { timeoutMs: 15000, tentativasLigacao: 3, esperaTentativaMs: 400 }),
+      api('GET', '/api/assistente', undefined, undefined, { timeoutMs: 15000, tentativasLigacao: 3, esperaTentativaMs: 400 }),
+      api('GET', '/api/ia/config', undefined, undefined, { timeoutMs: 15000, tentativasLigacao: 3, esperaTentativaMs: 400 }),
+      api('GET', '/api/slots', undefined, undefined, { timeoutMs: 15000, tentativasLigacao: 3, esperaTentativaMs: 400 }),
+      api('GET', '/api/regras', undefined, undefined, { timeoutMs: 15000, tentativasLigacao: 3, esperaTentativaMs: 400 }),
+      api('GET', '/api/calibracoes', undefined, undefined, { timeoutMs: 15000, tentativasLigacao: 3, esperaTentativaMs: 400 }),
     ]);
     estado.saude = saude;
     estado.assistente = assistente;
@@ -1265,16 +1293,88 @@ async function carregarInicial() {
       estado.migracao = (mig && mig.migracao) || {};
     } catch (e) { /* a nota de migração é acessória */ }
     const versao = $('#rodape-versao');
-    if (versao) versao.textContent = `Preparar 3MF ${saude.versao || '0.8.1'}`;
+    if (versao) versao.textContent = `PrintPilot ${saude.versao || '0.9.0'}`;
     ajustarObjetivoSeNecessario();
     estado.wizard = { iniciado: false, passo: 1 };
     if (!assistenteConcluido()) iniciarWizard(1);
     else irParaInicio();
     estado.pollAtivo = true;
     agendarPoll(900);
+    verificarAtualizacoesAoIniciar();
   } catch (e) {
     renderFalhaCarregamento(e);
   }
+}
+
+/* ---------- Atualizações (0.9.0 Fase 2) ---------- */
+
+let _atualizacaoEmCurso = false;
+
+function _versaoTupla(v) {
+  const nums = String(v || '').match(/\\d+/g) || [];
+  return nums.slice(0, 6).map((n) => parseInt(n, 10));
+}
+
+function _haAtualizacao(info) {
+  if (!info || !info.ha_atualizacao || !info.mais_recente) return false;
+  const atual = _versaoTupla(info.versao_atual || '');
+  const nova = _versaoTupla(info.mais_recente);
+  for (let i = 0; i < Math.max(atual.length, nova.length); i += 1) {
+    const a = atual[i] || 0;
+    const b = nova[i] || 0;
+    if (b > a) return true;
+    if (b < a) return false;
+  }
+  return false;
+}
+
+async function verificarAtualizacoesAoIniciar() {
+  try {
+    const cfg = (estado.assistente && estado.assistente.assistente) || {};
+    if (cfg.verificar_atualizacoes === false) return;
+    const resp = await api('GET', '/api/atualizacoes', undefined, undefined, { timeoutMs: 20000 });
+    const info = (resp && resp.atualizacoes) || {};
+    estado.atualizacoes = info;
+    if (_haAtualizacao(info)) mostrarBarraAtualizacao(info);
+  } catch (e) {
+    /* Falha silenciosa no arranque: offline ou GitHub sem resposta não bloqueia. */
+  }
+}
+
+function mostrarBarraAtualizacao(info) {
+  const barra = $('#barra-atualizacao');
+  if (!barra || !_haAtualizacao(info)) return;
+  const titulo = $('#barra-atualizacao-titulo');
+  const resumo = $('#barra-atualizacao-resumo');
+  if (titulo) titulo.textContent = `PrintPilot ${info.mais_recente} disponível`;
+  if (resumo) resumo.textContent = info.resumo || info.titulo || 'Há uma versão nova disponível.';
+  barra.classList.remove('oculto');
+  const btnDescarregar = $('#btn-atualizacao-descarregar');
+  if (btnDescarregar) {
+    btnDescarregar.disabled = false;
+    btnDescarregar.onclick = async () => {
+      if (_atualizacaoEmCurso) return;
+      _atualizacaoEmCurso = true;
+      btnDescarregar.disabled = true;
+      toast('A descarregar o pacote certo para este sistema e a confirmar o SHA-256…', 'info', 5000);
+      try {
+        const r = await api('POST', '/api/atualizacoes/descarregar', {}, undefined, { timeoutMs: 300000 });
+        const res = (r && r.resultado) || {};
+        if (res.ok) {
+          toast(`Pacote guardado em ${res.pasta || ''}. ${res.mensagem || ''}`, 'ok', 9000);
+        } else {
+          toast(res.mensagem || 'Não foi possível descarregar a atualização.', 'aviso', 8000);
+        }
+      } catch (e) {
+        toast('Não foi possível descarregar a atualização agora. Tenta novamente mais tarde.', 'aviso', 7000);
+      } finally {
+        _atualizacaoEmCurso = false;
+        if (btnDescarregar.isConnected) btnDescarregar.disabled = false;
+      }
+    };
+  }
+  const btnFechar = $('#btn-atualizacao-fechar');
+  if (btnFechar) btnFechar.onclick = () => barra.classList.add('oculto');
 }
 
 function renderCarregando() {
@@ -1298,7 +1398,17 @@ function renderFalhaCarregamento(erro) {
       h('p', { class: 'modal-texto' }, d.texto)));
   const btn = h('button', { class: 'btn btn-primario', type: 'button' }, 'Tentar de novo');
   btn.addEventListener('click', carregarInicial);
-  caixa.append(btn);
+  const btnDiag = h('button', { class: 'btn btn-secundario', type: 'button' }, 'Exportar diagnóstico');
+  btnDiag.addEventListener('click', async () => {
+    try {
+      const r = await api('POST', '/api/diagnostico/exportar', {}, undefined, { timeoutMs: 60000 });
+      if (r && r.ok) alert(`Diagnóstico guardado em ${r.ficheiro || ''}. Envia esse ficheiro para o suporte.`);
+      else alert((r && r.mensagem) || 'Não foi possível exportar o diagnóstico.');
+    } catch (e) {
+      alert('Não foi possível exportar o diagnóstico agora. Abre Avançado > Dados e tenta novamente.');
+    }
+  });
+  caixa.append(h('div', { class: 'acoes' }, btn, btnDiag));
 }
 
 /* ---------- Início ---------- */
@@ -1517,6 +1627,9 @@ async function reverResumo() {
     estado.plano.correcoes_ui_escala = false;
     estado.plano.correcoes_ui_assentar = false;
     estado.plano.remocoes_ui_gcode = false;
+    estado.plano.malhas_ui_reparar = false;
+    estado.plano.malhas_ui_nivel = '';
+    estado.plano.malhas_ui_reorganizar = false;
     estado.divisao = {
       carregando: false, erro: null, diagnostico: null, comparacao: null, comparando: false,
       planoDivisao: null, planeando: false, aplicando: false, validando: false, relatorio: null,
@@ -2175,7 +2288,7 @@ function renderWizardPasso3() {
     h('p', { class: `ajuda${localInicial ? ' oculto' : ''}` }, ia.chave_guardada
       ? 'Já existe uma chave guardada. Podes trocá-la aqui; ela nunca é devolvida à página.'
       : 'Ainda não há chave guardada. Podes configurar o modelo e o resto mais tarde em Avançado > IA.'),
-    h('p', { class: `ajuda${localInicial ? '' : ' oculto'}` }, 'O LLM local não precisa de chave de API. Só o teu computador ou a tua rede privada recebem o resumo da análise; nada é enviado para a internet pelo Preparar 3MF.'));
+    h('p', { class: `ajuda${localInicial ? '' : ' oculto'}` }, 'O LLM local não precisa de chave de API. Só o teu computador ou a tua rede privada recebem o resumo da análise; nada é enviado para a internet pelo PrintPilot.'));
 
   const corpo = h('div', {}, opcoes, camposIA,
     h('p', { class: 'nota', style: { marginTop: '16px' } }, 'A IA é opcional. Sem ligação ou com falha, a proposta continua a ser feita com as regras e as calibrações aceites.'));
@@ -2801,6 +2914,113 @@ function blocoGlossario(plano) {
   return sec;
 }
 
+const ROTULOS_NIVEL_SIMPLIFICACAO = { alta: 'Alta', equilibrada: 'Equilibrada', leve: 'Leve' };
+
+function blocoMalhasAvancado(plano) {
+  const ma = plano && plano.malhas_avancado;
+  if (!ma || typeof ma !== 'object') return null;
+  const malha = ma.malha || {};
+  const rep = ma.reparacao || {};
+  const simp = ma.simplificacao || {};
+  const reorg = ma.reorganizacao || null;
+  const niveis = (simp && simp.niveis) ? simp.niveis : {};
+  const chavesNivel = Object.keys(niveis).filter((k) => niveis[k] && niveis[k].disponivel);
+  const repararDisp = Boolean(rep.disponivel);
+  const reorgDisp = Boolean(reorg && reorg.ok && Number(reorg.total_tabuleiros) >= 2);
+  if (!repararDisp && !chavesNivel.length && !reorgDisp) return null;
+
+  const aplicado = Boolean(plano.aplicado_em);
+  const aplicadas = plano.malhas_avancado_aplicadas || {};
+  const opsAplic = aplicadas.operacoes || {};
+  const sec = h('section', { class: 'bloco-revisao bloco-malhas', id: 'revisao-malhas', 'aria-labelledby': 'malhas-titulo' },
+    h('h3', { id: 'malhas-titulo' }, 'Geometria e tabuleiros'));
+  if (Number.isFinite(Number(malha.triangulos))) {
+    sec.append(h('p', {}, `Malha: ${Number(malha.triangulos)} triângulos.`));
+  }
+  if (malha.disponivel) {
+    sec.append(h('p', { class: malha.valida ? 'ajuda' : 'bloco-erro-inline' },
+      malha.valida ? 'A malha está fechada e válida.' : 'A malha tem problemas de topologia que podem impedir a simplificação.'));
+  }
+  const caixas = h('div', { class: 'malhas-opcoes' });
+  let selectNivel = null;
+
+  if (repararDisp) {
+    const id = 'malha-reparar';
+    const chk = h('input', { type: 'checkbox', id, checked: Boolean(plano.malhas_ui_reparar || opsAplic.reparar), disabled: aplicado });
+    chk.addEventListener('change', () => { plano.malhas_ui_reparar = chk.checked; });
+    caixas.append(h('label', { for: id, class: 'campo-check' }, chk, ' Reparar a malha na cópia nova'),
+      h('p', { class: 'ajuda' },
+        'Corrige faces degeneradas, orientação e furos simples. Só se aplica à cópia nova; o original fica intacto.'));
+  } else if (rep.motivo && malha.disponivel) {
+    caixas.append(h('p', { class: 'ajuda' }, `Reparação: ${String(rep.motivo)}`));
+  }
+
+  if (chavesNivel.length) {
+    const id = 'malha-nivel';
+    const nivelSel = String(plano.malhas_ui_nivel || opsAplic.simplificar || '');
+    const sel = h('select', { id, disabled: aplicado },
+      h('option', { value: '' }, 'Não simplificar (manter a malha original)'),
+      ...chavesNivel.map((k) => {
+        const it = niveis[k] || {};
+        const antes = Number(it.triangulos_antes);
+        const depois = Number(it.triangulos_previstos);
+        const contagem = Number.isFinite(antes) && Number.isFinite(depois) && antes !== depois ? ` — ${antes} → ${depois} triângulos` : '';
+        return h('option', { value: k, selected: nivelSel === k }, `${ROTULOS_NIVEL_SIMPLIFICACAO[k] || String(it.rotulo || k)}${contagem}`);
+      }));
+    sel.addEventListener('change', () => { plano.malhas_ui_nivel = sel.value; });
+    selectNivel = sel;
+    const ajudaNivel = h('p', { class: 'ajuda' },
+      'O colapso de arestas com erro quadrático (QEM) reduz triângulos mantendo a forma e o volume; é aplicado só à cópia nova e confirmado antes de guardar.'
+      + (simp.estimativa ? ' Os números são uma estimativa para malhas grandes.' : '')
+      + (simp.precisa_reparar ? ' Ativa primeiro a reparação: a malha tem de estar fechada e válida.' : ''));
+    caixas.append(h('label', { for: id, class: 'campo-check' }, 'Simplificar a malha na cópia nova:'),
+      h('div', { class: 'campo-bico' }, sel), ajudaNivel);
+    const preencherNivel = () => {
+      if (!simp.precisa_reparar) return;
+      const pode = Boolean(plano.malhas_ui_reparar || opsAplic.reparar) && !aplicado;
+      if (selectNivel) selectNivel.disabled = !pode;
+      if (!pode) {
+        selectNivel.value = '';
+        plano.malhas_ui_nivel = '';
+      }
+    };
+    preencherNivel();
+    const chkRep = caixas.querySelector('#malha-reparar');
+    if (chkRep) chkRep.addEventListener('change', preencherNivel);
+  } else if (simp.motivo && malha.disponivel) {
+    caixas.append(h('p', { class: 'ajuda' }, `Simplificação: ${String(simp.motivo)}`));
+  }
+
+  if (reorgDisp) {
+    const id = 'malha-reorg';
+    const chk = h('input', { type: 'checkbox', id, checked: Boolean(plano.malhas_ui_reorganizar || aplicadas.reorganizar), disabled: aplicado });
+    chk.addEventListener('change', () => { plano.malhas_ui_reorganizar = chk.checked; });
+    const totalTab = Number(reorg.total_tabuleiros || 0);
+    const cores = Number(reorg.cores_distintas || 0);
+    caixas.append(h('label', { for: id, class: 'campo-check' }, chk,
+      ` Reorganizar tabuleiros por cor (${totalTab} tabuleiro(s), ${cores} cor(es))`),
+      h('p', { class: 'ajuda' },
+        'Agrupa as peças por cor em tabuleiros separados dentro da mesa da impressora. A disposição original fica intacta; a reorganização só é aplicada à cópia nova.'));
+    const tabs = Array.isArray(reorg.tabuleiros) ? reorg.tabuleiros : [];
+    if (tabs.length) {
+      const lista = h('ul', { class: 'lista-tabuleiros' });
+      for (const t of tabs.slice(0, 12)) {
+        lista.append(h('li', {}, `Tabuleiro ${String(t.plater_id)}: ${Number(t.objetos || 0)} objeto(s) · cor ${String(t.cor || t.cor_indice || '?')}`));
+      }
+      caixas.append(h('details', {}, h('summary', {}, 'Ver tabuleiros previstos'), lista,
+        tabs.length > 12 ? h('p', { class: 'ajuda' }, `Mostrados 12 de ${tabs.length} tabuleiros.`) : null));
+    }
+  } else if (reorg && reorg.motivo) {
+    caixas.append(h('p', { class: 'ajuda' }, `Reorganização por cor: ${String(reorg.motivo)}`));
+  }
+
+  sec.append(caixas);
+  if (aplicado) {
+    sec.append(h('p', { class: 'ajuda' }, 'Este plano já criou o ficheiro novo; estas opções aplicam-se ao confirmar, antes de aplicar.'));
+  }
+  return sec;
+}
+
 function blocoGcodeEstrangeiro(plano) {
   const g = plano && plano.gcode_estrangeiro;
   if (!g || !g.presente) return null;
@@ -2842,6 +3062,78 @@ function blocoGcodeEstrangeiro(plano) {
     }
   }
   return sec;
+}
+
+/* Agrupamento visual dos avisos da revisão (0.9.0).
+   - alertas críticos/bloqueantes ficam sempre em destaque no topo;
+   - avisos secundários/informativos (cor ΔE00, limites de triângulos, etc.)
+     ficam agrupados por categoria num bloco recolhível com contagem. */
+const CATEGORIAS_AVISO = [
+  { id: 'cor', rotulo: 'Cor e slots', codigos: ['cor-pouco-proxima', 'sem-paleta-no-3mf', 'sem-cores-nos-slots', 'slot-com-varias-cores', 'mais-de-4-cores', 'slot-cor-invalida', 'cor-filamento-invalida', 'slot-reutilizado', 'filamento-pla-plus', 'pintura-sem-paleta', 'material-diferente', 'material-exterior', 'mistura-pla-petg', 'stl-sem-cores'] },
+  { id: 'geometria', rotulo: 'Geometria e limites', codigos: ['analise-pesada-limitada', 'geometria-caixa-limitada', 'malha-invertida-corrigida', 'parede-fina-estimativa', 'geometria-nao-medida', 'geometria-ilegivel', 'unidade-3mf-nao-milimetro', 'base-fora-da-mesa', 'peca-nao-cabe', 'cabimento-nao-confirmado', 'escala-polegadas-provavel', 'correcao-3mf-nao-disponivel'] },
+  { id: 'gcode', rotulo: 'G-code', codigos: ['gcode-ilegivel', 'gcode-sem-camadas', 'gcode-estrangeiro-marca', 'gcode-estrangeiro-diagnostico-falhou'] },
+  { id: 'receitas', rotulo: 'Receitas e perfil', codigos: ['receita-chave-ignorada', 'receita-ausente', 'receita-brim-nao-confirmado', 'receita-suportes-nao-confirmado', 'tipo-provavel-sugerido', 'vaso-espiral-nao-confirmado', 'impressora-nao-padrao', 'autor-processo-nao-transposto', 'filamento-pla-plus'] },
+  { id: 'calibracoes', rotulo: 'Calibrações', codigos: ['calibracao-aplicada', 'calibracao-difere-do-oficial', 'calibracao-bobina-alterada', 'calibracao-sensivel-a-alteracoes', 'calibracao-nao-usada', 'calibracao-inativa', 'conflito-calibracao', 'calibracoes-indisponiveis'] },
+  { id: 'analise', rotulo: 'Análise do ficheiro', codigos: ['3mf-varios-grupos', 'modelo-raiz-estranho', 'sem-content-types', 'sem-relacoes', 'config-ilegivel', 'placas-ilegiveis'] },
+];
+
+function categoriaDoAviso(m) {
+  const codigo = String(m.codigo || '').toLowerCase();
+  for (const cat of CATEGORIAS_AVISO) {
+    if (cat.codigos.includes(codigo)) return cat;
+  }
+  return { id: 'outros', rotulo: 'Outros avisos', codigos: [] };
+}
+
+function avisoCritico(m) {
+  if (m.nivel === 'erro' || m.nivel === 'critico' || m.nivel === 'bloqueante') return true;
+  const codigo = String(m.codigo || '');
+  return codigo === 'peca-nao-cabe' || codigo === 'unidade-3mf-nao-milimetro' || codigo === 'base-fora-da-mesa'
+    || codigo === 'cabimento-nao-confirmado' || codigo === 'autor-processo-nao-transposto'
+    || codigo === 'gcode-estrangeiro-marca' || codigo === 'correcao-3mf-nao-disponivel';
+}
+
+function itemAviso(m) {
+  const tipo = m.nivel === 'erro' ? 'erro' : (m.nivel === 'info' ? 'info' : 'aviso');
+  return h('li', {}, badge(tipo, m.nivel === 'info' ? 'info' : (m.nivel === 'erro' ? 'erro' : 'aviso')),
+    h('span', {}, m.texto));
+}
+
+function blocoAvisosRevisao(avisos) {
+  const criticos = avisos.filter(avisoCritico);
+  const secundarios = avisos.filter((m) => !avisoCritico(m));
+  const secao = h('section', { class: 'bloco-revisao bloco-aviso', 'aria-labelledby': 'avisos-titulo' });
+  if (criticos.length) {
+    secao.append(h('div', { class: 'linha-titulo' },
+      h('h3', { id: 'avisos-titulo' }, 'Avisos'),
+      badge(plural(criticos.length, 'aviso', 'avisos'), 'aviso')),
+      h('ul', { class: 'lista-avisos avisos-criticos' }, criticos.map(itemAviso)));
+  }
+  if (secundarios.length) {
+    const grupos = new Map();
+    for (const m of secundarios) {
+      const cat = categoriaDoAviso(m);
+      if (!grupos.has(cat.id)) grupos.set(cat.id, { rotulo: cat.rotulo, itens: [] });
+      grupos.get(cat.id).itens.push(m);
+    }
+    const detalhes = h('details', { class: 'avisos-agrupados' });
+    detalhes.append(h('summary', {},
+      h('span', { class: 'avisos-resumo-titulo' }, `Avisos informativos (${secundarios.length})`),
+      h('span', { class: 'avisos-resumo-nota' }, 'Mostrar avisos secundários')));
+    for (const [, g] of grupos) {
+      detalhes.append(h('div', { class: 'avisos-grupo' },
+        h('h4', {}, g.rotulo),
+        h('ul', { class: 'lista-avisos' }, g.itens.map(itemAviso))));
+    }
+    secao.append(detalhes);
+  }
+  if (!criticos.length) {
+    // Só há avisos secundários: mantém um título visível para o bloco.
+    secao.insertBefore(h('div', { class: 'linha-titulo' },
+      h('h3', { id: 'avisos-titulo' }, 'Avisos'),
+      badge(plural(secundarios.length, 'aviso', 'avisos'), 'info')), secao.firstChild);
+  }
+  return secao;
 }
 
 function renderRevisao() {
@@ -2902,6 +3194,8 @@ function renderRevisao() {
 
   const blocoCab = blocoCabimentoMesa(plano);
   if (blocoCab) wrapp.append(blocoCab);
+  const blocoMalhas = blocoMalhasAvancado(plano);
+  if (blocoMalhas) wrapp.append(blocoMalhas);
   const blocoGcode = blocoGcodeEstrangeiro(plano);
   if (blocoGcode) wrapp.append(blocoGcode);
   wrapp.append(blocoGlossario(plano));
@@ -2934,13 +3228,7 @@ function renderRevisao() {
 
   const avisos = normalizarMensagens(plano.avisos, 'info');
   if (avisos.length) {
-    wrapp.append(h('section', { class: 'bloco-revisao bloco-aviso', 'aria-labelledby': 'avisos-titulo' },
-      h('div', { class: 'linha-titulo' },
-        h('h3', { id: 'avisos-titulo' }, 'Avisos'),
-        badge(plural(avisos.length, 'aviso', 'avisos'), 'aviso')),
-      h('ul', { class: 'lista-avisos' }, avisos.map((m) => h('li', {},
-        badge(m.nivel === 'erro' ? 'erro' : (m.nivel === 'info' ? 'info' : 'aviso'), m.nivel === 'info' ? 'info' : (m.nivel === 'erro' ? 'erro' : 'aviso')),
-        h('span', {}, m.texto))))));
+    wrapp.append(blocoAvisosRevisao(avisos));
   }
 
   wrapp.append(blocoMapeamento(plano));
@@ -3194,6 +3482,20 @@ async function confirmarEAbrir() {
     const gcodeInfo = plano.gcode_estrangeiro || {};
     if (gcodeInfo.remocao_disponivel && plano.remocoes_ui_gcode) {
       payloadAplicar.remocoes = { gcode_personalizado_estrangeiro: true };
+    }
+    const malhasInfo = plano.malhas_avancado || {};
+    const operacoes = {};
+    if (malhasInfo.reparacao && malhasInfo.reparacao.disponivel && plano.malhas_ui_reparar) operacoes.reparar = true;
+    const simpInfo = malhasInfo.simplificacao || {};
+    const niveisDisp = simpInfo.niveis || {};
+    const nivelEscolhido = String(plano.malhas_ui_nivel || '');
+    if (nivelEscolhido && niveisDisp[nivelEscolhido] && niveisDisp[nivelEscolhido].disponivel) {
+      operacoes.simplificar = nivelEscolhido;
+    }
+    if (Object.keys(operacoes).length) payloadAplicar.operacoes = operacoes;
+    const reorgInfo = malhasInfo.reorganizacao || {};
+    if (reorgInfo.ok && Number(reorgInfo.total_tabuleiros || 0) >= 2 && plano.malhas_ui_reorganizar) {
+      payloadAplicar.reorganizar = true;
     }
     dados = await api('POST', '/api/aplicar', payloadAplicar);
   } catch (e) {
@@ -5585,7 +5887,7 @@ function renderPainelLigacoes(painel) {
     h('div', { class: 'aba-cabeca' },
       h('div', {},
         h('h3', {}, 'Ligações aos assistentes'),
-        h('p', { class: 'aba-ajuda', style: { marginBottom: '0' } }, 'Liga o Preparar 3MF ao DeepSeek Harness, ao Claude Code ou ao Antigravity. Cada ligação só altera os ficheiros que vês antes de confirmares e cria uma cópia de segurança.'))));
+        h('p', { class: 'aba-ajuda', style: { marginBottom: '0' } }, 'Liga o PrintPilot ao DeepSeek Harness, ao Claude Code ou ao Antigravity. Cada ligação só altera os ficheiros que vês antes de confirmares e cria uma cópia de segurança.'))));
   painel.append(h('p', { class: 'aba-ajuda' }, 'A chave da IA e as calibrações nunca são partilhadas com o assistente. As ferramentas MCP só podem propor alterações e pedir confirmação; nunca imprimem nem aplicam nada sem o teu clique.'));
 
   const avisosGlobais = normalizarMensagens(data.avisos, 'aviso');
@@ -5712,8 +6014,8 @@ function abrirModalLigacao(harness, acao) {
   else titulo = `Religar ao ${item.nome || nomeHarness(item.id)}?`;
   let intro;
   if (todos) intro = 'Vou religar todas as ligações ativas para a pasta atual. As ligações não ativas não são alteradas.';
-  else if (acao === 'ligar') intro = `Vou ligar o Preparar 3MF ao ${item.nome || nomeHarness(item.id)}.`;
-  else if (acao === 'desligar') intro = `Vou desligar o Preparar 3MF do ${item.nome || nomeHarness(item.id)}.`;
+  else if (acao === 'ligar') intro = `Vou ligar o PrintPilot ao ${item.nome || nomeHarness(item.id)}.`;
+  else if (acao === 'desligar') intro = `Vou desligar o PrintPilot do ${item.nome || nomeHarness(item.id)}.`;
   else intro = `Vou atualizar a ligação ao ${item.nome || nomeHarness(item.id)} para a pasta atual.`;
 
   limpar(caixa);
@@ -6564,16 +6866,17 @@ async function carregarPainelDados(painel) {
   const token = iniciarCargaAba('dados');
   mostrarCarregandoPainel(painel, 'A carregar os caminhos e o manifesto de escritas…');
   try {
-    const [saude, escritas, migracao, urlLocalResp] = await Promise.all([
+    const [saude, escritas, migracao, urlLocalResp, assistenteResp] = await Promise.all([
       api('GET', '/api/saude'),
       api('GET', '/api/escritas'),
       api('GET', '/api/migracao'),
       api('GET', '/api/url-local').catch(() => ({})),
+      api('GET', '/api/assistente').catch(() => ({})),
     ]);
     if (!cargaAbaValida('dados', token)) return;
     estado.saude = saude;
     estado.migracao = (migracao && migracao.migracao) || {};
-    estado.avancado.dados = { saude, escritas, migracao: estado.migracao, urlLocal: urlLocalResp };
+    estado.avancado.dados = { saude, escritas, migracao: estado.migracao, urlLocal: urlLocalResp, assistente: assistenteResp };
     estado.avancado.dadosErro = null;
     estado.avancado.carregados.dados = true;
     renderPainelDados(painel);
@@ -6651,7 +6954,7 @@ function renderPainelDados(painel) {
   const listaCaminhos = h('div', { class: 'caminhos-lista' });
   const linhas = [
     ['Pasta de dados', dadosDir],
-    ['Saídas (3MF novos)', juntarCaminho(dadosDir, 'saidas')],
+    ['Saídas (3MF novos)', saude.saidas_dir || juntarCaminho(saude.programa_dir || dadosDir, 'saidas')],
     ['Planos', juntarCaminho(dadosDir, 'planos')],
     ['Validações', juntarCaminho(dadosDir, 'validacoes')],
     ['Cache', saude.cache_dir || juntarCaminho(dadosDir, 'cache')],
@@ -6665,6 +6968,21 @@ function renderPainelDados(painel) {
       h('code', { class: 'caminho' }, String(valor || '—'))));
   }
   const btnPasta = h('button', { class: 'btn btn-primario', type: 'button', id: 'btn-dados-abrir' }, 'Abrir pasta de dados');
+  const btnSaidas = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-saidas-abrir' }, 'Abrir pasta de saídas');
+  const abrirPastaSaidas = async () => {
+    if (btnSaidas.disabled) return;
+    btnSaidas.disabled = true;
+    btnSaidas.setAttribute('aria-busy', 'true');
+    try {
+      await api('POST', '/api/abrir-pasta', { tipo: 'saidas' });
+      toast('Pasta de saídas aberta.');
+    } catch (e) {
+      mostrarErro(e, { contexto: 'abrir-pasta', caminho: saude.saidas_dir || '', tentar: abrirPastaSaidas });
+    } finally {
+      if (btnSaidas.isConnected) { btnSaidas.disabled = false; btnSaidas.removeAttribute('aria-busy'); }
+    }
+  };
+  btnSaidas.addEventListener('click', abrirPastaSaidas);
   const abrirPastaDados = async () => {
     if (btnPasta.disabled) return;
     btnPasta.disabled = true;
@@ -6696,13 +7014,13 @@ function renderPainelDados(painel) {
     painel.append(h('section', { class: 'dados-secao' },
       h('h4', {}, 'Endereço local desta janela'),
       h('p', { class: 'aba-ajuda' }, 'Se a janela não abrir noutro browser, copia este endereço para o Edge, Chrome ou Firefox. É a mesma sessão; o endereço contém o token de acesso e não deve ser partilhado.'),
-      h('div', { class: 'caminho-item' }, h('code', { class: 'caminho quebrado', id: 'url-local-atual' }, urlLocal)),
+    h('div', { class: 'caminho-item' }, h('code', { class: 'caminho quebrado', id: 'url-local-atual' }, urlLocal)),
       h('div', { class: 'operacao-linha' }, btnCopiarUrl)));
   }
   painel.append(h('section', { class: 'dados-secao' },
     h('h4', {}, 'Onde ficam os teus dados'),
     listaCaminhos,
-    h('div', { class: 'operacao-linha' }, btnPasta)));
+    h('div', { class: 'operacao-linha' }, btnPasta, btnSaidas)));
 
   const dentro = Array.isArray(manifesto.dentro) ? manifesto.dentro : [];
   const fora = Array.isArray(manifesto.fora) ? manifesto.fora : [];
@@ -6733,6 +7051,89 @@ function renderPainelDados(painel) {
     h('h4', {}, 'Migração de dados'),
     blocoMigracaoDados(migracao),
     h('p', { class: 'manifesto-nota' }, 'A migração nunca altera a pasta de origem. Logs, tokens, cache e perfis do Slicer não são importados.')));
+
+  /* Atualizações (0.9.0 Fase 2): verificação só de leitura da API oficial do
+     GitHub; sem telemetria. O utilizador pode desligar no arranque. */
+  const assist = (data.assistente && data.assistente.assistente) || (estado.assistente && estado.assistente.assistente) || {};
+  const chkAtualizacoes = h('input', {
+    type: 'checkbox', id: 'chk-atualizacoes-iniciar',
+    checked: assist.verificar_atualizacoes !== false,
+  });
+  chkAtualizacoes.addEventListener('change', async () => {
+    try {
+      const r = await api('POST', '/api/atualizacoes/ao-iniciar', { ativar: chkAtualizacoes.checked });
+      if (r && r.ok) {
+        if (estado.assistente && estado.assistente.assistente) estado.assistente.assistente.verificar_atualizacoes = chkAtualizacoes.checked;
+        toast(chkAtualizacoes.checked ? 'Verificação de atualizações ao iniciar ligada.' : 'Verificação de atualizações ao iniciar desligada.', 'ok', 3500);
+      }
+    } catch (e) {
+      toast('Não foi possível guardar a preferência.', 'aviso', 4000);
+    }
+  });
+  const resultadoAtualizacao = h('p', { class: 'manifesto-nota', id: 'atualizacoes-resultado' }, '');
+  const btnProcurar = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-procurar-atualizacoes' }, 'Procurar atualizações');
+  btnProcurar.addEventListener('click', async () => {
+    if (btnProcurar.disabled) return;
+    btnProcurar.disabled = true;
+    resultadoAtualizacao.textContent = 'A procurar atualizações no GitHub…';
+    try {
+      const r = await api('GET', '/api/atualizacoes', undefined, undefined, { timeoutMs: 20000 });
+      const info = (r && r.atualizacoes) || {};
+      estado.atualizacoes = info;
+      if (!info.ok) {
+        resultadoAtualizacao.textContent = info.mensagem || 'Sem ligação ao GitHub. O programa continua a funcionar offline.';
+      } else if (_haAtualizacao(info)) {
+        resultadoAtualizacao.textContent = `Há uma versão nova: PrintPilot ${info.mais_recente}. ${info.resumo || ''}`;
+        mostrarBarraAtualizacao(info);
+      } else {
+        resultadoAtualizacao.textContent = `Já tens a versão mais recente (${info.versao_atual || '0.9.0'}).`;
+      }
+    } catch (e) {
+      resultadoAtualizacao.textContent = 'Não foi possível verificar atualizações agora. Tenta novamente mais tarde.';
+    } finally {
+      if (btnProcurar.isConnected) btnProcurar.disabled = false;
+    }
+  });
+  painel.append(h('section', { class: 'dados-secao dados-atualizacao' },
+    h('h4', {}, 'Atualizações'),
+    h('p', { class: 'aba-ajuda' }, 'A verificação é só de leitura: consulta a API oficial de Releases do GitHub e não envia dados do utilizador nem telemetria. As tuas definições, bobinas e histórico ficam preservados na pasta do utilizador quando substituíres a pasta antiga do programa pela nova.'),
+    h('div', { class: 'operacao-linha' }, btnProcurar, resultadoAtualizacao),
+    h('label', { class: 'campo-check', style: { marginTop: '8px', display: 'flex', alignItems: 'flex-start', gap: '8px' } },
+      chkAtualizacoes,
+      h('span', {}, 'Verificar atualizações ao iniciar (desliga para uso 100% offline)'))));
+
+  /* Diagnóstico para suporte (0.9.0 Fase 2). */
+  const resultadoDiag = h('p', { class: 'manifesto-nota', id: 'diagnostico-resultado' }, '');
+  const btnDiag = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-exportar-diagnostico' }, 'Exportar diagnóstico para suporte');
+  btnDiag.addEventListener('click', async () => {
+    if (btnDiag.disabled) return;
+    btnDiag.disabled = true;
+    resultadoDiag.textContent = 'A preparar o diagnóstico…';
+    try {
+      const r = await api('POST', '/api/diagnostico/exportar', {}, undefined, { timeoutMs: 60000 });
+      if (r && r.ok) {
+        resultadoDiag.textContent = `${r.mensagem || 'Diagnóstico exportado.'} Ficheiro: ${r.ficheiro || ''}`;
+        if (r.pasta) {
+          const btnAbrir = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button' }, 'Abrir pasta');
+          btnAbrir.addEventListener('click', async () => {
+            try { await api('POST', '/api/abrir-pasta', { tipo: 'diagnostico', pasta: r.pasta }); }
+            catch (e) { toast('Não consegui abrir a pasta.', 'aviso', 3500); }
+          });
+          resultadoDiag.append(' ', btnAbrir);
+        }
+      } else {
+        resultadoDiag.textContent = (r && r.mensagem) || 'Não foi possível exportar o diagnóstico.';
+      }
+    } catch (e) {
+      resultadoDiag.textContent = 'Não foi possível exportar o diagnóstico agora.';
+    } finally {
+      if (btnDiag.isConnected) btnDiag.disabled = false;
+    }
+  });
+  painel.append(h('section', { class: 'dados-secao dados-diagnostico' },
+    h('h4', {}, 'Diagnóstico para suporte'),
+    h('p', { class: 'aba-ajuda' }, 'Gera um único ficheiro de texto pronto a enviar para reportar um bug. Antes de gravar, remove tokens e chaves e substitui o nome de utilizador por <utilizador> nos caminhos; nunca inclui ficheiros 3MF, modelos nem dados pessoais.'),
+    h('div', { class: 'operacao-linha' }, btnDiag, resultadoDiag)));
 }
 
 /* ---------- Pedidos de confirmação por MCP ---------- */

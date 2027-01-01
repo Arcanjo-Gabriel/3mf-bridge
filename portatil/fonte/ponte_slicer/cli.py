@@ -808,7 +808,7 @@ def _modelo_3mf_de_stl(path: Path) -> str:
     t = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in faces)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
-            f'<metadata name="Application">Preparar 3MF {VERSAO}</metadata>'
+            f'<metadata name="Application">PrintPilot {VERSAO}</metadata>'
             f'<resources><object id="1" type="model" name="{nome}"><mesh><vertices>{v}</vertices>'
             f'<triangles>{t}</triangles></mesh></object></resources>'
             '<build><item objectid="1"/></build></model>')

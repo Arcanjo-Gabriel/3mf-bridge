@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from motor.caminhos import dados_dir
+from motor.caminhos import dados_dir, dentro_das_saidas, saidas_dir, saidas_legado_dir
 from motor.erros import ErroPreparacao
 
 IS_WIN = os.name == "nt"
@@ -58,7 +58,7 @@ def manifesto() -> dict:
     dentro = [
         {"pasta": "dados/", "conteudo": "slots, regras, calibrações, configuração de IA e cofre cifrado da chave"},
         {"pasta": "dados/planos/", "conteudo": "planos propostos e respetivo estado de validação/abertura"},
-        {"pasta": "dados/saidas/", "conteudo": "cada ficheiro 3MF preparado por Aplicar, com perfis e relatório"},
+        {"pasta": "saidas/ (ao lado do executável; fallback do utilizador)", "conteudo": "cada ficheiro 3MF preparado por Aplicar, com perfis e relatório"},
         {"pasta": "dados/validacoes/", "conteudo": "resultados do fatiamento local de teste"},
         {"pasta": "dados/trabalhos/", "conteudo": "cópias de trabalho carregadas pelo utilizador"},
         {"pasta": "dados/relatorios/", "conteudo": "relatórios de análise"},
@@ -73,25 +73,25 @@ def manifesto() -> dict:
     ]
     fora = [
         {
-            "quem": "Preparar 3MF · ligação DeepSeek Harness",
+            "quem": "PrintPilot · ligação DeepSeek Harness",
             "caminho": f"{p['dsh']['package.json']} (e pnpm-lock.yaml, node_modules do perfil)",
             "quando": "só quando clicas Ligar/Desligar/Religar em Avançado > Ligações",
             "motivo": "instalar/remover o bundle do nosso plugin MCP no perfil cad3d, com backup prévio em dados/backups",
         },
         {
-            "quem": "Preparar 3MF · ligação Claude Code",
+            "quem": "PrintPilot · ligação Claude Code",
             "caminho": p["claude"]["config"],
             "quando": "só quando clicas Ligar/Desligar/Religar em Avançado > Ligações",
             "motivo": "acrescentar/remover a entrada MCP preparar3mf (âmbito user), com backup prévio",
         },
         {
-            "quem": "Preparar 3MF · ligação Antigravity",
+            "quem": "PrintPilot · ligação Antigravity",
             "caminho": p["antigravity"]["config"],
             "quando": "só quando clicas Ligar/Desligar/Religar em Avançado > Ligações",
             "motivo": "acrescentar/remover a entrada MCP preparar3mf, preservando as restantes entradas, com backup prévio",
         },
         {
-            "quem": "Preparar 3MF · configuração do plugin DeepSeek Harness",
+            "quem": "PrintPilot · configuração do plugin DeepSeek Harness",
             "caminho": "..\\plugin\\cordis.patch.yml ou plugin-dsh\\cordis.patch.yml (na pasta do programa)",
             "quando": "ao Ligar/Religar ao DeepSeek Harness",
             "motivo": "atualizar o caminho do executável MCP e o cwd; cópia de segurança em dados/backups",
@@ -100,13 +100,13 @@ def manifesto() -> dict:
             "quem": "Anycubic Slicer Next",
             "caminho": "%APPDATA%\\AnycubicSlicerNext (Windows) ou ~/.config/AnycubicSlicerNext (Linux)",
             "quando": "quando abres o Slicer Next ou o CLI fatia uma cópia de teste",
-            "motivo": "o próprio Slicer escreve os seus perfis de utilizador, cache e logs; o Preparar 3MF só lê perfis e nunca escreve nesta pasta",
+            "motivo": "o próprio Slicer escreve os seus perfis de utilizador, cache e logs; o PrintPilot só lê perfis e nunca escreve nesta pasta",
         },
         {
             "quem": "Bambu Studio",
             "caminho": "%APPDATA%\\BambuStudio (Windows) ou ~/.config/BambuStudio (Linux)",
             "quando": "quando abres o Bambu Studio ou o CLI fatia uma cópia de teste",
-            "motivo": "o próprio Bambu Studio escreve os seus perfis de utilizador, cache e logs; o Preparar 3MF só lê perfis oficiais e nunca escreve nesta pasta",
+            "motivo": "o próprio Bambu Studio escreve os seus perfis de utilizador, cache e logs; o PrintPilot só lê perfis oficiais e nunca escreve nesta pasta",
         },
         {
             "quem": "Browser do sistema (janela da aplicação)",
@@ -153,12 +153,37 @@ def abrir_pasta_saida(plano_id: str) -> dict:
     import re
     if not isinstance(plano_id, str) or not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", plano_id):
         raise ErroPreparacao("id-invalido", "Identificador de plano inválido.")
-    base = (dados_dir() / "saidas" / plano_id).resolve()
+    # 1) A pasta real onde o plano foi aplicado (pode já ser a pasta nova ao lado
+    #    do executável ou uma pasta de saídas antiga migrada).
     try:
-        base.relative_to((dados_dir() / "saidas").resolve())
-    except ValueError as e:
-        raise ErroPreparacao("fora-das-saidas", "A pasta pedida não está nas saídas do programa.") from e
-    if not base.is_dir():
-        raise ErroPreparacao("pasta-inexistente", "Ainda não há uma pasta de saída para este plano.")
-    runs = sorted((p for p in base.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True)
-    return abrir_no_explorador(runs[0] if runs else base)
+        from . import servico
+        plano = servico.carregar_plano(plano_id)
+    except Exception:
+        plano = {}
+    for chave in ("pasta_saida", "saida_3mf"):
+        valor = plano.get(chave) if isinstance(plano, dict) else None
+        if not valor:
+            continue
+        p = Path(str(valor)).expanduser().resolve()
+        alvo = p if p.is_dir() else p.parent
+        if dentro_das_saidas(alvo) and alvo.is_dir():
+            return abrir_no_explorador(alvo)
+    # 2) Compatibilidade: plano ainda sem pasta_saida registada.
+    for raiz in (saidas_dir(), saidas_legado_dir()):
+        base = (raiz / plano_id).resolve()
+        if not base.is_dir():
+            continue
+        runs = sorted((p for p in base.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True)
+        return abrir_no_explorador(runs[0] if runs else base)
+    raise ErroPreparacao("pasta-inexistente", "Ainda não há uma pasta de saída para este plano.")
+
+
+def abrir_pasta_saidas() -> dict:
+    """Abre diretamente a pasta de saídas (ao lado do executável ou fallback)."""
+    p = saidas_dir()
+    if not p.is_dir():
+        try:
+            p.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+    return abrir_no_explorador(p.parent if not p.is_dir() else p)

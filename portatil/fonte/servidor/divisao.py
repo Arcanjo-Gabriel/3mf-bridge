@@ -20,7 +20,7 @@ from pathlib import Path
 from motor import impressoras
 from motor import VERSAO
 from motor.bloqueio import bloquear
-from motor.caminhos import dados_dir
+from motor.caminhos import dados_dir, dentro_das_saidas, saidas_dir
 from motor.divisao import (
     analisar_corte, normalizar_conectores, normalizar_corte, normalizar_cortes, presets_conectores,
 )
@@ -77,10 +77,11 @@ def _publico(plano: dict) -> dict:
 
 
 def _caminho_dentro_das_saidas(valor, descricao: str) -> Path:
-    """Resolve um caminho do plano e exige que fique dentro de dados/saidas."""
+    """Resolve um caminho do plano e exige que fique dentro da pasta de saídas."""
     try:
         caminho = Path(str(valor or "")).expanduser().resolve()
-        caminho.relative_to((dados_dir() / "saidas").resolve())
+        if not dentro_das_saidas(caminho):
+            raise ValueError("fora das saídas")
     except (OSError, ValueError) as e:
         raise ErroPreparacao(
             "caminho-fora-das-saidas",
@@ -341,7 +342,7 @@ def _aplicar_divisao_sem_lock(dados: dict) -> dict:
     pintura_origem = bool(origem_meta.get("pintura"))
     gcode_origem = bool(origem_meta.get("gcode_personalizado_preservado"))
     run = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
-    final_dir = (dados_dir() / "saidas" / did / run).resolve()
+    final_dir = (saidas_dir() / did / run).resolve()
     final_dir.parent.mkdir(parents=True, exist_ok=True)
     stage = final_dir.with_name(final_dir.name + ".tmp-" + uuid.uuid4().hex[:8])
     stage.mkdir(parents=True, exist_ok=False)
@@ -353,7 +354,7 @@ def _aplicar_divisao_sem_lock(dados: dict) -> dict:
         # Peças geométricas: STL + 3MF simples (geometria), sempre preservando escala/orientação do corte.
         for i, malha in enumerate(res["malhas"], 1):
             nome = f"parte_{i}"
-            escrever_stl(malha, stage / f"{nome}.stl", f"Preparar3MF {did[:8]} parte {i}")
+            escrever_stl(malha, stage / f"{nome}.stl", f"PrintPilot {did[:8]} parte {i}")
             escrever_3mf(malha, stage / f"{nome}_geometria.3mf", f"{nome}")
         partes_info: list[dict] = []
         for i, malha in enumerate(res["malhas"], 1):

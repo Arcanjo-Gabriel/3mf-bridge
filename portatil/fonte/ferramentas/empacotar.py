@@ -1,25 +1,25 @@
-"""Empacota o Preparar 3MF 0.8.1 para Windows portátil e Linux AppImage.
+"""Empacota o PrintPilot 0.9.0 para Windows portátil e Linux AppImage.
 
 Uso (no sistema de destino, com PyInstaller + dependências de construção):
     python ferramentas/empacotar.py
 
 Windows:
-  portatil/Windows/Preparar3MF/
-    Preparar3MF.exe          (GUI, sem consola)
-    Preparar3MF-MCP.exe      (consola, MCP por stdio)
+  portatil/Windows/PrintPilot/
+    PrintPilot.exe          (GUI, sem consola)
+    PrintPilot-MCP.exe      (consola, MCP por stdio)
     _internal/               runtime da GUI
     _internal_mcp/           runtime do MCP
     plugin-dsh/              cópia do plugin DSH (sem motor/dados; modelo
                              portátil sem caminhos absolutos de build)
     LEIA-ME.txt
-  portatil/Windows/Preparar3MF-0.8.1-Windows-x64.zip
+  portatil/Windows/PrintPilot-0.9.0-Windows-x64.zip
 
 Linux:
-  portatil/Linux/Preparar3MF-0.8.1-x86_64.AppImage
-  portatil/Linux/Preparar3MF-MCP + _internal_mcp/
+  portatil/Linux/PrintPilot-0.9.0-x86_64.AppImage
+  portatil/Linux/PrintPilot-MCP + _internal_mcp/
   portatil/Linux/plugin-dsh/
   portatil/Linux/LEIA-ME-Linux.txt
-  portatil/Linux/Preparar3MF-0.8.1-Linux-x64.tar.gz
+  portatil/Linux/PrintPilot-0.9.0-Linux-x64.tar.gz
 
 Os pacotes NÃO incluem dados, slots, calibrações, chaves, logs, planos nem
 saídas. A pasta ``dados`` só nasce no primeiro arranque ao lado do programa.
@@ -44,8 +44,8 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 PORTATIL = RAIZ.parent
 SISTEMA = "Windows" if os.name == "nt" else "Linux"
-NOME = "Preparar3MF"
-MCP = "Preparar3MF-MCP"
+NOME = "PrintPilot"
+MCP = "PrintPilot-MCP"
 CONTEUDO_GUI = "_internal"
 CONTEUDO_MCP = "_internal_mcp"
 SEP = ";" if os.name == "nt" else ":"
@@ -76,7 +76,7 @@ def _texto_plugin_config_portatil() -> str:
     # Avançado > Ligações > Ligar/Religar; o bundle canónico e o perfil deste
     # computador continuam a usar o caminho real.
     return (
-        "# Ligação MCP do Preparar 3MF portátil.\n"
+        "# Ligação MCP do PrintPilot portátil.\n"
         "# Cópia portátil (modelo): não contém caminhos de nenhuma máquina.\n"
         "# O comando e o cwd são preenchidos pela aplicação em Avançado > Ligações >\n"
         "# Ligar/Religar, no computador onde o pacote for usado.\n"
@@ -265,20 +265,20 @@ def empacotar_linux() -> None:
     if not (gui / NOME).is_file():
         raise SystemExit("Executável GUI não foi gerado.")
     # AppDir
-    appdir = work / "Preparar3MF.AppDir"
+    appdir = work / "PrintPilot.AppDir"
     _limpar(appdir)
     (appdir / "usr" / "bin").mkdir(parents=True)
     shutil.copytree(gui, appdir / "usr" / "bin", dirs_exist_ok=True, ignore=shutil.ignore_patterns("dados"))
     os.chmod(appdir / "usr" / "bin" / NOME, 0o755)
     icon = RAIZ / "recursos" / "app.png"
     if icon.is_file():
-        shutil.copy2(icon, appdir / "preparar3mf.png")
+        shutil.copy2(icon, appdir / "printpilot.png")
         shutil.copy2(icon, appdir / ".DirIcon")
-    (appdir / "preparar3mf.desktop").write_text(
-        "[Desktop Entry]\nType=Application\nName=Preparar 3MF\nComment=Preparar 3MF/STL para impressoras Anycubic, Bambu Lab, Creality, Prusa, Elegoo e Voron compatíveis\n"
-        "Exec=Preparar3MF\nIcon=preparar3mf\nTerminal=false\nCategories=Graphics;\n", encoding="utf-8")
+    (appdir / "printpilot.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=PrintPilot\nComment=PrintPilot/STL para impressoras Anycubic, Bambu Lab, Creality, Prusa, Elegoo e Voron compatíveis\n"
+        "Exec=PrintPilot\nIcon=printpilot\nTerminal=false\nCategories=Graphics;\n", encoding="utf-8")
     apprun = appdir / "AppRun"
-    apprun.write_text("#!/bin/sh\nHERE=\"$(dirname \"$(readlink -f \"$0\")\")\"\nexec \"$HERE/usr/bin/Preparar3MF\" \"$@\"\n", encoding="utf-8")
+    apprun.write_text("#!/bin/sh\nHERE=\"$(dirname \"$(readlink -f \"$0\")\")\"\nexec \"$HERE/usr/bin/PrintPilot\" \"$@\"\n", encoding="utf-8")
     os.chmod(apprun, 0o755)
     # AppImage (runtime type 2 atual; ferramenta oficial)
     appimage = base / f"{NOME}-{ver}-x86_64.AppImage"

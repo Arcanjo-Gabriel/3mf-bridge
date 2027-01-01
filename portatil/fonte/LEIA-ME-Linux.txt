@@ -1,94 +1,114 @@
-Preparar 3MF 0.8.1 — Linux (AppImage)
-=====================================
+PrintPilot 0.9.0 — Linux (AppImage) — PT / EN / FR
+====================================================
+
+Este ficheiro está completo em três idiomas: Português (PT), English (EN) e
+Français (FR). Cada secção de idioma tem a descrição, como abrir, onde ficam os
+3MF gerados e as definições, o modo portátil e as novidades da 0.9.0.
+
+This file is complete in three languages: Portuguese (PT), English (EN) and
+French (FR). Each language section covers the description, how to open, where
+the generated 3MF files and settings are stored, portable mode and what is new
+in 0.9.0.
+
+Ce fichier est complet en trois langues : portugais (PT), anglais (EN) et
+français (FR). Chaque section de langue couvre la description, comment ouvrir,
+où sont enregistrés les 3MF générés et les réglages, le mode portable et les
+nouveautés de la 0.9.0.
+
+Sumário / Contents / Sommaire:
+  1. Português (PT)
+  2. English (EN)
+  3. Français (FR)
+  4. Notas de versão e ficheiros / Version and files / Version et fichiers
+
+
+================================================================================
+1. PORTUGUÊS (PT)
+================================================================================
+
+PrintPilot 0.9.0 — Linux (AppImage)
+-----------------------------------
 
 Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
 Prusa, Elegoo e Voron compatíveis (por omissão, Anycubic Kobra S1 Max Combo
-com ACE 2 Pro).
-Nunca imprime, nunca envia para a impressora e nunca altera o original. Cada
-Aplicar cria um ficheiro novo; só abre o slicer da marca depois de validar o
-mesmo ficheiro.
+com ACE 2 Pro). Nunca imprime, nunca envia para a impressora e nunca altera o
+original. Cada Aplicar cria um ficheiro novo; só abre o slicer da marca depois
+de validar o mesmo ficheiro.
 
 Podes mudar o idioma da interface no seletor do cabeçalho: Português, English
 ou Français. A escolha fica guardada para as próximas aberturas.
 
-
-NOVIDADES DA 0.8.1
+NOVIDADES DA 0.9.0
 ------------------
-- Antes de preparar, o programa mede a peça e compara-a com a mesa real da
-  impressora escolhida (lida do perfil oficial). Avisa se não cabe e mostra as
-  dimensões em milímetros e centímetros.
-- Duas correções opcionais, sempre desligadas por omissão e só na cópia nova:
-  converter para milímetros quando a peça parece estar em polegadas (×25,4) e
-  assentar a base na mesa (Z=0). Num 3MF complexo ou pintado estas correções não
-  são oferecidas; fica só o aviso. O ficheiro original nunca é alterado.
-- G-code personalizado de outra marca: o programa mostra um aviso e uma
-  pré-visualização segura (só leitura, nunca executa nada). Podes pedir a
-  remoção desse G-code na cópia nova; sem esse pedido, fica como está.
-- Glossário educativo em português, inglês e francês, recolhido na revisão e
-  nos relatórios, com os termos usados naquele plano.
-- Arranque mais robusto, sem janela cinzenta: no Windows o perfil isolado do
-  browser fica em %LOCALAPPDATA%\Preparar3MF\navegador e, se a pasta dados ao
-  lado do pacote não for gravável, os dados ficam em %LOCALAPPDATA%\Preparar3MF
-  em vez de falharem sem administrador.
-- Botão «Ler cores do slicer» no assistente: preenche só o rascunho das cores,
-  nunca guarda sozinho; fica guardado ao clicar em «Continuar».
-- Avisos sem duplicados: um aviso por filamento fora da cor e um por slot
-  físico partilhado. A receita «escultura» funciona mesmo com regras antigas.
-  Valores longos e tabelas internas aparecem resumidos no diff e nos relatórios,
-  com o valor completo disponível em «Ver valor completo».
-- 3MF com vários tabuleiros ou objetos: cada tabuleiro/objeto é medido à parte e
-  o cabimento decide-se pelo maior grupo, nunca pela caixa de todos juntos.
-  Um kit pequeno já não é confundido com uma peça gigante nem recebe recomendação
-  falsa de divisão. A medição das dimensões é rápida; só as saliências e as
-  paredes finas ficam limitadas em modelos com mais de 450 000 triângulos.
-- Suportes e divisão: o botão «Usar plano sugerido» aplica de facto o eixo e a
-  posição ao formulário e mostra a confirmação. Quando a divisão segura não se
-  aplica (3MF composto, vários objetos ou modificadores), o formulário e o botão
-  não aparecem e o motivo é explicado. A tabela de comparação tem sempre a
-  coluna «Nota» preenchida e não arranca quando o modelo não cabe em nenhuma
-  orientação ou não é elegível.
-- Fecho inesperado do Anycubic Slicer Next em 3MF de outra marca com muitos
-  tabuleiros/instâncias: o fatiamento de teste é evitado por segurança, com uma
-  mensagem calma e o detalhe técnico à parte (opcional). O ficheiro preparado
-  não é alterado, o original fica intacto e nada é enviado para a impressora.
+- O nome da aplicação passa a ser PrintPilot (antes «Preparar3MF»). Os dados
+  que já tinhas são copiados, uma única vez e sem apagar a pasta antiga, para
+  a nova pasta de dados; as ferramentas e identificadores técnicos que os
+  assistentes já usavam continuam a funcionar.
+- Os dados ficam por omissão na pasta do utilizador —
+  ~/.local/share/PrintPilot/dados (ou $XDG_DATA_HOME/PrintPilot/dados) — para
+  que substituir o AppImage/programa não apague definições, bobinas nem
+  histórico.
+- Os 3MF gerados (Aplicar e corte) ficam numa pasta visível logo ao lado do
+  AppImage: <pasta do ficheiro .AppImage>/saidas. Se a pasta não for gravável,
+  a aplicação usa uma pasta visível do utilizador
+  (~/Documents/PrintPilot-saidas ou ~/PrintPilot-saidas) e, em último caso,
+  dados/saidas. O botão «Abrir pasta de saídas» (Avançado > Dados) e o botão
+  «Abrir pasta» do resultado abrem diretamente essa pasta.
+- Modo portátil explícito: os dados ficam em <pasta do AppImage>/dados só
+  quando crias um ficheiro portatil.txt ao lado do .AppImage (ou usas --dados).
+- Verificação de atualizações no GitHub (só leitura, sem telemetria): o botão
+  «Procurar atualizações» em Avançado > Dados, uma barra discreta no topo
+  quando há versão nova e a opção «Verificar atualizações ao iniciar». O
+  download só é aceite se o SHA-256 corresponder ao SHA256SUMS.txt da Release.
+- «Exportar diagnóstico para suporte»: gera um único ficheiro .txt com versão,
+  sistema, slicer (nome, versão e se está instalado), impressora/perfil e
+  últimos logs, depois de remover tokens e nomes de utilizador.
+- Geometria na revisão: podes reparar a malha (faces degeneradas, orientação
+  e furos simples) ou simplificá-la por colapso de arestas com erro quadrático
+  (níveis Alta, Equilibrada e Leve, com contagem antes/depois). Só se aplica à
+  cópia nova, é confirmada antes de guardar e o original nunca é alterado.
+- Reorganização de tabuleiros por cor: agrupa as peças por cor em tabuleiros
+  separados dentro da mesa da impressora, mantendo a disposição original
+  intacta no ficheiro de origem. Os tabuleiros 2 em diante seguem a mesma
+  grelha global do Anycubic Slicer Next/Bambu Studio/OrcaSlicer (passo igual à
+  mesa × 1,2), para que todas as peças fiquem dentro da área útil de cada
+  tabuleiro ao abrir no slicer. O resultado é auditado antes de validar.
+- A primeira abertura já não mostra o erro «Não consegui falar com o
+  programa»: o servidor local fica pronto antes de a janela abrir, o perfil do
+  browser dedicado é limpo de sessões/separadores antigos (e arranca sem
+  restauro de sessão) e o arranque inicial da página tenta ligar-se de novo
+  algumas vezes antes de mostrar erro.
 
-NOVIDADES DA 0.8.0
-------------------
-- Tipos de peça e receitas educativas em linguagem simples: escolhes o tipo
-  (automático, escultura, vaso, caixa, funcional ou articulada), podes escrever
-  uma nota curta de contexto (até 300 caracteres) e o programa explica o que
-  muda, porquê e o compromisso.
-- Ajustes locais só para a Anycubic Kobra S1 Max; as outras impressoras e marcas
-  usam os valores oficiais do perfil.
-- Troca de slicer mais segura: o processo do autor não é copiado entre
-  famílias diferentes (Anycubic, Bambu, Orca; um 3MF Prusa sem indicação clara
-  de OrcaSlicer também não é transposto).
-- Sugestão de tipo de peça provável, só como sugestão (nunca muda a tua escolha).
-- Nota de contexto mais segura para a IA (sanitizada e delimitada como dado não
-  confiável, com proteção contra prompt injection).
-- Botão «Ver perfis do slicer» em Avançado > Bobinas e slots, só leitura.
-- PLA+ reconhecido pelo nome do perfil oficial no OrcaSlicer e oferecido no
-  planeamento das marcas Orca quando existe um perfil oficial compatível;
-  sem perfil compatível fica bloqueado e nunca se inventa um nome.
-
+ONDE FICAM OS 3MF GERADOS E AS DEFINIÇÕES
+-----------------------------------------
+- 3MF gerados (Aplicar e corte): <pasta do ficheiro .AppImage>/saidas, ao lado
+  do AppImage. Fallback quando essa pasta não é gravável:
+  ~/Documents/PrintPilot-saidas, ~/PrintPilot-saidas ou dados/saidas.
+- Definições, bobinas, impressoras, regras, calibrações, IA, histórico
+  (planos), validações, logs, backups e temporários:
+  ~/.local/share/PrintPilot/dados (ou $XDG_DATA_HOME/PrintPilot/dados).
+- Perfil isolado do browser (janela da aplicação):
+  ~/.local/share/PrintPilot/navegador (ou dados/navegador no modo portátil
+  explícito).
+- O botão «Abrir pasta de saídas» em Avançado > Dados abre diretamente a pasta
+  das saídas; o botão «Abrir pasta» no resultado abre a pasta daquele 3MF.
 
 FICHEIROS
 ---------
-- Preparar3MF-0.8.1-x86_64.AppImage — a aplicação.
-- Preparar3MF-MCP — executável de consola para o servidor MCP (faz parte da
+- PrintPilot-0.9.0-x86_64.AppImage — a aplicação.
+- PrintPilot-MCP — executável de consola para o servidor MCP (faz parte da
   aplicação; não é preciso abri-lo à mão).
 - _internal_mcp/ — runtime do executável MCP; tem de ficar ao lado dele.
 - plugin-dsh/ — cópia do plugin para o DeepSeek Harness (sem motor/dados).
 - LEIA-ME-Linux.txt — este ficheiro.
 
-Mantém o AppImage, Preparar3MF-MCP, _internal_mcp e (se usares DSH) plugin-dsh
-na mesma pasta. Os dados ficam em dados/ ao lado do AppImage. O AppImage não
-se instala; não é preciso Python, PyInstaller, CAD nem qualquer instalador.
+Mantém o AppImage, PrintPilot-MCP, _internal_mcp e (se usares DSH) plugin-dsh
+na mesma pasta. O AppImage não se instala; não é preciso Python, PyInstaller,
+CAD nem qualquer instalador.
 
 Abrir: duplo clique no AppImage. Se o sistema não tiver o browser do sistema
 (Firefox/Chromium), instala um; a janela da aplicação é aberta nesse browser
-com um perfil isolado em dados/navegador. Não é preciso configurar o browser.
-No Windows o Edge já vem incluído; no Fedora/Nobara é normal haver Firefox.
+com um perfil isolado. Não é preciso configurar o browser.
 
 O AppImage usa o runtime type 2 atual (FUSE3). Fedora Workstation/Nobara
 costumam trazer o fusermount3; se o sistema não tiver FUSE disponível, abre o
@@ -107,23 +127,25 @@ aparece quando o Bambu Studio está instalado (perfis oficiais lidos do
 computador, sem redistribuição; bicos 0,4/0,6 mm). Creality, Elegoo e Voron usam
 o OrcaSlicer instalado (0,4/0,6 mm) e a Prusa usa o OrcaSlicer com o MK4 a
 0,4 mm; nestas marcas há PLA, PLA+ e PETG, e o PLA+ só é oferecido quando existe
-um perfil oficial compatível no OrcaSlicer instalado. Depois pede material, marca e cor de cada
-slot (seletor de cor). A IA é opcional: escolhe um fornecedor na nuvem (com
-chave) ou um LLM local (sem chave), indica o modelo (e a URL, no local) e clica
-Testar; podes saltar e usar só as regras. Sem chave não há chamada de rede.
-Tudo pode ser mudado depois em Avançado.
+um perfil oficial compatível no OrcaSlicer instalado. Depois pede material,
+marca e cor de cada slot (seletor de cor). A IA é opcional: escolhe um
+fornecedor na nuvem (com chave) ou um LLM local (sem chave), indica o modelo (e
+a URL, no local) e clica Testar; podes saltar e usar só as regras. Sem chave
+não há chamada de rede. Tudo pode ser mudado depois em Avançado.
 
-Se houver dados da 0.4.0 ao lado (por exemplo ../preparar3mf-0.4.0/dados), são
-importados slots, regras, calibrações, IA/cofre e histórico existente, sem tocar
-na pasta antiga. A 0.3.0 fica intacta; o histórico dela não é importado.
+Se houver dados de versões anteriores (por exemplo uma pasta Preparar3MF ou
+dados ao lado do AppImage antigo), são importados slots, regras, calibrações,
+IA/cofre e histórico existente, sem tocar na pasta antiga.
 
 USO DIÁRIO
 ----------
 Arrasta o 3MF/STL para a janela ou clica para escolher; escolhe o objetivo;
 Rever resumo; confirma em "Confirmar e abrir no slicer". A aplicação cria
 o ficheiro novo, valida-o (incluindo fatiamento local de teste se o slicer da
-marca estiver instalado) e só abre a janela desse slicer se a validação passar. "Abrir
-pasta" abre a pasta de dados; no resultado há "Abrir pasta" da saída.
+marca estiver instalado) e só abre a janela desse slicer se a validação passar.
+O botão «Abrir pasta» do resultado abre a pasta da saída (por omissão, a pasta
+saidas ao lado do AppImage); em Avançado > Dados, o botão «Abrir pasta de
+saídas» abre a pasta geral de saídas.
 
 Calibrações, regras, histórico, detalhes, IA, ligações e Slicer ficam em
 Avançado. Os erros dizem o que fazer.
@@ -131,30 +153,26 @@ Avançado. Os erros dizem o que fazer.
 CALIBRAÇÕES
 -----------
 Em Avançado > Calibrações podes guardar valores medidos por bobina ou uma
-referência do perfil oficial do slicer. Cada campo
-técnico — Temperatura do bico, Temperatura da 1.ª camada, Flow ratio, Fluxo
-máximo (mm³/s), Pressure advance e Fonte / como foi medido — tem um botão «?»
-ao lado do nome. A ajuda abre ao passar o rato, ao receber foco por teclado ou
-ao tocar/clicar; fecha com Esc ou com um clique fora. A Fonte é obrigatória e
-regista como obtiveste os valores. Usa dados da embalagem/ficha do filamento,
-do perfil oficial do slicer ou de testes de calibração (torre de temperatura,
-teste de fluxo, Pressure Advance/Linear Advance); não inventes valores nem
-guardes como medido aquilo de que não tens a certeza. A aplicação não mede
-valores nem altera o slicer: só guarda e aplica a calibração aceite que
-confirmaste. A ajuda é informativa e não altera os campos, a validação nem o
-que é enviado ao servidor.
+referência do perfil oficial do slicer. Cada campo técnico — Temperatura do
+bico, Temperatura da 1.ª camada, Flow ratio, Fluxo máximo (mm³/s), Pressure
+advance e Fonte / como foi medido — tem um botão «?» ao lado do nome. A ajuda
+abre ao passar o rato, ao receber foco por teclado ou ao tocar/clicar; fecha
+com Esc ou com um clique fora. A Fonte é obrigatória e regista como obtiveste
+os valores. Usa dados da embalagem/ficha do filamento, do perfil oficial do
+slicer ou de testes de calibração; não inventes valores nem guardes como medido
+aquilo de que não tens a certeza. A aplicação não mede valores nem altera o
+slicer.
 
 O botão «Usar perfil oficial como referência» lê os valores do perfil oficial do
 slicer para o material, bico e impressora escolhidos e preenche os campos. A
 calibração fica marcada como Referência oficial (não é uma medição desta
 bobina), com texto de confirmação próprio. Se o perfil oficial não existir ou
 não declarar todos os campos, o botão não inventa valores e explica o que
-falta. Uma referência aceite pode ser aplicada nas propostas, mas a lista e o
-plano mostram que a origem é uma referência, não uma medição da bobina.
+falta.
 
-No Linux, o Slicer Next e o Bambu Studio podem não estar instalados/testados. Sem slicer, a
-validação estrutural passa mas não há fatiamento de teste nem abertura; o
-Aplicar continua a funcionar e cria o ficheiro novo.
+No Linux, o Slicer Next e o Bambu Studio podem não estar instalados/testados.
+Sem slicer, a validação estrutural passa mas não há fatiamento de teste nem
+abertura; o Aplicar continua a funcionar e cria o ficheiro novo.
 
 SUPORTES E DIVISÃO
 ------------------
@@ -169,9 +187,9 @@ sempre no slicer e testa fisicamente.
 slicer da marca com os perfis oficiais (só leitura), variantes como sem
 suportes, tree/organic e normal a 30°/45°, suporte só na mesa e sem interface.
 Sem slicer instalado não há comparação real nem validação/fatiamento das
-partes, e "Abrir no slicer" fica bloqueado.
-O tempo e o consumo são lidos do G-code também quando o slicer os escreve
-depois do bloco de configuração (caso do OrcaSlicer), além do cabeçalho.
+partes, e "Abrir no slicer" fica bloqueado. O tempo e o consumo são lidos do
+G-code também quando o slicer os escreve depois do bloco de configuração (caso
+do OrcaSlicer), além do cabeçalho.
 
 Para dividir, escolhe o eixo X/Y/Z e a posição em mm relativa à caixa do modelo
 (o plano sugerido pode ser usado com um clique) ou indica uma normal de plano
@@ -181,30 +199,29 @@ fragmentos; X e Y dão 4), até 6 planos e 12 fragmentos, com conectores em cada
 nova superfície. Os conectores de união são opcionais e podem ser pino/buraco
 (omissão), cauda de andorinha, encaixe em L, bolsos para ímanes ou alojamentos
 cegos para parafuso/inserto, com presets (pino PLA/PETG, cauda de andorinha
-8 mm, encaixe em L 4 mm, íman Ø6×2 mm, inserto M3). Os valores conservadores
-por omissão são 2 conectores, pino Ø3,0 mm, folga radial 0,20 mm (buraco
-Ø3,4 mm) e profundidade 3,0 mm. A folga é explícita; se o conector atravessar
-uma parede fina, a profundidade é ajustada ou o plano é bloqueado. Ímanes e
-parafusos usam alojamentos cegos dos dois lados (não é furo passante; para
-parafuso usar inserto/varão roscado).
+8 mm, encaixe em L 4 mm, íman Ø6×2 mm, inserto M3). Os valores por omissão são
+2 conectores, pino Ø3,0 mm, folga radial 0,20 mm (buraco Ø3,4 mm) e
+profundidade 3,0 mm. A folga é explícita; se o conector atravessar uma parede
+fina, a profundidade é ajustada ou o plano é bloqueado. Ímanes e parafusos usam
+alojamentos cegos dos dois lados.
 
 "Planear corte" só pré-visualiza os fragmentos (volumes, dimensões,
 estanque/manifold, papéis dos conectores e folgas) e a sequência de planos.
-"Confirmar e aplicar corte" pede
-confirmação explícita e cria uma pasta nova em dados/saidas com cada parte em
-STL e 3MF simples de geometria, um 3MF preparado por parte com os perfis
-oficiais e a variante de suporte, e a validação/fatiamento real de cada parte.
-"Abrir no slicer" só fica ativo por parte depois de essa validação passar e o
-ficheiro não ter mudado; "Revalidar peças" repete a validação.
+"Confirmar e aplicar corte" pede confirmação explícita e cria uma pasta nova em
+saidas (ao lado do AppImage, ou no fallback seguro) com cada parte em STL e 3MF
+simples de geometria, um 3MF preparado por parte com os perfis oficiais e a
+variante de suporte, e a validação/fatiamento real de cada parte. "Abrir no
+slicer" só fica ativo por parte depois de essa validação passar e o ficheiro
+não ter mudado; "Revalidar peças" repete a validação.
 
 O corte aceita STL, 3MF simples e 3MF pintado/multicor de peça única (pintura
-por triângulo, G-code personalizado por camada e restantes membros
-preservados; as novas faces de corte usam o material base do objeto e devem
-ser revistas no slicer). 3MF composto/vários objetos, modificadores/peças
-negativas, várias instâncias ou atributos por vértice são bloqueados com
-explicação. Preserva a escala e a orientação do modelo e nunca altera o
-original. Cada corte pode ser alinhado aos eixos ou oblíquo (normal 3D) e há
-até 6 planos e 12 fragmentos por operação.
+por triângulo, G-code personalizado por camada e restantes membros preservados;
+as novas faces de corte usam o material base do objeto e devem ser revistas no
+slicer). 3MF composto/vários objetos, modificadores/peças negativas, várias
+instâncias ou atributos por vértice são bloqueados com explicação. Preserva a
+escala e a orientação do modelo e nunca altera o original. Cada corte pode ser
+alinhado aos eixos ou oblíquo (normal 3D) e há até 6 planos e 12 fragmentos por
+operação.
 
 O painel de divisão mostra uma pré-visualização 3D local (SVG isométrico) e
 ligações para um relatório de preparação imprimível em HTML e PDF (parâmetros,
@@ -238,12 +255,12 @@ para esse servidor e não para a internet; a chave guardada da nuvem nunca é
 usada nem enviada ao local. Sem chave (na nuvem), só regras e nenhuma chamada
 de rede. A chave fica cifrada no cofre local
 (machine-id + UID; não é keyring gráfico). A IA recebe só o resumo, nunca o
-ficheiro nem o caminho local, e não recebe chave nem calibrações. Limites e calibrações aceites
-mandam sempre no código.
+ficheiro nem o caminho local, e não recebe chave nem calibrações. Limites e
+calibrações aceites mandam sempre no código.
 
 MCP E LIGAÇÕES
 --------------
-O executável Preparar3MF-MCP usa o mesmo motor e a mesma pasta dados. As
+O executável PrintPilot-MCP usa o mesmo motor e a mesma pasta dados. As
 ferramentas e as confirmações na janela funcionam como no Windows. A chave e as
 calibrações nunca são devolvidas ao assistente. Alterar slots e Aplicar exigem
 confirmação na janela; validar/abrir só depois de validar o mesmo ficheiro.
@@ -259,50 +276,69 @@ ligação em Avançado > Ligações > Ligar/Religar preenche o caminho do MCP.
 
 O QUE É ESCRITO FORA DA PASTA
 -----------------------------
-Dados, configuração, planos, saídas, validações, cache, temporários, logs,
-backups, pedidos pendentes e o perfil do browser ficam em dados/ ao lado do
-AppImage (a variável APPIMAGE é usada para o descobrir; nunca se usa a pasta
-temporária de montagem). Fora de dados/ só são alterados os ficheiros de
-ligação que a aplicação mostra e autorizas (perfil DSH, ~/.claude.json,
-~/.gemini/config/mcp_config.json), com backup em dados/backups/ligacoes.
-O Slicer Next, o Bambu Studio, o OrcaSlicer e o browser têm os seus próprios registos; o
-Preparar 3MF nunca escreve nos perfis dos slicers. O runtime do AppImage pode montar /tmp/.mount_*
-ou extrair para /tmp quando usado sem FUSE. A lista completa está em Avançado >
-Dados > "O que é escrito fora desta pasta" e em estado.md.
+Dados, configuração, planos, validações, cache, temporários, logs, backups,
+pedidos pendentes e o perfil do browser ficam por omissão em
+~/.local/share/PrintPilot/dados (ou $XDG_DATA_HOME/PrintPilot/dados); no modo
+portátil explícito (ficheiro portatil.txt ao lado do .AppImage) ficam em dados/
+ao lado do AppImage. Os 3MF gerados ficam em <pasta do AppImage>/saidas (ou no
+fallback ~/Documents/PrintPilot-saidas, ~/PrintPilot-saidas, dados/saidas). A
+variável APPIMAGE é usada para descobrir a pasta do programa; nunca se usa a
+pasta temporária de montagem. Fora dessas pastas só são alterados os ficheiros
+de ligação que a aplicação mostra e autorizas (perfil DSH, ~/.claude.json,
+~/.gemini/config/mcp_config.json), com backup em backups/ligacoes. O Slicer
+Next, o Bambu Studio, o OrcaSlicer e o browser têm os seus próprios registos; o
+PrintPilot nunca escreve nos perfis dos slicers. O runtime do AppImage pode
+montar /tmp/.mount_* ou extrair para /tmp quando usado sem FUSE. A lista
+completa está em Avançado > Dados > "O que é escrito fora desta pasta" e em
+estado.md.
 
 O QUE NUNCA É ALTERADO
 ----------------------
-Original 3MF/STL, pastas de versões antigas, perfis do Slicer Next, do Bambu Studio e do OrcaSlicer,
-geometria, pintura e G-code personalizado. Sem trimesh. post_process é removido
-da configuração final. A calibração aceite prevalece sobre regras e IA.
+Original 3MF/STL, pastas de versões antigas, perfis do Slicer Next, do Bambu
+Studio e do OrcaSlicer, geometria, pintura e G-code personalizado. Sem trimesh.
+post_process é removido da configuração final. A calibração aceite prevalece
+sobre regras e IA.
 
 CLIQUES PARA CONFIRMAR NO SLICER
---------------------------------------
+--------------------------------
 1. Impressora selecionada (por omissão, Anycubic Kobra S1 Max) e bico escolhido.
 2. Placa, processo e perfil de filamento oficiais.
 3. Cores de cada objeto, suporte/costura e torre de purga.
 4. Pausas/trocas de cor e suportes.
 5. Primeira camada.
-6. Fatiar e imprimir são cliques teus; o Preparar 3MF nunca imprime.
+6. Fatiar e imprimir são cliques teus; o PrintPilot nunca imprime.
+
+EM CASO DE PROBLEMA NO ARRANQUE
+-------------------------------
+- A janela abre no browser do sistema com perfil isolado. Se a primeira
+  abertura mostrar um erro de ligação, espera alguns segundos ou fecha e abre
+  outra vez; o erro transitório da primeira abertura foi corrigido com espera
+  do servidor, limpeza de sessões antigas do perfil e novas tentativas
+  automáticas no arranque da página.
+- Se a janela não abrir, a caixa mostra o endereço local completo para abrir no
+  browser; o servidor fica ativo até usares «Sair».
+- O log fica em ~/.local/share/PrintPilot/dados/logs/arranque.log (sem token).
 
 LIMITAÇÕES DESTA ENTREGA
 ------------------------
-- A suite automática tem 532 testes com o Anycubic Slicer Next real (29 módulos,
-  479 testes e 15 skips esperados sem slicer); inclui comparação Orca lida depois de
-  CONFIG_BLOCK_END, cortes oblíquos/múltiplos, conectores e presets, 3MF
-  pintado de peça única, preview/relatórios, lote, presets, histórico,
-  comparação, migração/rollback, catálogo Orca configurável e rejeição de
-  sugestões da IA. Os testes que precisam de slicer saltam sem slicer.
+- A suite completa corre em testes automáticos (sem slicer e com o Anycubic
+  Slicer Next 2.0.0.8 real nos 4 módulos que fatiam). Inclui comparação Orca
+  lida depois de CONFIG_BLOCK_END, cortes oblíquos/múltiplos, conectores e
+  presets, 3MF pintado de peça única, preview/relatórios, lote, presets,
+  histórico, comparação, migração/rollback, catálogo Orca configurável e
+  rejeição de sugestões da IA. Os testes que precisam de slicer saltam sem
+  slicer.
 - O modo lote só propõe planos; aplicar continua individual, com confirmação
-  explícita e SHA. A comparação lado a lado compara configuração/metadados,
-  não pré-visualiza dois 3MF. O preview é SVG isométrico estático e amostra
-  malhas com mais de 9000 triângulos por parte; o PDF é mínimo.
+  explícita e SHA. A comparação lado a lado compara configuração/metadados, não
+  pré-visualiza dois 3MF. O preview é SVG isométrico estático e amostra malhas
+  com mais de 9000 triângulos por parte; o PDF é mínimo.
 - 3MF composto/vários objetos, modificadores/peças negativas, várias instâncias
   e atributos por vértice continuam bloqueados na divisão. Não há pacotes
   .deb/.rpm nem atualização integrada.
 - AppImage compilado e testado em Fedora 45 WSL2, com FUSE normal e janela
   Chromium 159 em Xvfb; não testado em Nobara nem em Fedora físico. O Slicer
-  Next, o Bambu Studio e o OrcaSlicer em Linux não foram exercitados; sem slicer só há validação estrutural.
+  Next, o Bambu Studio e o OrcaSlicer em Linux não foram exercitados; sem slicer
+  só há validação estrutural.
 - O Claude Code não estava instalado na máquina de entrega (ligação pronta,
   testada apenas com configuração isolada/simulada; não houve sessão real).
 - A IA real (nuvem ou LLM local) depende de configuração tua; os testes
@@ -313,11 +349,11 @@ LIMITAÇÕES DESTA ENTREGA
   foram pensados/medidos para a S1 Max; confirma temperatura, mesa e fluxo para
   a tua impressora. O ACE 2 Pro (multicolor) só está confirmado na S1 Max Combo;
   noutras impressoras, várias cores podem exigir trocas manuais.
-- A aceitação visual humana no Slicer Next/Bambu Studio/OrcaSlicer continua por fazer. O
-  suporte Bambu foi validado localmente no Windows com o Bambu Studio 02.09.02.65
-  (A1, bico 0,4 mm, STL e amostra 3MF multicor) através do CLI; a janela do
-  Bambu Studio, o AMS e o multicor físico continuam por confirmar. Bicos Bambu
-  0,2/0,8 mm não são oferecidos nesta versão.
+- A aceitação visual humana no Slicer Next/Bambu Studio/OrcaSlicer continua por
+  fazer. O suporte Bambu foi validado localmente no Windows com o Bambu Studio
+  02.09.02.65 (A1, bico 0,4 mm, STL e amostra 3MF multicor) através do CLI; a
+  janela do Bambu Studio, o AMS e o multicor físico continuam por confirmar.
+  Bicos Bambu 0,2/0,8 mm não são oferecidos nesta versão.
 - O suporte Orca foi validado localmente no Windows com o OrcaSlicer 2.5.5
   (Creality K2 Plus, Elegoo Centauri Carbon e Voron 2.4 350 a 0,4/0,6 mm;
   Prusa MK4 a 0,4 mm) através do CLI. O catálogo limita-se aos modelos
@@ -326,21 +362,782 @@ LIMITAÇÕES DESTA ENTREGA
   e fica bloqueado se não existir. A janela do OrcaSlicer, a impressão física e
   o comportamento CFS/MMU/multicor continuam por validar.
 - O browser é um componente do sistema; o instalador não traz nenhum.
-- As novidades da 0.8.1 (cabimento na mesa, correções opcionais de escala e
-  assento, G-code estrangeiro, glossário, arranque sem janela cinzenta,
-  avisos deduplicados, medição por tabuleiro/objeto, botão do plano sugerido,
-  Nota na comparação e mitigação do fecho do Slicer Next) e as da 0.8.0
-  (tipos de peça e receitas educativas, ajustes só na S1 Max,
-  bloqueio de processo entre famílias de slicer, sugestão de tipo, nota sanitizada
-  para a IA, botão «Ver perfis do slicer» e PLA+ no OrcaSlicer) mantêm as
-  proteções de segurança e foram validadas em testes automáticos; os testes manuais
-  da 0.8.0 correram bem. As novidades da 0.8.1 foram validadas em testes
-  automáticos e na interface real; a aceitação visual e física é tua.
+- As novidades da 0.9.0 e as da 0.8.0 (tipos de peça e receitas educativas,
+  ajustes só na S1 Max, bloqueio de processo entre famílias de slicer, sugestão
+  de tipo, nota sanitizada para a IA, botão «Ver perfis do slicer» e PLA+ no
+  OrcaSlicer) mantêm as proteções de segurança e foram validadas em testes
+  automáticos; a aceitação visual e física é tua.
 - Em Avançado > Bobinas e slots, o botão "Ler cores do slicer" lê as cores do
   slicer instalado para a máquina e o bico escolhidos e só preenche o rascunho:
   a leitura é manual e só fica guardada depois de clicares em "Guardar slots".
   Nada é escrito no slicer. Em sessao.json fica só o token de descoberta; o
   token de confirmação fica em memória/cookie. O backup/rollback da migração
   inclui uma cópia protegida de um cofre existente sem expor o conteúdo.
+- A abertura do primeiro 3MF preparado nos tabuleiros 2+ deve ser sempre
+  confirmada no slicer: a posição dentro da área útil de cada tabuleiro foi
+  validada contra a grelha real OrcaSlicer/Bambu (passo mesa × 1,2) e no 3MF
+  real do tanque.
 
-Versão 0.8.1 — ver HANDOFF.md e estado.md para evidências e testes.
+Versão 0.9.0 — ver HANDOFF.md e estado.md para evidências e testes.
+
+
+================================================================================
+2. ENGLISH (EN)
+================================================================================
+
+PrintPilot 0.9.0 — Linux (AppImage)
+-----------------------------------
+
+Prepares 3MF and STL files for compatible Anycubic, Bambu Lab, Creality, Prusa,
+Elegoo and Voron printers (default: Anycubic Kobra S1 Max Combo with ACE 2
+Pro). It never prints, never sends anything to the printer and never changes
+your original file. Each Apply creates a new file; the brand slicer only opens
+after that same file has been validated.
+
+You can change the interface language in the header selector: Português,
+English or Français. The choice is saved for the next runs.
+
+WHAT'S NEW IN 0.9.0
+-------------------
+- The application is now called PrintPilot (formerly "Preparar3MF"). Existing
+  data is copied once into the new data folder without deleting the old one;
+  the tools and technical identifiers already used by assistants keep working.
+- Data is stored by default in the user's folder —
+  ~/.local/share/PrintPilot/dados (or $XDG_DATA_HOME/PrintPilot/dados) — so
+  replacing the AppImage/program never erases settings, spools or history.
+- Generated 3MF files (Apply and split) go to a visible folder right next to
+  the AppImage: <folder of the .AppImage file>/saidas. If that folder is not
+  writable, the application uses a visible user folder
+  (~/Documents/PrintPilot-saidas or ~/PrintPilot-saidas) and, as a last resort,
+  dados/saidas. The "Open output folder" button (Advanced > Data) and the
+  result's "Open folder" button open that folder directly.
+- Explicit portable mode: data goes to <folder of the AppImage>/dados only when
+  you create a portatil.txt file next to the .AppImage (or use --dados).
+- GitHub update check (read-only, no telemetry): the "Check for updates" button
+  in Advanced > Data, a discreet bar at the top when a new version exists and
+  the "Check for updates on start" option. A download is accepted only if its
+  SHA-256 matches the Release's SHA256SUMS.txt.
+- "Export diagnostic for support": writes a single .txt with version, OS,
+  slicer (name, version and whether it is installed), printer/profile and last
+  logs, after removing tokens and user names.
+- Mesh tools in the review: repair the mesh (degenerate faces, orientation and
+  simple holes) or simplify it by edge collapse with quadric error metric
+  (High, Balanced and Light levels, with before/after counts). They apply only
+  to the new copy, are confirmed before saving, and never change the original.
+- Reorganise plates by colour: groups parts by colour onto separate plates
+  inside the printer bed, leaving the original layout untouched in the source
+  file. Plates 2+ follow the same global grid as Anycubic Slicer Next / Bambu
+  Studio / OrcaSlicer (stride = bed × 1.2), so all parts stay inside each
+  plate's usable area when opened in the slicer. The result is audited before
+  validation.
+- First launch no longer shows the "Couldn't reach the app" error: the local
+  server is ready before the window opens, the dedicated browser profile is
+  cleaned of old sessions/tabs (and starts without session restore), and the
+  page's initial load retries the connection a few times before showing an
+  error.
+
+WHERE THE GENERATED 3MF FILES AND SETTINGS ARE
+---------------------------------------------
+- Generated 3MF files (Apply and split): <folder of the .AppImage file>/saidas,
+  next to the AppImage. Fallback when that folder is not writable:
+  ~/Documents/PrintPilot-saidas, ~/PrintPilot-saidas or dados/saidas.
+- Settings, spools, printers, rules, calibrations, AI, history (plans),
+  validations, logs, backups and temporary files:
+  ~/.local/share/PrintPilot/dados (or $XDG_DATA_HOME/PrintPilot/dados).
+- Isolated browser profile (application window):
+  ~/.local/share/PrintPilot/navegador (or dados/navegador in explicit portable
+  mode).
+- The "Open output folder" button in Advanced > Data opens the outputs folder
+  directly; the "Open folder" button in the result opens that 3MF's folder.
+
+FILES
+-----
+- PrintPilot-0.9.0-x86_64.AppImage — the application.
+- PrintPilot-MCP — console executable for the MCP server (part of the
+  application; no need to open it by hand).
+- _internal_mcp/ — runtime of the MCP executable; it must stay next to it.
+- plugin-dsh/ — copy of the plugin for DeepSeek Harness (no engine/data).
+- LEIA-ME-Linux.txt — this file.
+
+Keep the AppImage, PrintPilot-MCP, _internal_mcp and (if you use DSH)
+plugin-dsh in the same folder. The AppImage does not install; no Python,
+PyInstaller, CAD or any installer is needed.
+
+Open: double-click the AppImage. If the system has no system browser
+(Firefox/Chromium), install one; the application window opens in that browser
+with an isolated profile. No browser configuration is needed.
+
+The AppImage uses the current type 2 runtime (FUSE3). Fedora Workstation/Nobara
+usually ship fusermount3; if the system has no FUSE available, open the AppImage
+with the extraction option (e.g. run with --appimage-extract-and-run or
+APPIMAGE_EXTRACT_AND_RUN=1). This is an AppImage format limitation, not the
+application's. Testing was done on Fedora 45 WSL2, including the real window in
+Chromium 159 under Xvfb; Nobara and physical Fedora were not tested.
+
+FIRST RUN
+---------
+The wizard detects the supported slicers, printers with complete official
+profiles grouped by brand and the usual nozzle and asks for confirmation;
+choose your printer (you can change it later in Advanced > Machine). Anycubic
+keeps Kobra S1 Max Combo + ACE 2 Pro as default (0.25/0.4/0.6 mm nozzles);
+Bambu Lab appears when Bambu Studio is installed (official profiles read from
+the computer, not redistributed; 0.4/0.6 mm nozzles). Creality, Elegoo and
+Voron use installed OrcaSlicer (0.4/0.6 mm) and Prusa uses OrcaSlicer with the
+MK4 at 0.4 mm; these brands have PLA, PLA+ and PETG, and PLA+ is offered only
+when a compatible official profile exists in the installed OrcaSlicer. Then it
+asks for material, brand and colour of each slot (colour picker). AI is
+optional: choose a cloud provider (with a key) or a local LLM (no key), enter
+the model (and URL for local) and click Test; you can skip and use rules only.
+Without a key there is no network call. Everything can be changed later in
+Advanced.
+
+If data from previous versions exists (for example a Preparar3MF folder or
+data next to the old AppImage), slots, rules, calibrations, AI/vault and
+existing history are imported without touching the old folder.
+
+DAILY USE
+---------
+Drag the 3MF/STL into the window or click to choose; pick the target; Review
+summary; confirm in "Confirm and open in slicer". The application creates the
+new file, validates it (including a local test slice if the brand slicer is
+installed) and only opens that slicer window if validation passes. The result's
+"Open folder" button opens the output folder (by default the saidas folder next
+to the AppImage); in Advanced > Data, the "Open output folder" button opens the
+general outputs folder.
+
+Calibrations, rules, history, details, AI, connections and Slicer are in
+Advanced. Errors say what to do.
+
+CALIBRATIONS
+------------
+In Advanced > Calibrations you can store values measured per spool or a
+reference from the slicer's official profile. Each technical field — Nozzle
+temperature, 1st layer temperature, Flow ratio, Max flow (mm³/s), Pressure
+advance and Source / how it was measured — has a "?" button next to its name.
+Help opens on hover, on keyboard focus or on tap/click; it closes with Esc or a
+click outside. Source is mandatory and records how you obtained the values. Use
+data from the filament packaging/datasheet, the slicer's official profile or
+calibration tests; do not invent values or store as measured anything you are
+not sure about. The application does not measure values and does not change
+the slicer.
+
+The "Use official profile as reference" button reads the slicer's official
+profile values for the chosen material, nozzle and printer and fills the
+fields. The calibration is marked as Official reference (not a measurement of
+this spool), with its own confirmation text. If the official profile does not
+exist or does not declare all fields, the button does not invent values and
+explains what is missing.
+
+On Linux, Slicer Next and Bambu Studio may not be installed/tested. Without a
+slicer, structural validation passes but there is no test slice or opening;
+Apply still works and creates the new file.
+
+SUPPORTS AND SPLITTING
+----------------------
+After "Review summary", the "Supports and model splitting" panel shows the
+print volume of the chosen profile, measures overhang and estimates support
+contact/volume, comparing candidate orientations. If it does not fit in any
+orientation, it recommends splitting and suggests a plan; if it fits but
+overhang is excessive, it suggests rotating and/or cutting. These are
+suggestions: always confirm in the slicer and test physically.
+
+"Compare orientations and supports in the slicer" slices locally, through the
+brand slicer CLI with the official profiles (read-only), variants such as no
+supports, tree/organic and normal at 30°/45°, support on build plate only and no
+interface. Without a slicer installed there is no real comparison nor
+validation/slicing of parts, and "Open in slicer" stays blocked. Time and
+consumption are also read from G-code when the slicer writes them after the
+configuration block (OrcaSlicer case), besides the header.
+
+To split, choose the X/Y/Z axis and position in mm relative to the model box
+(the suggested plan can be used with one click) or enter a plane normal
+(oblique cut). You can add extra cuts: they are applied in sequence to all parts
+they cross (e.g. X=10 and X=20 give 3 fragments; X and Y give 4), up to 6
+planes and 12 fragments, with connectors on each new surface. Joint connectors
+are optional and can be peg/hole (default), dovetail, L-joint, magnet pockets or
+blind housings for screw/insert, with presets (PLA/PETG peg, 8 mm dovetail, 4 mm
+L joint, Ø6×2 mm magnet, M3 insert). Defaults are 2 connectors, Ø3.0 mm peg,
+0.20 mm radial clearance (Ø3.4 mm hole) and 3.0 mm depth. If the connector
+crosses a thin wall, the depth is adjusted or the plan is blocked. Magnets and
+screws use blind housings on both sides.
+
+"Plan cut" only previews the fragments (volumes, dimensions, watertight/
+manifold, connector roles and clearances) and the sequence of planes. "Confirm
+and apply cut" asks for explicit confirmation and creates a new folder under
+saidas (next to the AppImage, or the safe fallback) with each part as STL and
+simple geometry 3MF, prepares one 3MF per part with the official profiles and
+the support variant, and validates/slices each part in the brand slicer. "Open
+in slicer" is enabled per part only after that validation passes and the file
+has not changed; "Revalidate parts" repeats validation.
+
+The cut accepts STL, simple 3MF and single-part painted/multi-colour 3MF
+(per-triangle painting, per-layer custom G-code and other members preserved;
+new cut faces use the object's base material and should be reviewed in the
+slicer). A compound/multi-object 3MF, with modifiers/negative parts, several
+instances or per-vertex attributes is blocked with an explanation. It preserves
+the model's scale and orientation and never changes the original. Each cut can
+be axis-aligned or oblique (3D normal) and there are up to 6 planes and 12
+fragments per operation.
+
+The split panel shows a local 3D preview (isometric SVG) and links to a
+printable preparation report in HTML and PDF (parameters, profiles, cutting
+planes, connectors, warnings, SHA-256 hashes, per-part validation and
+checklist). Normal plans have the same HTML/PDF report.
+
+The History panel stores work presets, searches plans (the / key), plans
+several loaded files in a batch (proposals only; never applies or prints),
+compares plans side by side and lets you reject AI suggestions. Data migration
+is versioned (schema 3) with backup in dados/backups/migracao/ and confirmed
+rollback. Press ? outside a text field to see shortcuts. The Orca catalogue can
+be restricted with PREPARAR3MF_ORCA_MODELOS_VALIDADOS; an invalid configuration
+closes the catalogue.
+
+The fit of connectors, support removal and joint strength depend on the nozzle,
+filament, calibration and material and require physical testing; there is no
+guarantee. The application never prints or sends anything to the printer.
+
+AI AND PRIVACY
+--------------
+Cloud: OpenAI, Anthropic, Google Gemini, DeepSeek and OpenRouter; all require a
+key. On OpenRouter enter the model id as provider/model (e.g.
+openai/gpt-4o-mini). The public keyless provider (Pollinations) is not used.
+Local LLM (optional, no key): Ollama, LM Studio, llama.cpp or another
+OpenAI-compatible server, with URL and model in Advanced > AI or in the wizard.
+Only localhost/loopback or private-network IP addresses are accepted, without
+domain names (e.g. Ollama http://127.0.0.1:11434/v1; LM Studio
+http://127.0.0.1:1234/v1; llama.cpp http://127.0.0.1:8080/v1). The summary goes
+to that server and not to the internet; the stored cloud key is never used or
+sent locally. Without a key (cloud), rules only and no network call. The key is
+encrypted in the local vault (machine-id + UID; not a desktop keyring). AI
+receives only the summary, never the file or local path, and receives no key
+or calibrations. Limits and accepted calibrations always prevail in the code.
+
+MCP AND CONNECTIONS
+-------------------
+PrintPilot-MCP uses the same engine and the same data folder. Tools and window
+confirmations work as on Windows. The key and calibrations are never returned
+to the assistant. Changing slots and Apply require confirmation in the window;
+validate/open only after validating the same file. MCP opens the window if it
+is closed.
+
+DeepSeek Harness, Claude Code and Antigravity can be connected in Advanced >
+Connections, with files shown, backup and test. On Linux the DSH connection only
+works if DSH is installed in that environment; Claude Code and Antigravity were
+not installed on the delivery machine. The DSH plugin is in plugin-dsh (or the
+delivery's ../plugin folder) and has no engine or data. In clean packages,
+plugin-dsh is a portable template without absolute paths; Advanced >
+Connections > Connect/Reconnect fills the MCP path.
+
+WHAT IS WRITTEN OUTSIDE THE FOLDER
+----------------------------------
+Data, configuration, plans, validations, cache, temporary files, logs, backups,
+pending requests and the browser profile stay by default in
+~/.local/share/PrintPilot/dados (or $XDG_DATA_HOME/PrintPilot/dados) or, in
+explicit portable mode, read "portatil.txt" next to the .AppImage. Generated 3MF
+files go to <folder of the AppImage>/saidas (or the fallback
+~/Documents/PrintPilot-saidas, ~/PrintPilot-saidas, dados/saidas). The APPIMAGE
+variable is used to find the program folder; the temporary mount folder is
+never used. Outside those folders only the connection files the application
+shows and you authorise are changed (DSH profile, ~/.claude.json,
+~/.gemini/config/mcp_config.json), with backup in backups/ligacoes. Slicer Next,
+Bambu Studio, OrcaSlicer and the browser keep their own logs; PrintPilot never
+writes into the slicers' profiles. The AppImage runtime may mount /tmp/.mount_*
+or extract to /tmp when used without FUSE. The full list is in Advanced > Data >
+"What is written outside this folder" and in estado.md.
+
+WHAT IS NEVER CHANGED
+---------------------
+Original 3MF/STL, old version folders, Slicer Next / Bambu Studio / OrcaSlicer
+profiles, geometry, painting and custom G-code. No trimesh. post_process is
+removed from the final configuration. Accepted calibration prevails over rules
+and AI.
+
+CLICKS TO CONFIRM IN THE SLICER
+-------------------------------
+1. Selected printer (default Anycubic Kobra S1 Max) and nozzle.
+2. Official plate, process and filament profile.
+3. Colours of each object, support/seam and purge tower.
+4. Colour-change pauses and supports.
+5. First layer.
+6. Slicing and printing are your clicks; PrintPilot never prints.
+
+IF THERE IS A STARTUP PROBLEM
+-----------------------------
+- The window opens in the system browser with an isolated profile. If the first
+  launch shows a connection error, wait a few seconds or close and reopen; the
+  first-launch transient error was fixed by waiting for the server, cleaning old
+  profile sessions and automatic retries on the page's start-up.
+- If the window does not open, the dialog shows the complete local address to
+  open in the browser; the server stays active until you use "Quit".
+- The log is in ~/.local/share/PrintPilot/dados/logs/arranque.log (no token).
+
+LIMITATIONS OF THIS DELIVERY
+----------------------------
+- The full suite runs as automated tests (without slicer and with the real
+  Anycubic Slicer Next 2.0.0.8 in the 4 slicing modules). It includes Orca
+  comparison read after CONFIG_BLOCK_END, oblique/multiple cuts, connectors and
+  presets, single-part painted 3MF, preview/reports, batch, presets, history,
+  comparison, migration/rollback, configurable Orca catalogue and rejection of
+  AI suggestions. Tests that need a slicer skip without one.
+- Batch mode only proposes plans; applying stays individual, with explicit
+  confirmation and SHA. Side-by-side comparison compares configuration/metadata,
+  not two 3MF previews. The preview is a static isometric SVG and samples meshes
+  with more than 9000 triangles per part; the PDF is minimal.
+- Compound/multi-object 3MF, modifiers/negative parts, several instances and
+  per-vertex attributes remain blocked for splitting. There are no .deb/.rpm
+  packages and no integrated updater.
+- The AppImage was built and tested on Fedora 45 WSL2, with normal FUSE and a
+  Chromium 159 window under Xvfb; not tested on Nobara or physical Fedora.
+  Slicer Next, Bambu Studio and OrcaSlicer on Linux were not exercised; without
+  a slicer there is only structural validation.
+- Claude Code was not installed on the delivery machine (connection ready,
+  tested only with isolated/simulated configuration; there was no real session).
+- Real AI (cloud or local LLM) depends on your configuration; automated tests
+  use simulated transports. Validation with a valid key and a real local model
+  (Ollama/LM Studio/llama.cpp) is still missing.
+- Besides the Kobra S1 Max, the catalogue offers Anycubic printers with complete
+  official profiles in Slicer Next. The rule adjustments and old calibrations
+  were designed/measured for the S1 Max; confirm temperature, bed and flow for
+  your printer. ACE 2 Pro (multi-colour) is only confirmed on the S1 Max Combo;
+  on other printers, multiple colours may require manual changes.
+- Human visual acceptance in Slicer Next/Bambu Studio/OrcaSlicer is still
+  pending. Bambu support was validated locally on Windows with Bambu Studio
+  02.09.02.65 (A1, 0.4 mm nozzle, STL and multi-colour 3MF sample) via CLI; the
+  Bambu Studio window, AMS and physical multi-colour remain unconfirmed. Bambu
+  0.2/0.8 mm nozzles are not offered in this version.
+- Orca support was validated locally on Windows with OrcaSlicer 2.5.5 (Creality
+  K2 Plus, Elegoo Centauri Carbon and Voron 2.4 350 at 0.4/0.6 mm; Prusa MK4 at
+  0.4 mm) via CLI. The catalogue is limited to validated models; Prusa 0.6 mm is
+  not offered. PLA+ was enabled in planning for these brands with a compatible
+  official PLA+ profile from the installed OrcaSlicer and is blocked if it does
+  not exist. The OrcaSlicer window, physical printing and CFS/MMU/multi-colour
+  behaviour remain to be validated.
+- The browser is a system component; the installer brings none.
+- The 0.9.0 and 0.8.0 features (part types and educational recipes, adjustments
+  only on the S1 Max, process blocking between slicer families, part type
+  suggestion, sanitised AI note, "View slicer profiles" button and PLA+ in
+  OrcaSlicer) keep the safety protections and were validated in automated
+  tests; visual and physical acceptance is yours.
+- In Advanced > Spools and slots, the "Read slicer colours" button reads the
+  installed slicer's colours for the chosen machine and nozzle and only fills
+  the draft: reading is manual and is saved only after clicking "Save slots".
+  Nothing is written to the slicer. sessao.json stores only the discovery token;
+  the confirmation token stays in memory/cookie. Migration backup/rollback
+  includes a protected copy of an existing vault without exposing its content.
+- Opening the first prepared 3MF on plates 2+ must always be confirmed in the
+  slicer: positioning inside each plate's usable area was validated against the
+  real OrcaSlicer/Bambu grid (stride bed × 1.2) and on the real tank 3MF.
+
+Version 0.9.0 — see HANDOFF.md and estado.md for evidence and tests.
+
+
+================================================================================
+3. FRANÇAIS (FR)
+================================================================================
+
+PrintPilot 0.9.0 — Linux (AppImage)
+-----------------------------------
+
+Prépare des fichiers 3MF et STL pour les imprimantes compatibles Anycubic,
+Bambu Lab, Creality, Prusa, Elegoo et Voron (par défaut, Anycubic Kobra S1 Max
+Combo avec ACE 2 Pro). N'imprime jamais, n'envoie jamais rien à l'imprimante et
+ne modifie jamais le fichier d'origine. Chaque Appliquer crée un nouveau
+fichier ; le slicer de la marque ne s'ouvre qu'après validation de ce même
+fichier.
+
+Vous pouvez changer la langue de l'interface dans le sélecteur d'en-tête :
+Português, English ou Français. Le choix est enregistré pour les prochaines
+ouvertures.
+
+NOUVEAUTÉS DE LA 0.9.0
+---------------------
+- L'application s'appelle désormais PrintPilot (anciennement « Preparar3MF »).
+  Les données existantes sont copiées une seule fois dans le nouveau dossier de
+  données, sans supprimer l'ancien ; les outils et identifiants techniques déjà
+  utilisés par les assistants continuent de fonctionner.
+- Les données sont stockées par défaut dans le dossier de l'utilisateur —
+  ~/.local/share/PrintPilot/dados (ou $XDG_DATA_HOME/PrintPilot/dados) — afin
+  que remplacer l'AppImage/le programme n'efface jamais les réglages, bobines ni
+  l'historique.
+- Les 3MF générés (Appliquer et découpe) vont dans un dossier visible juste à
+  côté de l'AppImage : <dossier du fichier .AppImage>/saidas. Si ce dossier
+  n'est pas inscriptible, l'application utilise un dossier visible de
+  l'utilisateur (~/Documents/PrintPilot-saidas ou ~/PrintPilot-saidas) et, en
+  dernier recours, dados/saidas. Le bouton « Ouvrir le dossier de sortie »
+  (Avancé > Données) et le bouton « Ouvrir le dossier » du résultat ouvrent
+  directement ce dossier.
+- Mode portable explicite : les données vont dans <dossier de
+  l'AppImage>/dados uniquement si vous créez un fichier portatil.txt à côté du
+  .AppImage (ou avec --dados).
+- Vérification des mises à jour GitHub (lecture seule, sans télémétrie) : le
+  bouton « Rechercher des mises à jour » dans Avancé > Données, une barre
+  discrète en haut quand une nouvelle version existe et l'option « Vérifier les
+  mises à jour au démarrage ». Un téléchargement n'est accepté que si son
+  SHA-256 correspond au SHA256SUMS.txt de la Release.
+- « Exporter le diagnostic pour le support » : produit un seul fichier .txt
+  avec version, système, slicer (nom, version et présence), imprimante/profil
+  et derniers journaux, après suppression des jetons et noms d'utilisateur.
+- Outils de maillage dans la révision : réparer le maillage (faces dégénérées,
+  orientation et trous simples) ou le simplifier par repliement d'arêtes avec
+  erreur quadratique (niveaux Élevée, Équilibrée et Légère, avec comptage
+  avant/après). Ils ne s'appliquent qu'à la nouvelle copie, sont confirmés avant
+  l'enregistrement et ne modifient jamais l'original.
+- Réorganisation des plateaux par couleur : regroupe les pièces par couleur sur
+  des plateaux séparés dans le plateau de l'imprimante, en laissant la
+  disposition d'origine intacte dans le fichier source. Les plateaux 2 et
+  suivants suivent la même grille globale qu'Anycubic Slicer Next / Bambu
+  Studio / OrcaSlicer (pas = plateau × 1,2), pour que toutes les pièces restent
+  dans la zone utile de chaque plateau à l'ouverture dans le slicer. Le
+  résultat est audité avant la validation.
+- La première ouverture n'affiche plus l'erreur « Impossible de joindre
+  l'application » : le serveur local est prêt avant l'ouverture de la fenêtre,
+  le profil du navigateur dédié est nettoyé des anciennes sessions/onglets (et
+  démarre sans restauration de session) et le chargement initial de la page
+  réessaie la connexion quelques fois avant d'afficher une erreur.
+
+OÙ SONT LES 3MF GÉNÉRÉS ET LES RÉGLAGES
+---------------------------------------
+- 3MF générés (Appliquer et découpe) : <dossier du fichier .AppImage>/saidas, à
+  côté de l'AppImage. Repli si ce dossier n'est pas inscriptible :
+  ~/Documents/PrintPilot-saidas, ~/PrintPilot-saidas ou dados/saidas.
+- Réglages, bobines, imprimantes, règles, calibrations, IA, historique (plans),
+  validations, journaux, sauvegardes et fichiers temporaires :
+  ~/.local/share/PrintPilot/dados (ou $XDG_DATA_HOME/PrintPilot/dados).
+- Profil de navigateur isolé (fenêtre de l'application) :
+  ~/.local/share/PrintPilot/navegador (ou dados/navegador en mode portable
+  explicite).
+- Le bouton « Ouvrir le dossier de sortie » dans Avancé > Données ouvre
+  directement le dossier des sorties ; le bouton « Ouvrir le dossier » du
+  résultat ouvre le dossier de ce 3MF.
+
+FICHIERS
+--------
+- PrintPilot-0.9.0-x86_64.AppImage — l'application.
+- PrintPilot-MCP — exécutable console pour le serveur MCP (fait partie de
+  l'application ; pas besoin de l'ouvrir à la main).
+- _internal_mcp/ — runtime de l'exécutable MCP ; il doit rester à côté.
+- plugin-dsh/ — copie du plugin pour DeepSeek Harness (sans moteur/données).
+- LEIA-ME-Linux.txt — ce fichier.
+
+Gardez l'AppImage, PrintPilot-MCP, _internal_mcp et (si vous utilisez DSH)
+plugin-dsh dans le même dossier. L'AppImage ne s'installe pas ; ni Python, ni
+PyInstaller, ni CAD, ni aucun installateur n'est nécessaire.
+
+Ouvrir : double-clic sur l'AppImage. Si le système n'a pas de navigateur système
+(Firefox/Chromium), installez-en un ; la fenêtre de l'application s'ouvre dans
+ce navigateur avec un profil isolé. Aucune configuration du navigateur n'est
+nécessaire.
+
+L'AppImage utilise le runtime type 2 actuel (FUSE3). Fedora Workstation/Nobara
+fournissent généralement fusermount3 ; si FUSE n'est pas disponible, ouvrez
+l'AppImage avec l'option d'extraction (par ex. exécuter avec
+--appimage-extract-and-run ou APPIMAGE_EXTRACT_AND_RUN=1). C'est une limite du
+format AppImage, pas de l'application. Les tests ont été faits sur Fedora 45
+WSL2, y compris la fenêtre réelle dans Chromium 159 sous Xvfb ; Nobara et
+Fedora physique n'ont pas été testés.
+
+PREMIÈRE OUVERTURE
+------------------
+L'assistant détecte les slicers pris en charge, les imprimantes aux profils
+officiels complets regroupées par marque et la buse habituelle et demande
+confirmation ; choisissez votre imprimante (modifiable plus tard dans Avancé >
+Machine). Anycubic garde la Kobra S1 Max Combo + ACE 2 Pro par défaut (buses
+0,25/0,4/0,6 mm) ; Bambu Lab apparaît quand Bambu Studio est installé (profils
+officiels lus sur l'ordinateur, sans redistribution ; buses 0,4/0,6 mm).
+Creality, Elegoo et Voron utilisent OrcaSlicer installé (0,4/0,6 mm) et Prusa
+utilise OrcaSlicer avec la MK4 en 0,4 mm ; ces marques ont PLA, PLA+ et PETG, et
+le PLA+ n'est proposé que lorsqu'un profil officiel compatible existe dans
+l'OrcaSlicer installé. Ensuite il demande matériau, marque et couleur de chaque
+emplacement (sélecteur de couleur). L'IA est facultative : choisissez un
+fournisseur cloud (avec clé) ou un LLM local (sans clé), indiquez le modèle (et
+l'URL en local) et cliquez Tester ; vous pouvez passer et n'utiliser que les
+règles. Sans clé, aucun appel réseau. Tout est modifiable ensuite dans Avancé.
+
+S'il existe des données d'anciennes versions (par exemple un dossier
+Preparar3MF ou des données à côté de l'ancienne AppImage), les emplacements,
+règles, calibrations, IA/coffre et l'historique existant sont importés sans
+toucher l'ancien dossier.
+
+USAGE QUOTIDIEN
+---------------
+Glissez le 3MF/STL dans la fenêtre ou cliquez pour choisir ; choisissez
+l'objectif ; Revue du résumé ; confirmez dans « Confirmer et ouvrir dans le
+slicer ». L'application crée le nouveau fichier, le valide (y compris une
+découpe de test locale si le slicer de la marque est installé) et n'ouvre la
+fenêtre de ce slicer que si la validation passe. Le bouton « Ouvrir le dossier »
+du résultat ouvre le dossier de sortie (par défaut le dossier saidas à côté de
+l'AppImage) ; dans Avancé > Données, le bouton « Ouvrir le dossier de sortie »
+ouvre le dossier général des sorties.
+
+Calibrations, règles, historique, détails, IA, connexions et Slicer sont dans
+Avancé. Les erreurs disent quoi faire.
+
+CALIBRATIONS
+------------
+Dans Avancé > Calibrations, vous pouvez enregistrer des valeurs mesurées par
+bobine ou une référence du profil officiel du slicer. Chaque champ technique —
+Température de buse, Température de la 1re couche, Flow ratio, Débit maximal
+(mm³/s), Pressure advance et Source / comment elle a été mesurée — a un bouton
+« ? » à côté du nom. L'aide s'ouvre au survol, au focus clavier ou au
+toucher/clic ; elle se ferme avec Échap ou un clic à l'extérieur. La Source est
+obligatoire et enregistre comment vous avez obtenu les valeurs. Utilisez les
+données de l'emballage/fiche du filament, du profil officiel du slicer ou des
+tests de calibration ; n'inventez pas de valeurs et n'enregistrez pas comme
+mesuré ce dont vous n'êtes pas sûr. L'application ne mesure pas les valeurs et
+ne modifie pas le slicer.
+
+Le bouton « Utiliser le profil officiel comme référence » lit les valeurs du
+profil officiel du slicer pour le matériau, la buse et l'imprimante choisis et
+remplit les champs. La calibration est marquée Référence officielle (ce n'est
+pas une mesure de cette bobine), avec un texte de confirmation propre. Si le
+profil officiel n'existe pas ou ne déclare pas tous les champs, le bouton
+n'invente rien et explique ce qui manque.
+
+Sous Linux, Slicer Next et Bambu Studio peuvent ne pas être installés/testés.
+Sans slicer, la validation structurelle passe mais il n'y a ni découpe de test
+ni ouverture ; Appliquer fonctionne et crée le nouveau fichier.
+
+SUPPORTS ET DÉCOUPE
+-------------------
+Après « Revue du résumé », le panneau « Supports et découpe du modèle » montre
+le volume d'impression du profil choisi, mesure le porte-à-faux (overhang) et
+estime le contact/volume de support, en comparant des orientations candidates.
+Si cela ne tient dans aucune orientation, il recommande de découper et propose
+un plan ; si cela tient mais que le porte-à-faux est excessif, il suggère de
+faire pivoter et/ou de découper. Ce sont des suggestions : confirmez toujours
+dans le slicer et testez physiquement.
+
+« Comparer les orientations et supports dans le slicer » découpe localement,
+via le CLI du slicer de la marque avec les profils officiels (lecture seule),
+des variantes comme sans supports, tree/organic et normal à 30°/45°, support
+uniquement sur le plateau et sans interface. Sans slicer installé, il n'y a ni
+comparaison réelle ni validation/découpe des parties, et « Ouvrir dans le
+slicer » reste bloqué. Le temps et la consommation sont aussi lus dans le
+G-code quand le slicer les écrit après le bloc de configuration (cas
+d'OrcaSlicer), en plus de l'en-tête.
+
+Pour découper, choisissez l'axe X/Y/Z et la position en mm par rapport à la
+boîte du modèle (le plan suggéré peut être utilisé d'un clic) ou indiquez une
+normale de plan (coupe oblique). Vous pouvez ajouter des coupes
+supplémentaires : elles s'appliquent en séquence à toutes les parties qu'elles
+traversent (par ex. X=10 et X=20 donnent 3 fragments ; X et Y donnent 4),
+jusqu'à 6 plans et 12 fragments, avec des connecteurs sur chaque nouvelle
+surface. Les connecteurs sont facultatifs et peuvent être tenon/trou (par
+défaut), queue d'aronde, assemblage en L, poches pour aimants ou logements
+borgnes pour vis/insert, avec des préréglages (tenon PLA/PETG, queue d'aronde
+8 mm, assemblage en L 4 mm, aimant Ø6×2 mm, insert M3). Par défaut : 2
+connecteurs, tenon Ø3,0 mm, jeu radial 0,20 mm (trou Ø3,4 mm) et profondeur
+3,0 mm. Si le connecteur traverse une paroi fine, la profondeur est ajustée ou
+le plan est bloqué. Aimants et vis utilisent des logements borgnes des deux
+côtés.
+
+« Planifier la découpe » ne fait qu'afficher l'aperçu des fragments (volumes,
+dimensions, étanchéité/manifold, rôles des connecteurs et jeux) et la séquence
+de plans. « Confirmer et appliquer la découpe » demande une confirmation
+explicite et crée un nouveau dossier sous saidas (à côté de l'AppImage, ou le
+repli sûr) avec chaque partie en STL et en 3MF simple de géométrie, un 3MF
+préparé par partie avec les profils officiels et la variante de support, et la
+validation/découpe réelle de chaque partie. « Ouvrir dans le slicer » n'est
+actif par partie qu'après cette validation et si le fichier n'a pas changé ;
+« Revalider les pièces » répète la validation.
+
+La découpe accepte STL, 3MF simple et 3MF peint/multicolore d'une seule pièce
+(peinture par triangle, G-code personnalisé par couche et autres membres
+préservés ; les nouvelles faces de coupe utilisent le matériau de base de
+l'objet et doivent être revues dans le slicer). Un 3MF composé/plusieurs
+objets, avec modificateurs/pièces négatives, plusieurs instances ou attributs
+par sommet est bloqué avec explication. Elle préserve l'échelle et l'orientation
+du modèle et ne modifie jamais l'original. Chaque coupe peut être alignée sur
+les axes ou oblique (normale 3D) et il y a jusqu'à 6 plans et 12 fragments par
+opération.
+
+Le panneau de découpe montre un aperçu 3D local (SVG isométrique) et des liens
+vers un rapport de préparation imprimable en HTML et PDF (paramètres, profils,
+plans de coupe, connecteurs, avertissements, hashes SHA-256, validation par
+partie et checklist). Les plans normaux ont le même rapport HTML/PDF.
+
+Le panneau Historique enregistre des préréglages de travail, cherche des plans
+(touche /), planifie en lot plusieurs fichiers chargés (propositions seulement ;
+n'applique ni n'imprime jamais), compare des plans côte à côte et permet de
+rejeter les suggestions de l'IA. La migration des données est versionnée
+(schéma 3) avec sauvegarde dans dados/backups/migracao/ et rollback confirmé.
+Appuyez sur ? hors d'un champ de texte pour voir les raccourcis. Le catalogue
+Orca peut être restreint avec PREPARAR3MF_ORCA_MODELOS_VALIDADOS ; une
+configuration invalide ferme le catalogue.
+
+L'ajustement des connecteurs, le retrait des supports et la résistance de
+l'assemblage dépendent de la buse, du filament, de la calibration et du
+matériau et exigent un test physique ; il n'y a aucune garantie. L'application
+n'imprime jamais et n'envoie rien à l'imprimante.
+
+IA ET CONFIDENTIALITÉ
+---------------------
+Cloud : OpenAI, Anthropic, Google Gemini, DeepSeek et OpenRouter ; tous exigent
+une clé. Sur OpenRouter, indiquez l'id du modèle au format fournisseur/modèle
+(par ex. openai/gpt-4o-mini). Le fournisseur public sans clé (Pollinations)
+n'est pas utilisé. LLM local (facultatif, sans clé) : Ollama, LM Studio,
+llama.cpp ou un autre serveur compatible OpenAI, avec URL et modèle dans Avancé
+> IA ou dans l'assistant. Seules les adresses localhost/loopback ou IP du
+réseau privé sont acceptées, sans noms de domaine (par ex. Ollama
+http://127.0.0.1:11434/v1 ; LM Studio http://127.0.0.1:1234/v1 ; llama.cpp
+http://127.0.0.1:8080/v1). Le résumé va à ce serveur et non à Internet ; la clé
+cloud enregistrée n'est jamais utilisée ni envoyée en local. Sans clé (cloud),
+règles seulement et aucun appel réseau. La clé est chiffrée dans le coffre
+local (machine-id + UID ; pas de trousseau graphique). L'IA reçoit seulement le
+résumé, jamais le fichier ni le chemin local, et ne reçoit ni clé ni
+calibrations. Les limites et calibrations acceptées prévalent toujours dans le
+code.
+
+MCP ET CONNEXIONS
+-----------------
+PrintPilot-MCP utilise le même moteur et le même dossier de données. Les outils
+et les confirmations dans la fenêtre fonctionnent comme sous Windows. La clé et
+les calibrations ne sont jamais renvoyées à l'assistant. Modifier les
+emplacements et Appliquer exigent une confirmation dans la fenêtre ;
+valider/ouvrir seulement après validation du même fichier. MCP ouvre la fenêtre
+si elle est fermée.
+
+DeepSeek Harness, Claude Code et Antigravity peuvent être connectés dans Avancé
+> Connexions, avec fichiers montrés, copie de sécurité et test. Sous Linux, la
+connexion DSH ne fonctionne que si DSH est installé dans cet environnement ;
+Claude Code et Antigravity n'étaient pas installés sur la machine de livraison.
+Le plugin DSH est dans plugin-dsh (ou dans le dossier ../plugin de la livraison)
+et n'a ni moteur ni données. Dans les paquets propres, plugin-dsh est un modèle
+portable sans chemins absolus ; Advanced > Connexions > Connecter/Reconnecter
+renseigne le chemin du MCP.
+
+CE QUI EST ÉCRIT EN DEHORS DU DOSSIER
+-------------------------------------
+Données, configuration, plans, validations, cache, fichiers temporaires,
+journaux, sauvegardes, demandes en attente et profil du navigateur restent par
+défaut dans ~/.local/share/PrintPilot/dados (ou
+$XDG_DATA_HOME/PrintPilot/dados) ; en mode portable explicite (fichier
+portatil.txt à côté du .AppImage) ils vont dans dados/ à côté de l'AppImage. Les
+3MF générés vont dans <dossier de l'AppImage>/saidas (ou le repli
+~/Documents/PrintPilot-saidas, ~/PrintPilot-saidas, dados/saidas). La variable
+APPIMAGE sert à trouver le dossier du programme ; le dossier de montage
+temporaire n'est jamais utilisé. En dehors de ces dossiers, seuls les fichiers
+de connexion que l'application montre et que vous autorisez sont modifiés
+(profil DSH, ~/.claude.json, ~/.gemini/config/mcp_config.json), avec sauvegarde
+dans backups/ligacoes. Slicer Next, Bambu Studio, OrcaSlicer et le navigateur
+ont leurs propres journaux ; PrintPilot n'écrit jamais dans les profils des
+slicers. Le runtime de l'AppImage peut monter /tmp/.mount_* ou extraire dans
+/tmp lorsqu'il est utilisé sans FUSE. La liste complète est dans Avancé >
+Données > « Ce qui est écrit en dehors de ce dossier » et dans estado.md.
+
+CE QUI N'EST JAMAIS MODIFIÉ
+---------------------------
+Original 3MF/STL, dossiers d'anciennes versions, profils Slicer Next / Bambu
+Studio / OrcaSlicer, géométrie, peinture et G-code personnalisé. Sans trimesh.
+post_process est retiré de la configuration finale. La calibration acceptée
+prévaut sur les règles et l'IA.
+
+CLICS À CONFIRMER DANS LE SLICER
+--------------------------------
+1. Imprimante sélectionnée (par défaut Anycubic Kobra S1 Max) et buse choisie.
+2. Plateau, processus et profil de filament officiels.
+3. Couleurs de chaque objet, support/couture et tour de purge.
+4. Pauses/changements de couleur et supports.
+5. Première couche.
+6. Découper et imprimer sont vos clics ; PrintPilot n'imprime jamais.
+
+EN CAS DE PROBLÈME AU DÉMARRAGE
+-------------------------------
+- La fenêtre s'ouvre dans le navigateur du système avec un profil isolé. Si la
+  première ouverture affiche une erreur de connexion, attendez quelques
+  secondes ou fermez et rouvrez ; l'erreur transitoire de première ouverture a
+  été corrigée par l'attente du serveur, le nettoyage des anciennes sessions du
+  profil et de nouvelles tentatives automatiques au démarrage de la page.
+- Si la fenêtre ne s'ouvre pas, la boîte montre l'adresse locale complète à
+  ouvrir dans le navigateur ; le serveur reste actif jusqu'à « Quitter ».
+- Le journal est dans ~/.local/share/PrintPilot/dados/logs/arranque.log (sans
+  jeton).
+
+LIMITES DE CETTE LIVRAISON
+--------------------------
+- La suite complète s'exécute en tests automatiques (sans slicer et avec le vrai
+  Anycubic Slicer Next 2.0.0.8 dans les 4 modules qui découpent). Elle inclut la
+  comparaison Orca lue après CONFIG_BLOCK_END, les coupes obliques/multiples,
+  les connecteurs et préréglages, le 3MF peint d'une seule pièce, l'aperçu/les
+  rapports, le lot, les préréglages, l'historique, la comparaison, la
+  migration/rollback, le catalogue Orca configurable et le rejet des suggestions
+  IA. Les tests qui ont besoin d'un slicer sautent sans slicer.
+- Le mode lot propose seulement des plans ; appliquer reste individuel, avec
+  confirmation explicite et SHA. La comparaison côte à côte compare
+  configuration/métadonnées, pas deux aperçus 3MF. L'aperçu est un SVG
+  isométrique statique et échantillonne les maillages de plus de 9000 triangles
+  par partie ; le PDF est minimal.
+- 3MF composé/plusieurs objets, modificateurs/pièces négatives, plusieurs
+  instances et attributs par sommet restent bloqués pour la découpe. Il n'y a
+  pas de paquets .deb/.rpm ni de mise à jour intégrée.
+- L'AppImage a été compilé/testé sur Fedora 45 WSL2, avec FUSE normal et une
+  fenêtre Chromium 159 sous Xvfb ; pas testé sur Nobara ni Fedora physique.
+  Slicer Next, Bambu Studio et OrcaSlicer sous Linux n'ont pas été exercés ;
+  sans slicer il n'y a que la validation structurelle.
+- Claude Code n'était pas installé sur la machine de livraison (connexion
+  prête, testée seulement avec une configuration isolée/simulée ; pas de vraie
+  session).
+- L'IA réelle (cloud ou LLM local) dépend de votre configuration ; les tests
+  automatiques utilisent des transports simulés. Il reste à valider avec une clé
+  valide et un vrai modèle local (Ollama/LM Studio/llama.cpp).
+- Outre la Kobra S1 Max, le catalogue propose les Anycubic aux profils officiels
+  complets dans Slicer Next. Les ajustements des règles et les anciennes
+  calibrations ont été pensés/mesurés pour la S1 Max ; confirmez température,
+  plateau et débit pour votre imprimante. L'ACE 2 Pro (multicolore) n'est
+  confirmé que sur la S1 Max Combo ; sur d'autres imprimantes, plusieurs
+  couleurs peuvent exiger des changements manuels.
+- L'acceptation visuelle humaine dans Slicer Next/Bambu Studio/OrcaSlicer reste
+  à faire. Le support Bambu a été validé localement sous Windows avec Bambu
+  Studio 02.09.02.65 (A1, buse 0,4 mm, STL et échantillon 3MF multicolore) via
+  CLI ; la fenêtre Bambu Studio, l'AMS et le multicolore physique restent à
+  confirmer. Les buses Bambu 0,2/0,8 mm ne sont pas proposées dans cette
+  version.
+- Le support Orca a été validé localement sous Windows avec OrcaSlicer 2.5.5
+  (Creality K2 Plus, Elegoo Centauri Carbon et Voron 2.4 350 en 0,4/0,6 mm ;
+  Prusa MK4 en 0,4 mm) via CLI. Le catalogue se limite aux modèles validés ; la
+  Prusa 0,6 mm n'est pas proposée. Le PLA+ a été activé dans la planification
+  de ces marques avec un profil officiel PLA+ compatible de l'OrcaSlicer
+  installé et reste bloqué s'il n'existe pas. La fenêtre OrcaSlicer,
+  l'impression physique et le comportement CFS/MMU/multicolore restent à
+  valider.
+- Le navigateur est un composant du système ; l'installateur n'en apporte aucun.
+- Les nouveautés de la 0.9.0 et de la 0.8.0 (types de pièces et recettes
+  éducatives, ajustements seulement sur la S1 Max, blocage de processus entre
+  familles de slicers, suggestion de type, note assainie pour l'IA, bouton
+  « Voir les profils du slicer » et PLA+ dans OrcaSlicer) conservent les
+  protections de sécurité et ont été validées en tests automatiques ;
+  l'acceptation visuelle et physique est la vôtre.
+- Dans Avancé > Bobines et emplacements, le bouton « Lire les couleurs du
+  slicer » lit les couleurs du slicer installé pour la machine et la buse
+  choisies et ne remplit que le brouillon : la lecture est manuelle et n'est
+  enregistrée qu'après « Enregistrer les emplacements ». Rien n'est écrit dans
+  le slicer. sessao.json ne garde que le jeton de découverte ; le jeton de
+  confirmation reste en mémoire/cookie. La sauvegarde/rollback de la migration
+  inclut une copie protégée d'un coffre existant sans exposer son contenu.
+- L'ouverture du premier 3MF préparé sur les plateaux 2+ doit toujours être
+  confirmée dans le slicer : le positionnement dans la zone utile de chaque
+  plateau a été validé par rapport à la vraie grille OrcaSlicer/Bambu (pas
+  plateau × 1,2) et sur le vrai 3MF du char.
+
+Version 0.9.0 — voir HANDOFF.md et estado.md pour les preuves et les tests.
+
+
+================================================================================
+4. NOTAS DE VERSÃO E FICHEIROS / VERSION AND FILES / VERSION ET FICHIERS
+================================================================================
+
+- Ficheiro este: LEIA-ME-Linux.txt (pacote Linux). No pacote Windows:
+  LEIA-ME.txt.
+- Versão 0.9.0. Fonte canónica: portatil\fonte (dev). Pacotes: Windows ZIP e
+  Linux AppImage/tar.gz.
+- Ficheiros Linux: PrintPilot-0.9.0-x86_64.AppImage, PrintPilot-MCP,
+  _internal_mcp/, plugin-dsh/, LEIA-ME-Linux.txt.
+- Ficheiros Windows: PrintPilot.exe, PrintPilot-MCP.exe, _internal/,
+  _internal_mcp/, plugin-dsh/, LEIA-ME.txt.
+- Nenhum pacote inclui dados do utilizador, chaves, logs, perfis Orca/Bambu nem
+  ficheiros .opc.
+- Referências de sessão/testes: HANDOFF.md, estado.md.
+- This file: Linux package. Windows package: LEIA-ME.txt. No user data, keys,
+  logs, Orca/Bambu profiles or .opc files are included in the packages.
+- Ce fichier : paquet Linux. Paquet Windows : LEIA-ME.txt. Aucune donnée
+  utilisateur, clé, journal, profil Orca/Bambu ni fichier .opc dans les paquets.

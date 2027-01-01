@@ -176,7 +176,7 @@ EXPLICACOES_GENERICAS = {
         "compromisso": "Confirma no slicer que o perfil, o bico e o material correspondem à tua máquina.",
     },
     "regra_receita": {
-        "porque": "Este valor vem de uma regra determinística do Preparar 3MF, pensada para este objetivo.",
+        "porque": "Este valor vem de uma regra determinística do PrintPilot, pensada para este objetivo.",
         "compromisso": "É uma proposta para testar; confirma no slicer e ajusta com calibração se for preciso.",
     },
     "calibracao_bobina": {
@@ -305,7 +305,7 @@ def explicacao_para(chave: str, rotulo: str, de, para, origem: str, motivo: str 
 
 def explicacao_aviso(codigo: str) -> dict:
     return dict(AVISOS_EXPLICACOES.get(str(codigo or ""), {
-        "o_que": "Aviso do Preparar 3MF.",
+        "o_que": "Aviso do PrintPilot.",
         "porque": "Foi encontrada uma situação que deves confirmar no slicer.",
         "compromisso": "Revê o aviso e o diff antes de imprimir.",
     }))

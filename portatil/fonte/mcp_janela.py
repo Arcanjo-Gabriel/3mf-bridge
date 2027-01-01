@@ -1,4 +1,4 @@
-"""Acordar a janela do Preparar 3MF para confirmações pedidas pelo MCP.
+"""Acordar a janela do PrintPilot para confirmações pedidas pelo MCP.
 
 O MCP nunca confirma nem aplica nada sozinho: escreve o pedido em
 ``dados/pendentes`` e precisa da janela aberta para o utilizador decidir. Este
@@ -26,14 +26,14 @@ from pathlib import Path
 from motor.caminhos import dados_dir
 from servidor import sessao
 
-MSG_APP_INDISPONIVEL = "Abre o Preparar 3MF e tenta outra vez."
+MSG_APP_INDISPONIVEL = "Abre o PrintPilot e tenta outra vez."
 _RAIZ = Path(__file__).resolve().parent
 
 
 def _appimage_irmaos(pasta: Path) -> list[Path]:
     out: list[Path] = []
     try:
-        for p in sorted(pasta.glob("Preparar3MF-*.AppImage")):
+        for p in sorted(pasta.glob("PrintPilot-*.AppImage")):
             if p.is_file() and p not in out:
                 out.append(p)
     except OSError:
@@ -61,9 +61,9 @@ def _candidatos_app() -> list[Path]:
             pass
     for base in bases:
         if os.name == "nt":
-            candidatos.append(base / "Preparar3MF.exe")
+            candidatos.append(base / "PrintPilot.exe")
         else:
-            candidatos.append(base / "Preparar3MF")
+            candidatos.append(base / "PrintPilot")
             candidatos.extend(_appimage_irmaos(base))
     # Nunca tentar iniciar o próprio executável MCP.
     out: list[Path] = []
@@ -158,7 +158,7 @@ def acordar_app(timeout_s: float = 60.0, reabrir_timeout_s: float = 30.0) -> dic
                     "mensagem": MSG_APP_INDISPONIVEL}
         if _sessao_pronta():
             return {"ok": True, "reaberta": True, "estado": "reaberta",
-                    "mensagem": "Janela do Preparar 3MF reaberta para a confirmação."}
+                    "mensagem": "Janela do PrintPilot reaberta para a confirmação."}
         # A sessão antiga caiu; continua à espera de uma nova.
 
     # Sem sessão viva: esperar que a app arranque e registe a sessão local.
@@ -166,7 +166,7 @@ def acordar_app(timeout_s: float = 60.0, reabrir_timeout_s: float = 30.0) -> dic
     limite = inicio + max(1.0, float(timeout_s))
     while time.monotonic() < limite:
         if _sessao_pronta():
-            return {"ok": True, "reaberta": False, "mensagem": "Preparar 3MF aberto para a confirmação."}
+            return {"ok": True, "reaberta": False, "mensagem": "PrintPilot aberto para a confirmação."}
         try:
             codigo = proc.poll()
         except Exception:
@@ -174,7 +174,7 @@ def acordar_app(timeout_s: float = 60.0, reabrir_timeout_s: float = 30.0) -> dic
         if codigo is not None and codigo != 0:
             if _sessao_pronta():
                 return {"ok": True, "reaberta": False, "estado": "aberta",
-                        "mensagem": "Preparar 3MF aberto para a confirmação."}
+                        "mensagem": "PrintPilot aberto para a confirmação."}
             return {"ok": False, "estado": "arranque-falhou",
                     "motivo": f"o processo terminou com código {codigo}",
                     "mensagem": MSG_APP_INDISPONIVEL}

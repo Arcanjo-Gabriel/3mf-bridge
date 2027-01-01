@@ -30,7 +30,7 @@ from motor.calibracoes import (
     valores_perfil_oficial,
 )
 from motor.impressoras import base_slicer, listar_disponiveis, marcas_disponiveis
-from motor.caminhos import dados_base_dir, dados_dir
+from motor.caminhos import dados_base_dir, dados_dir, dentro_das_saidas, saidas_dir, saidas_legado_dir
 from motor.comparacao import comparar_plano
 from motor.cores import normalizar_cor
 from motor.erros import ErroPreparacao
@@ -416,6 +416,7 @@ def estado() -> dict:
     slicer_actual = slicers.get(cfg_assistente.get("marca_id")) or slicer_padrao
     return {
         "versao": VERSAO, "dados_dir": str(dados_dir()), "dados_base_dir": str(dados_base_dir()),
+        "saidas_dir": str(saidas_dir()), "saidas_legado_dir": str(saidas_legado_dir()),
         "programa_dir": str(app_dir()), "cache_dir": str(cache_dir()), "tmp_dir": str(temp_dir()),
         "logs_dir": str(logs_dir()), "backups_dir": str(backups_dir()),
         "appimage": bool(os.environ.get("APPIMAGE")),
@@ -494,11 +495,30 @@ def abrir_pasta_api(dados: dict) -> dict:
     tipo = str(dados.get("tipo") or "dados")
     if tipo == "saida":
         return escritas.abrir_pasta_saida(str(dados.get("plano_id") or ""))
+    if tipo == "saidas":
+        return escritas.abrir_pasta_saidas()
     if tipo == "dados":
         return escritas.abrir_pasta_dados()
     if tipo == "backups":
         p = backups_dir()
         p.mkdir(parents=True, exist_ok=True)
+        return escritas.abrir_no_explorador(p)
+    if tipo == "diagnostico":
+        # 0.9.0 Fase 2: abre a pasta onde o diagnóstico foi gravado (a pasta
+        # indicada pelo servidor, nunca um caminho arbitrário do cliente).
+        pasta = str(dados.get("pasta") or "").strip()
+        if not pasta:
+            raise ErroPreparacao("pasta-invalida", "Indica a pasta do diagnóstico.")
+        p = Path(pasta).expanduser().resolve()
+        if not p.is_dir():
+            raise ErroPreparacao("pasta-inexistente", "Não encontrei a pasta do diagnóstico.")
+        # Só abre pastas onde exista um diagnóstico PrintPilot (ou a pasta de
+        # Transferências/Documentos do utilizador): nunca um caminho arbitrário.
+        casa = Path.home().resolve()
+        permitidas = {(casa / "Downloads").resolve(), (casa / "Documents").resolve()}
+        tem_diag = any(p.glob("PrintPilot-diagnostico-*.txt"))
+        if p not in permitidas and not tem_diag:
+            raise ErroPreparacao("pasta-invalida", "A pasta indicada não é uma pasta de diagnóstico.")
         return escritas.abrir_no_explorador(p)
     raise ErroPreparacao("pasta-invalida", "Tipo de pasta desconhecido.")
 
@@ -1110,9 +1130,10 @@ def propor_trabalho(tid: str, bico: str, objetivo: str, usar_ia: bool = True,
     return pub
 
 
-def aplicar_plano(pid: str, confirmado: bool, sha256_plano: str, correcoes=None, remocoes=None) -> dict:
+def aplicar_plano(pid: str, confirmado: bool, sha256_plano: str, correcoes=None, remocoes=None,
+                  operacoes=None, reorganizar=None) -> dict:
     with bloquear(f"plano:{_caminho_plano(pid).resolve()}", timeout=120.0, descricao="aplicação do plano"):
-        return _aplicar_plano_sem_lock(pid, confirmado, sha256_plano, correcoes, remocoes)
+        return _aplicar_plano_sem_lock(pid, confirmado, sha256_plano, correcoes, remocoes, operacoes, reorganizar)
 
 
 def _anotar_remocao_gcode_no_diff(plano: dict, remocoes: dict, info: dict | None) -> None:
@@ -1191,7 +1212,77 @@ def _anotar_correcoes_no_diff(plano: dict, correcoes: dict, info: dict | None) -
     }
 
 
-def _aplicar_plano_sem_lock(pid: str, confirmado: bool, sha256_plano: str, correcoes=None, remocoes=None) -> dict:
+def _anotar_malhas_no_diff(plano: dict, operacoes: dict, reorganizar: bool, info: dict | None) -> None:
+    """Regista reparação, simplificação e reorganização no resumo «o que muda»."""
+    info = info if isinstance(info, dict) else {}
+    diff = plano.setdefault("diff", {})
+    alt = diff.setdefault("alteracoes", [])
+    existentes = {item.get("chave") for item in alt if isinstance(item, dict)}
+    malha = info.get("malha") if isinstance(info.get("malha"), dict) else {}
+    r_rep = malha.get("reparacao") if isinstance(malha.get("reparacao"), dict) else {}
+    if operacoes.get("reparar"):
+        if "malha_reparacao" not in existentes:
+            antes = malha.get("antes") or {}
+            depois = malha.get("depois") or {}
+            if r_rep.get("limpa"):
+                de_txt, para_txt = "malha já limpa", "sem alteração (reparação não necessária)"
+            else:
+                de_txt = f"{antes.get('triangulos', '?')} triângulos, {antes.get('vertices', '?')} vértices"
+                para_txt = f"{depois.get('triangulos', '?')} triângulos, {depois.get('vertices', '?')} vértices"
+            alt.append({
+                "chave": "malha_reparacao", "rotulo": "Reparação geométrica da malha", "de": de_txt, "para": para_txt,
+                "unidade": "", "motivo": "Reparação opcional pedida na revisão: faces degeneradas, orientação e furos simples corrigidos só na cópia nova.",
+                "origem": "correcao_opcional",
+                "explicacao": {
+                    "o_que": "A malha da cópia nova foi limpa: faces degeneradas/duplicadas removidas, orientação corrigida e furos simples fechados.",
+                    "porque": "A malha original tinha problemas que podiam gerar uma peça inválida ou falhas no fatiamento.",
+                    "compromisso": "O ficheiro original nunca é alterado; confirma a peça no slicer antes de imprimir.",
+                },
+            })
+    if operacoes.get("simplificar"):
+        if "malha_simplificacao" not in existentes:
+            antes = malha.get("antes") or {}
+            depois = malha.get("depois") or {}
+            nivel = str(operacoes.get("simplificar"))
+            r_s = malha.get("simplificacao") if isinstance(malha.get("simplificacao"), dict) else {}
+            alt.append({
+                "chave": "malha_simplificacao", "rotulo": f"Simplificação da malha (nível {nivel})",
+                "de": f"{antes.get('triangulos', '?')} triângulos" if antes else "geometria original",
+                "para": f"{depois.get('triangulos', '?')} triângulos" if depois else "geometria simplificada",
+                "unidade": "", "motivo": "Simplificação opcional pedida na revisão: menos triângulos mantendo a forma e o volume; só na cópia nova.",
+                "origem": "correcao_opcional",
+                "explicacao": {
+                    "o_que": "A malha da cópia nova foi simplificada por colapso de arestas com erro quadrático (QEM).",
+                    "porque": "Reduzir o número de triângulos torna o ficheiro mais leve e mais rápido de fatiar.",
+                    "compromisso": ("O volume ficou próximo do original" + (f" ({r_s.get('volume_ratio')})" if r_s.get("volume_ratio") is not None else "") + ". O original não foi alterado; verifica o detalhe no slicer."),
+                },
+            })
+    if reorganizar:
+        r_org = info.get("reorganizacao") if isinstance(info.get("reorganizacao"), dict) else {}
+        if "tabuleiros_reorganizados" not in existentes:
+            total = r_org.get("total_tabuleiros")
+            cores = r_org.get("cores_distintas")
+            alt.append({
+                "chave": "tabuleiros_reorganizados", "rotulo": "Tabuleiros reorganizados por cor",
+                "de": "disposição original", "para": f"{total} tabuleiro(s), {cores} cor(es)",
+                "unidade": "", "motivo": "Reorganização opcional pedida na revisão: objetos agrupados por cor em tabuleiros separados.",
+                "origem": "correcao_opcional",
+                "explicacao": {
+                    "o_que": "As peças foram agrupadas por cor (índice de extrusor) em tabuleiros próprios, dentro da mesa da impressora.",
+                    "porque": "Separar as cores em tabuleiros evita trocas de filamento dentro da mesma placa.",
+                    "compromisso": "A disposição original fica intacta no ficheiro de origem; confirma os tabuleiros no slicer.",
+                },
+            })
+    diff["contagem"] = {
+        "alteradas": len(alt),
+        "adicionadas": len(diff.get("adicionadas") or []),
+        "removidas": len(diff.get("removidas") or []),
+        "mantidas": len(diff.get("mantidas") or []),
+    }
+
+
+def _aplicar_plano_sem_lock(pid: str, confirmado: bool, sha256_plano: str, correcoes=None, remocoes=None,
+                            operacoes=None, reorganizar=None) -> dict:
     plano = carregar_plano(pid)
     p = _caminho_plano(pid)
     if plano.get("aplicado_em"):
@@ -1202,16 +1293,24 @@ def _aplicar_plano_sem_lock(pid: str, confirmado: bool, sha256_plano: str, corre
     if sha256_plano != sha_atual:
         raise ErroPreparacao("confirmacao-desatualizada", "O plano mudou depois de ter sido mostrado. Atualiza e revê antes de aplicar; nada foi alterado.")
     run = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
-    saida_dir = (dados_dir() / "saidas" / pid / run).resolve()
+    saida_dir = (saidas_dir() / pid / run).resolve()
     from motor.ajustes_geometria import normalizar_correcoes
     from motor.gcode_estrangeiro import normalizar_remocoes
+    from motor.malhas_avancado import normalizar_operacoes, normalizar_reorganizacao
     correcoes_norm = normalizar_correcoes(correcoes, plano.get("cabimento"))
     remocoes_norm = normalizar_remocoes(remocoes, plano.get("gcode_estrangeiro"))
+    previa_malha = plano.get("malhas_avancado") if isinstance(plano.get("malhas_avancado"), dict) else {}
+    operacoes_norm = normalizar_operacoes(operacoes, previa_malha)
+    reorganizar_norm = normalizar_reorganizacao(reorganizar, previa_malha).get("reorganizar") is True
     confirmacao = {"aplicar": True, "plano_id": pid, "sha256_plano": sha_atual}
     if any(correcoes_norm.values()):
         confirmacao["correcoes"] = dict(correcoes_norm)
     if any(remocoes_norm.values()):
         confirmacao["remocoes"] = dict(remocoes_norm)
+    if any(operacoes_norm.get(k) for k in ("reparar", "simplificar")):
+        confirmacao["operacoes"] = dict(operacoes_norm)
+    if reorganizar_norm:
+        confirmacao["reorganizar"] = True
     res = aplicar(str(p), str(saida_dir), confirmacao=confirmacao)
     # Guardar cópia do plano confirmado na pasta de saída (sem _interno).
     try:
@@ -1251,6 +1350,15 @@ def _aplicar_plano_sem_lock(pid: str, confirmado: bool, sha256_plano: str, corre
             if isinstance(res.get("membros_protegidos"), list):
                 plano.setdefault("_interno", {})["membros_protegidos"] = res["membros_protegidos"]
             _anotar_remocao_gcode_no_diff(plano, remocoes_norm, res.get("remocoes_gcode"))
+        if any(operacoes_norm.get(k) for k in ("reparar", "simplificar")) or reorganizar_norm:
+            info_m = res.get("malhas_avancado") if isinstance(res.get("malhas_avancado"), dict) else {}
+            plano["malhas_avancado_aplicadas"] = {
+                "operacoes": dict(operacoes_norm), "reorganizar": reorganizar_norm,
+                "resultado": info_m,
+            }
+            if isinstance(res.get("membros_protegidos"), list):
+                plano.setdefault("_interno", {})["membros_protegidos"] = res["membros_protegidos"]
+            _anotar_malhas_no_diff(plano, operacoes_norm, reorganizar_norm, info_m)
         for k in ("validacao", "validado_em", "aberto_em"):
             plano.pop(k, None)
         p, _ = salvar_plano(plano)
@@ -1275,7 +1383,8 @@ def _validar_plano_sem_lock(pid: str) -> dict:
         raise ErroPreparacao("nao-aplicado", "Aplica primeiro o plano; ainda não há um ficheiro preparado para validar.")
     try:
         saida_dir = Path(saida).expanduser().resolve()
-        saida_dir.relative_to((dados_dir() / "saidas").resolve())
+        if not dentro_das_saidas(saida_dir):
+            raise ValueError("fora das saídas")
     except (OSError, ValueError) as e:
         raise ErroPreparacao(
             "saida-fora-das-saidas",

@@ -65,7 +65,7 @@ class PerfilComFallback(_Base):
         p = navegador._perfil("edge")
         self.assertTrue(p.is_dir())
         self.assertNotEqual(p.resolve(), alvo.resolve())
-        self.assertIn("Preparar3MF-navegador-", str(p))
+        self.assertIn("PrintPilot-navegador-", str(p))
 
     def test_perfil_falha_total_levanta_permissionerror(self):
         with patch.object(navegador, "navegador_dir", side_effect=PermissionError("negado")), \
@@ -95,7 +95,7 @@ class FallbackBrowserDoSistema(_Base):
         self.assertTrue(sistema.called)
         # segunda tentativa com perfil temporário novo
         self.assertGreaterEqual(len(chamadas), 1)
-        self.assertIn("Preparar3MF-navegador-", chamadas[-1])
+        self.assertIn("PrintPilot-navegador-", chamadas[-1])
 
     def test_sistema_por_omissao_windows_usa_startfile(self):
         with patch.object(navegador, "_WIN", True), \
@@ -159,7 +159,7 @@ class MensagemDeArranque(unittest.TestCase):
             msg = principal._mensagem_janela_nao_aberta(self.URL, "PermissionError", idi, True)
             self.assertIn(self.URL, msg)
             self.assertIn(trecho, msg)
-            self.assertIn("Preparar3MF.exe", msg)
+            self.assertIn("PrintPilot.exe", msg)
         # Em integridade normal (ou Medium) a nota não aparece.
         normal = principal._mensagem_janela_nao_aberta(self.URL, "erro", "pt", False)
         self.assertNotIn("extrai o ZIP", normal)
@@ -280,9 +280,9 @@ class CaminhosLinux(unittest.TestCase):
             e, n, pp = self._com_posix(base, xdg=str(base / "xdg"))
             with e, n, pp, patch.object(caminhos, "app_dir", return_value=base / "app"), \
                     patch.object(caminhos, "_pasta_gravavel",
-                                 side_effect=lambda p: "Preparar3MF" in str(p)):
+                                 side_effect=lambda p: "PrintPilot" in str(p)):
                 alvo = caminhos.dados_dir()
-                self.assertEqual(alvo.resolve(), (base / "xdg" / "Preparar3MF" / "dados").resolve())
+                self.assertEqual(alvo.resolve(), (base / "xdg" / "PrintPilot" / "dados").resolve())
                 self.assertEqual(caminhos.navegador_dir().resolve(), (alvo / "navegador").resolve())
 
     def test_linux_home_quando_nao_ha_xdg(self):
@@ -293,11 +293,12 @@ class CaminhosLinux(unittest.TestCase):
             with e, n, pp, patch.object(caminhos, "app_dir", return_value=base / "app"), \
                     patch.object(self._PathNativo, "home", staticmethod(lambda: base / "home")), \
                     patch.object(caminhos, "_pasta_gravavel",
-                                 side_effect=lambda p: "Preparar3MF" in str(p)):
+                                 side_effect=lambda p: "PrintPilot" in str(p)):
                 alvo = caminhos.dados_dir()
-                self.assertEqual(alvo.resolve(), (base / "home" / ".local" / "share" / "Preparar3MF" / "dados").resolve())
+                self.assertEqual(alvo.resolve(), (base / "home" / ".local" / "share" / "PrintPilot" / "dados").resolve())
 
-    def test_linux_dados_ao_lado_quando_gravavel(self):
+    def test_linux_por_omissao_usa_xdg_mesmo_com_pasta_gravavel(self):
+        # 0.9.0 Fase 2: por omissão os dados ficam na pasta do utilizador.
         from motor import caminhos
         import types
         caminhos._RESOLVIDO.clear()
@@ -311,7 +312,24 @@ class CaminhosLinux(unittest.TestCase):
                     patch.object(caminhos, "Path", self._PathNativo), \
                     patch.object(caminhos, "app_dir", return_value=app), \
                     patch.object(caminhos, "_pasta_gravavel", side_effect=lambda p: True):
-                self.assertEqual(caminhos.dados_dir(), app / "dados")
+                self.assertEqual(caminhos.dados_dir().resolve(), (base / "xdg" / "PrintPilot" / "dados").resolve())
+
+    def test_linux_portatil_explicito_usa_pasta_ao_lado(self):
+        from motor import caminhos
+        import types
+        caminhos._RESOLVIDO.clear()
+        with tempfile.TemporaryDirectory(prefix="p3mf-linux4-") as d:
+            base = Path(d)
+            app = base / "app"
+            app.mkdir()
+            (app / "portatil.txt").write_text("modo portátil\n", encoding="utf-8")
+            with patch.dict(os.environ, {"PREPARAR3MF_DADOS": "", "DSH_3MF_DADOS": "",
+                                         "XDG_DATA_HOME": str(base / "xdg")}), \
+                    patch.object(caminhos, "os", types.SimpleNamespace(name="posix", environ=os.environ, getpid=os.getpid)), \
+                    patch.object(caminhos, "Path", self._PathNativo), \
+                    patch.object(caminhos, "app_dir", return_value=app), \
+                    patch.object(caminhos, "_pasta_gravavel", side_effect=lambda p: True):
+                self.assertEqual(caminhos.dados_dir().resolve(), (app / "dados").resolve())
 
 
 if __name__ == "__main__":

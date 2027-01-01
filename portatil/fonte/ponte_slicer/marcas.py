@@ -1,4 +1,4 @@
-"""Registo das marcas/slicers suportados pelo Preparar 3MF.
+"""Registo das marcas/slicers suportados pelo PrintPilot.
 
 Cada marca indica o slicer que a representa, onde procurar o executável e os
 perfis oficiais instalados localmente, e que materiais/bicos são suportados.

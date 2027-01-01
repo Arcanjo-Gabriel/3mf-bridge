@@ -195,7 +195,7 @@ class _PaginaPDF:
         self.y = altura - 52.0
         self.margem = 46.0
         self.numero = 0
-        self.rodape = "Preparar 3MF — relatório de preparação. Nunca imprime nem envia para a impressora."
+        self.rodape = "PrintPilot — relatório de preparação. Nunca imprime nem envia para a impressora."
 
     def texto(self, texto: str, tamanho: float = 10.0, negrito: bool = False,
               cor=(0.1, 0.1, 0.1), espaco_antes: float = 0.0, x: float | None = None,
@@ -311,7 +311,7 @@ def pdf_relatorio(ctx: dict, preview: dict | None = None) -> bytes:
     pg0 = paginas[0]
     pg0.texto(ctx.get("titulo") or "Relatório de preparação", 18.0, True, (0.12, 0.24, 0.42))
     pg0.texto(ctx.get("subtitulo") or "", 10.0, False, (0.35, 0.37, 0.4))
-    pg0.texto(f"Gerado em {ctx.get('gerado_em') or ''} · Preparar 3MF {ctx.get('versao_app') or ''}", 8.5, False, (0.4, 0.42, 0.45))
+    pg0.texto(f"Gerado em {ctx.get('gerado_em') or ''} · PrintPilot {ctx.get('versao_app') or ''}", 8.5, False, (0.4, 0.42, 0.45))
     pg0.regra()
 
     def secao(titulo, linhas, tamanho=9.5):
@@ -610,7 +610,7 @@ def html_relatorio(ctx: dict, preview: dict | None = None) -> str:
         "<div class='no-print'><button onclick='window.print()'>Imprimir / Guardar como PDF</button></div>",
         "<div class='folha'>",
         f"<h1>{_esc_html(ctx.get('titulo') or 'Relatório de preparação')}</h1>",
-        f"<div class='sub'>{_esc_html(ctx.get('subtitulo') or '')} · Gerado em {_esc_html(ctx.get('gerado_em') or '')} · Preparar 3MF {_esc_html(ctx.get('versao_app') or '')}</div>",
+        f"<div class='sub'>{_esc_html(ctx.get('subtitulo') or '')} · Gerado em {_esc_html(ctx.get('gerado_em') or '')} · PrintPilot {_esc_html(ctx.get('versao_app') or '')}</div>",
         "<h2>Identificação</h2><table>", linhas_tabela(ctx.get("identificacao")), "</table>",
         "<h2>Parâmetros</h2><table>", linhas_tabela(ctx.get("parametros")), "</table>",
         "<h2>Perfis</h2><table>", linhas_tabela(ctx.get("perfis")), "</table>",

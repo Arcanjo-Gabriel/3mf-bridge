@@ -1,8 +1,8 @@
-# Contributing to Preparar 3MF
+# Contributing to PrintPilot
 
 **English** | [Português](CONTRIBUTING.pt.md)
 
-Thanks for taking the time to improve Preparar 3MF. Bug reports, documentation
+Thanks for taking the time to improve PrintPilot. Bug reports, documentation
 fixes, tests, translations and focused code changes are all welcome.
 
 English is the canonical language for issues, pull requests, documentation and
@@ -22,7 +22,7 @@ translate or align them before merging.
 ## Development setup
 
 Requirements: Python 3.12+, Node.js 20+ (only for the JavaScript syntax check),
-Anycubic Slicer Next 2.0.0.7 for the Anycubic integration tests, Bambu Studio
+Anycubic Slicer Next 2.0.0.8 for the Anycubic integration tests, Bambu Studio
 02.09.02.65 (optional) for the Bambu integration tests, and optionally a C
 compiler/toolchain only if your platform needs one for wheels.
 
@@ -155,7 +155,7 @@ The project follows a pragmatic semantic versioning approach. Describe
 user-visible features and fixes in the pull request; maintainers update the
 English release notes (with an optional Portuguese section at the end), keep
 asset names and SHA-256 hashes exact, and rebuild the Windows and Linux packages
-on a machine with Anycubic Slicer Next 2.0.0.7 (and, for the Bambu validation,
+on a machine with Anycubic Slicer Next 2.0.0.8 (and, for the Bambu validation,
 Bambu Studio 02.09.02.65).
 
 By contributing, you agree that your contribution is licensed under the GNU

@@ -1,12 +1,14 @@
-# Preparar 3MF Portable — DeepSeek Harness connection
+# PrintPilot Portable — DeepSeek Harness connection
 
 **English** | [Português](README.pt.md)
 
 This bundle **has no engine or data of its own**. It is only a `stdio` MCP
-connection to the portable version's `Preparar3MF-MCP` executable. The engine
-still comes from the portable program's `Preparar3MF-MCP` executable and
+connection to the portable version's `PrintPilot-MCP` executable. The engine
+still comes from the portable program's `PrintPilot-MCP` executable and
 `_internal_mcp/` runtime; slots, rules, calibrations and plans live in the
-`dados` folder next to the portable program.
+user data folder (`%LOCALAPPDATA%\PrintPilot\dados` on Windows,
+`~/.local/share/PrintPilot/dados` on Linux by default; the `dados` folder next
+to the program only with an explicit `portatil.txt`).
 
 ## What it adds
 
@@ -14,10 +16,10 @@ Eight tools with the `mcp__preparar3mf__` prefix:
 
 - `estado` — version, detected slicer, printer/nozzle, slots and whether AI is configured.
 - `propor_slots` — slot configuration suggestions, without saving.
-- `alterar_slots` — proposes changes; they are saved only after you confirm in the Preparar 3MF window.
+- `alterar_slots` — proposes changes; they are saved only after you confirm in the PrintPilot window.
 - `analisar` — analyses a local 3MF/STL without sending the file to AI.
 - `propor_definicoes` — uses the same engine, rules, configured AI and accepted calibrations; returns current → proposed → reason.
-- `aplicar` — creates a new file; only after you confirm in the Preparar 3MF window.
+- `aplicar` — creates a new file; only after you confirm in the PrintPilot window.
 - `validar` — validates structurally and test-slices the prepared file with the brand's slicer (Anycubic Slicer Next, Bambu Studio or OrcaSlicer).
 - `abrir` — opens the matching slicer window only after the same file has passed validation; it never slices or prints when opening.
 
@@ -48,7 +50,7 @@ Anycubic Slicer Next, Bambu Studio or OrcaSlicer profiles.
 
 ## Requirements
 
-- Preparar 3MF portable 0.8.1 with the `Preparar3MF-MCP` executable next to it.
+- PrintPilot portable 0.9.0 with the `PrintPilot-MCP` executable next to it.
 - DeepSeek Harness 0.4.0-rc.1 (or compatible with `^0.4.0-rc.1`), `cad3d` profile.
 
 ## Testing

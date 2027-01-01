@@ -62,10 +62,10 @@ class ArranqueEGravacao(unittest.TestCase):
                     patch.dict(os.environ, {"LOCALAPPDATA": la,
                                             "PREPARAR3MF_DADOS": "", "DSH_3MF_DADOS": ""}):
                 p = caminhos.navegador_dir()
-                esperado = Path(la) / "Preparar3MF" / "navegador"
+                esperado = Path(la) / "PrintPilot" / "navegador"
                 self.assertEqual(Path(os.path.normcase(str(p))), Path(os.path.normcase(str(esperado))))
-                self.assertIn("Preparar3MF", str(p))
-                self.assertTrue(str(p).lower().endswith(os.path.join("Preparar3MF", "navegador").lower()))
+                self.assertIn("PrintPilot", str(p))
+                self.assertTrue(str(p).lower().endswith(os.path.join("PrintPilot", "navegador").lower()))
 
     def test_dados_com_env_explicito_mantem_se_a_dados_do_programa(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-local2-") as la, \
@@ -76,27 +76,48 @@ class ArranqueEGravacao(unittest.TestCase):
                 self.assertEqual(caminhos.navegador_dir(),
                                  (Path(dados) / "navegador").resolve())
 
-    def test_dados_usa_localappdata_quando_pasta_do_programa_nao_e_gravavel(self):
+    def test_dados_por_omissao_vai_para_localappdata_mesmo_com_pasta_gravavel(self):
+        # 0.9.0 Fase 2: por omissão os dados ficam sempre na pasta do utilizador
+        # (substituir a pasta do programa numa atualização nunca perde dados).
         caminhos._RESOLVIDO.clear()
         with tempfile.TemporaryDirectory(prefix="p3mf-dados-") as d:
+            pack = Path(d) / "pacote"
+            pack.mkdir()
             with patch.dict(os.environ, {"PREPARAR3MF_DADOS": "", "DSH_3MF_DADOS": "",
-                                         "LOCALAPPDATA": d}):
-                with patch.object(caminhos, "app_dir", return_value=Path(d) / "pacote"):
-                    (Path(d) / "pacote").mkdir()
-                    with patch.object(caminhos, "_pasta_gravavel", side_effect=lambda p: str(p).endswith("dados") and "Preparar3MF" in str(p)):
-                        alvo = caminhos.dados_dir()
-        self.assertIn("Preparar3MF", str(alvo))
+                                         "LOCALAPPDATA": str(Path(d) / "local")}):
+                with patch.object(caminhos, "app_dir", return_value=pack), \
+                        patch.object(caminhos, "Path", Path), \
+                        patch.object(caminhos, "modo_portatil_explicito", return_value=False), \
+                        patch.object(caminhos, "_base_local", return_value=Path(d) / "local"):
+                    alvo = caminhos.dados_dir()
+        self.assertEqual(alvo.resolve(), (Path(d) / "local" / "PrintPilot" / "dados").resolve())
+        self.assertNotIn("pacote", str(alvo))
 
-    def test_dados_usa_pasta_ao_lado_quando_e_gravavel(self):
+    def test_modo_portatil_explicito_usa_pasta_ao_lado(self):
         caminhos._RESOLVIDO.clear()
         with tempfile.TemporaryDirectory(prefix="p3mf-dados2-") as d:
             alvo = Path(d) / "pacote"
             alvo.mkdir()
-            with patch.dict(os.environ, {"PREPARAR3MF_DADOS": "", "DSH_3MF_DADOS": "",
-                                         "LOCALAPPDATA": str(Path(d) / "local")}):
+            env_local = {"PREPARAR3MF_DADOS": "", "DSH_3MF_DADOS": ""}
+            if os.name == "nt":
+                env_local["LOCALAPPDATA"] = str(Path(d) / "local")
+            else:
+                env_local["XDG_DATA_HOME"] = str(Path(d) / "local")
+            with patch.dict(os.environ, env_local):
                 with patch.object(caminhos, "app_dir", return_value=alvo), \
                         patch.object(caminhos, "_pasta_gravavel", side_effect=lambda p: True):
+                    (alvo / "portatil.txt").write_text("modo portátil\n", encoding="utf-8")
                     self.assertEqual(caminhos.dados_dir(), alvo / "dados")
+                    # sem o ficheiro volta à pasta do utilizador
+                    (alvo / "portatil.txt").unlink()
+                    caminhos._RESOLVIDO.clear()
+                    self.assertEqual(caminhos.dados_dir(), Path(d) / "local" / "PrintPilot" / "dados")
+
+    def test_dados_explicitos_mantem_pasta_indicada(self):
+        caminhos._RESOLVIDO.clear()
+        with tempfile.TemporaryDirectory(prefix="p3mf-dados3-") as d:
+            with patch.dict(os.environ, {"PREPARAR3MF_DADOS": str(Path(d) / "meus"), "DSH_3MF_DADOS": ""}):
+                self.assertEqual(caminhos.dados_dir(), (Path(d) / "meus").resolve())
 
     def test_erro_de_arranque_mostra_mensagem_e_regista_log(self):
         import principal

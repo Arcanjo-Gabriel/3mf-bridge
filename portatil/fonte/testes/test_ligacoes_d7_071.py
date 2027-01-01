@@ -26,7 +26,7 @@ MENSAGENS = {
     "claude": {
         "nome": "Claude Code",
         "nao_instalado": "O Claude Code não está instalado nesta máquina.",
-        "sem_entrada": "A entrada MCP do Preparar 3MF não existe em ~/.claude.json.",
+        "sem_entrada": "A entrada MCP do PrintPilot não existe em ~/.claude.json.",
         "outro_caminho": "A ligação ao Claude Code aponta para outra pasta/executável. Usa Religar.",
         "ok": "Ligação ao Claude Code verificada: configuração e servidor MCP responderam.",
         "ligado": "Ligado ao Claude Code (âmbito user).",
@@ -34,7 +34,7 @@ MENSAGENS = {
     "antigravity": {
         "nome": "Antigravity",
         "nao_instalado": "O Antigravity não foi encontrado nesta máquina.",
-        "sem_entrada": "A entrada MCP do Preparar 3MF não existe na configuração do Antigravity.",
+        "sem_entrada": "A entrada MCP do PrintPilot não existe na configuração do Antigravity.",
         "outro_caminho": "A ligação ao Antigravity aponta para outra pasta/executável. Usa Religar.",
         "ok": "Ligação ao Antigravity verificada: configuração e servidor MCP responderam.",
         "ligado": "Ligado ao Antigravity.",
@@ -193,7 +193,7 @@ class FluxosJSON(_BaseLigacoes):
                 self.assertEqual(res3["acao"], "desligar")
                 self.assertEqual(
                     res3["mensagem"],
-                    f"Entrada do Preparar 3MF removida de {esperado['nome']}; as restantes entradas ficaram intactas.",
+                    f"Entrada do PrintPilot removida de {esperado['nome']}; as restantes entradas ficaram intactas.",
                 )
                 self.assertEqual(res3["teste"]["mensagem"], res3["mensagem"])
                 self.assertEqual(res3["ficheiros_alterados"], [str(alvo)])
@@ -203,7 +203,7 @@ class FluxosJSON(_BaseLigacoes):
                 # Desligar outra vez é um no-op explicado.
                 res4 = self.lig._desligar_json(h, interno)
                 self.assertTrue(res4["ok"])
-                self.assertEqual(res4["mensagem"], f"A entrada do Preparar 3MF já não estava em {esperado['nome']}.")
+                self.assertEqual(res4["mensagem"], f"A entrada do PrintPilot já não estava em {esperado['nome']}.")
                 self.assertEqual(res4["ficheiros_alterados"], [])
                 self.assertEqual(res4["backup"], "")
 

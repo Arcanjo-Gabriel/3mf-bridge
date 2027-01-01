@@ -1,8 +1,8 @@
-# Preparar 3MF
+# PrintPilot
 
 **English** | [Português](README.pt.md)
 
-Preparar 3MF **0.8.1** is a local tool for getting `.3mf` and `.stl` files ready for 3D
+PrintPilot **0.9.0** (formerly Preparar 3MF) is a local tool for getting `.3mf` and `.stl` files ready for 3D
 printers. It supports **Anycubic** through official profiles from Anycubic Slicer Next (bundled copies
 are used as a fallback; the default is the Kobra S1 Max Combo with ACE 2 Pro) and **Bambu Lab**
 through official profiles from a local Bambu Studio installation. It also supports **Creality**,
@@ -20,17 +20,17 @@ file in the slicer for its brand, it checks the exact output with a local slicin
 It runs as a portable Windows app, a Linux AppImage, a stdio MCP server and a configuration-only
 DeepSeek Harness bundle; the desktop version is a local web app in your system browser. The interface
 is available in Portuguese, English and French and can be changed from the selector in the header.
-Preparar 3MF never prints or sends a file to a printer, and there is no printer-control API in the
+PrintPilot never prints or sends a file to a printer, and there is no printer-control API in the
 project. Slicing the final job and printing are actions you take in the slicer.
 
 ## Download
 
-The latest prebuilt packages are v0.8.1, available on the
-[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.8.1): a Windows
+The latest prebuilt packages are v0.9.0, available on the
+[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.9.0): a Windows
 x64 ZIP, a Linux x64 AppImage and tar, and `SHA256SUMS.txt`. The release notes list the SHA-256
-hashes. The packages do not include user data. Earlier v0.8.0, v0.7.5, v0.7.4, v0.7.3, v0.7.2 (revision 9), v0.7.1
-(revision 8), v0.7.0 (revision 7), v0.6.0 (revision 6) and v0.5.0 (revision 5) releases remain
-available on their own release pages.
+hashes. The packages do not include user data. Earlier v0.8.1, v0.8.0, v0.7.5, v0.7.4, v0.7.3,
+v0.7.2 (revision 9), v0.7.1 (revision 8), v0.7.0 (revision 7), v0.6.0 (revision 6) and v0.5.0
+(revision 5) releases remain available on their own release pages.
 
 ## Documentation languages
 
@@ -38,7 +38,50 @@ English is the canonical language for the project documentation. Complete Portug
 available for the [README](README.pt.md), [contributing guide](CONTRIBUTING.pt.md),
 [code of conduct](CODE_OF_CONDUCT.pt.md), [third-party notices](THIRD_PARTY_NOTICES.pt.md) and
 [plugin README](plugin/README.pt.md). The application interface is available in Portuguese, English
-and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) remain in Portuguese.
+and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) are complete in
+Portuguese, English and French (sections 1. PT, 2. EN, 3. FR).
+
+## What's new in 0.9.0
+
+- **PrintPilot, formerly Preparar 3MF (0.9.0).** The application is now called PrintPilot. Existing
+  Preparar 3MF data (settings, spools/printers, rules, calibrations, AI configuration/vault and
+  history) is copied once, safely and atomically, into the new data folder without deleting or
+  touching the old folder; technical identifiers and tools used by assistants keep working.
+- **Protected user data (0.9.0).** By default data lives in `%LOCALAPPDATA%\PrintPilot\dados` on
+  Windows and `~/.local/share/PrintPilot/dados` (or `$XDG_DATA_HOME/PrintPilot/dados`) on Linux, so
+  replacing the program folder never erases settings, spools or history. Portable mode next to the
+  program is explicit only: create `portatil.txt` next to the executable (or use `--dados`).
+- **Generated 3MF files next to the executable (0.9.0).** Apply and split outputs go to the visible
+  `<executable folder>\saidas` folder (Linux: next to the `.AppImage`), with a safe visible fallback
+  (`Documents\PrintPilot-saidas`, `~\PrintPilot-saidas`) and finally `dados\saidas` when the
+  program folder is not writable. Advanced > Data and each result have buttons that open that folder
+  directly.
+- **Read-only update checker with mandatory SHA-256 (0.9.0).** Advanced > Data can check GitHub
+  Releases (no telemetry), shows a discreet bar when a newer version exists and can verify on start.
+  A download is accepted only when the asset SHA-256 matches `SHA256SUMS.txt` from the Release.
+- **Support diagnostic export (0.9.0).** Advanced > Data writes one `PrintPilot-diagnostico-*.txt`
+  with version, OS, detected slicer (name, version and installed state), printer/profile and last
+  logs, after removing tokens and user names.
+- **QEM mesh simplification and safe repair (0.9.0).** In the review you can repair a mesh
+  (degenerate faces, orientation and simple holes) or simplify it by edge collapse with quadric error
+  metric (High / Balanced / Light, with before/after counts). Only the new copy is changed, it is
+  confirmed before applying, and the original is never touched.
+- **Reorganise plates by colour (0.9.0).** Groups parts by colour onto separate plates inside the
+  printer bed, leaving the original layout intact in the source file. Plates 2+ follow the real
+  slicer grid (stride = bed x 1.2, columns = ceil(sqrt(n))); the result is audited before validation.
+- **Grouped informational warnings (0.9.0).** Informational warnings in the review are grouped by
+  category (piece type, mesh, plates, etc.) and translated in PT/EN/FR.
+- **Anycubic Slicer Next normalisation (0.9.0).** `ensure_vertical_shell_thickness` is normalised
+  (`enabled` -> `ensure_all`) only when the destination is Anycubic Slicer Next, without touching
+  other brands or other values.
+- **Complete LEIA-ME in PT/EN/FR (0.9.0).** `LEIA-ME.txt` and `LEIA-ME-Linux.txt` are complete in
+  Portuguese, English and French.
+- **First launch and plate placement fixes (0.9.0 round).** The local server is fully ready and the
+  dedicated browser profile is cleaned of old sessions before the window opens, and the frontend
+  retries briefly before showing a connection error, so the first launch no longer shows "Couldn't
+  reach the app". Plates 2+ now sit inside each bed area in Anycubic Slicer Next (grid stride
+  bed x 1.2, correct 3MF matrix row order, updated `<assemble_item>`); confirmed on the real tank
+  3MF (5 plates).
 
 ## What it does
 
@@ -189,7 +232,8 @@ and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) rem
   are rejected, and resolved profiles are sanitised before the slicer CLI is called. ZIP limits
   protect `garantir_sem_scripts()` against abusive files or compression. Validation re-checks the
   SHA-256 of the installed roles before and after the second pass without overwriting the plan or
-  part hash, and output paths are confined to `dados/saidas`.
+  part hash, and output paths are confined to the outputs folder (`<executable folder>/saidas` or the
+  safe fallback; the historical `dados/saidas` is still accepted for migrated plans).
 - **Local session (schema 2).** `sessao.json` stores only a `token_descoberta` for lightweight
   health checks and for waking the window through `POST /api/despertar`. The confirmation token is
   kept only in server memory and in the UI cookie, never in the file. MCP can still open the window
@@ -218,7 +262,7 @@ and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) rem
 The Python source, web UI, tests and resources are under `portatil/fonte/`; `plugin/` is the DeepSeek
 Harness bundle; `requirements.txt`, `Makefile` and `.github/` hold dependencies, shortcuts and CI.
 The packaged user guides `portatil/fonte/LEIA-ME.txt` and `portatil/fonte/LEIA-ME-Linux.txt` are in
-Portuguese.
+Portuguese, English and French.
 
 ## Getting started from source
 
@@ -231,8 +275,10 @@ python principal.py
 ```
 
 On Windows, use `py -3.12` in place of `python` if needed. The app serves on `127.0.0.1`, opens the
-system browser and stores its data in `dados/` next to the program (next to the AppImage on Linux).
-The first run shows a short setup wizard.
+system browser and stores its data in `%LOCALAPPDATA%\PrintPilot\dados` on Windows or
+`~/.local/share/PrintPilot/dados` on Linux by default; generated 3MF files go to `<executable
+folder>/saidas` (or the safe visible fallback). Create `portatil.txt` next to the executable for
+explicit portable data mode. The first run shows a short setup wizard.
 
 The MCP server uses the same dependency. From `portatil/fonte`, run `python mcp_principal.py --versao`;
 `--dados /path/to/data` selects a data directory. The process talks to a harness over stdio and can
@@ -304,7 +350,7 @@ preserved safely.
 
 **Plan cut** only previews the fragments (volume, dimensions, manifold/watertight checks, connector
 roles and clearances) and the sequence of cut planes. **Confirm and apply cut** asks for an explicit
-confirmation, creates a fresh folder under `dados/saidas/`, writes each part as STL and simple
+confirmation, creates a fresh folder under `saidas/` (next to the executable or the safe fallback), writes each part as STL and simple
 geometry 3MF, prepares each part's 3MF with the official profiles and the chosen/automatic support
 variant, and runs the real slicing validation per part. **Open in slicer** is enabled per part only
 after that part's structural and slicing validation passes and its output hash still matches.
@@ -379,7 +425,7 @@ build machine needs PyInstaller and `mcp`; the packaged GUI and MCP are self-con
 
 | Variable | Purpose |
 |---|---|
-| `PREPARAR3MF_DADOS` (`DSH_3MF_DADOS` is a legacy alias) | Override the data directory (default: `dados/` next to the executable or AppImage) |
+| `PREPARAR3MF_DADOS` (`DSH_3MF_DADOS` is a legacy alias) | Override the data directory (default: `%LOCALAPPDATA%\PrintPilot\dados` on Windows, `~/.local/share/PrintPilot/dados` on Linux; outputs go to `<executable folder>/saidas`) |
 | `APPIMAGE` | Set by the AppImage runtime; the app uses the AppImage's directory for data/tmp |
 | `PREPARAR3MF_SLICER_EXE` | Explicit Slicer Next executable path |
 | `PREPARAR3MF_SLICER_DATA` / `ANYCUBIC_SLICER_DATA` | Explicit Slicer Next profile-data directory |
@@ -403,12 +449,14 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-The full suite has **762 tests** in 43 modules. Without a slicer, 39 modules pass (708 tests, 0
-failures, 0 errors, 15 expected skips); the four remaining modules (`test_http.py`, `test_novos.py`,
-`test_preparar.py` and `test_regras_calibracoes.py`) need the slicer and pass with Anycubic Slicer
-Next 2.0.0.8 (54 tests, 0 failures, 0 skips). Everything passed on Windows with Python 3.12.10. Its headless integration tests require the matching slicer CLI and official profiles;
-`test_marcas.py` and `test_orca.py` skip their real slicer tests when the corresponding installation
-is absent and use synthetic fixtures for the adapter logic in the Slicer-free run.
+The full suite has **851 tests** in 47 modules. Without a slicer, **43 modules pass (797 tests, 0
+failures, 0 errors, 15 expected skips)** when `PREPARAR3MF_IGNORAR_SLICER=1`; the four remaining
+modules (`test_http.py`, `test_novos.py`, `test_preparar.py` and `test_regras_calibracoes.py`) need
+the slicer and pass with Anycubic Slicer Next 2.0.0.8 (**54 tests, 0 failures, 0 skips**). Everything
+passed on Windows with Python 3.12.10. Its headless integration tests require the matching slicer CLI
+and official profiles; `test_marcas.py` and `test_orca.py` skip their real slicer tests when the
+corresponding installation is absent and use synthetic fixtures for the adapter logic in the
+Slicer-free run.
 
 For a fast, Slicer-free run:
 
@@ -416,13 +464,13 @@ For a fast, Slicer-free run:
 make test-noslicer
 ```
 
-This target runs the **39 Slicer-free modules** also listed in `.github/workflows/ci.yml`:
-**39 modules, 708 tests, 0 failures, 0 errors, 15 expected skips** without a slicer; the four modules
+This target runs the **43 Slicer-free modules** also listed in `.github/workflows/ci.yml`:
+**43 modules, 797 tests, 0 failures, 0 errors, 15 expected skips** without a slicer; the four modules
 `test_http.py`, `test_novos.py`, `test_preparar.py` and `test_regras_calibracoes.py` still contain
-real slicing assertions and run locally with a slicer installed. GitHub Actions runs the static
-checks and the Slicer-free subset on Ubuntu and Windows using a matrix. The slicing integration
-tests are not part of CI because GitHub-hosted runners do not have Anycubic Slicer Next, Bambu
-Studio or OrcaSlicer installed.
+real slicing assertions and run locally with a slicer installed (54 tests, 54/54 with Anycubic
+Slicer Next 2.0.0.8). GitHub Actions runs the static checks and the Slicer-free subset on Ubuntu and
+Windows using a matrix. The slicing integration tests are not part of CI because GitHub-hosted
+runners do not have Anycubic Slicer Next, Bambu Studio or OrcaSlicer installed.
 
 Static checks:
 
@@ -435,7 +483,7 @@ node --check portatil/fonte/recursos/web/app.js
 
 ## Privacy and security
 
-Preparar 3MF runs on your machine. It never uploads 3MF or STL geometry; with a cloud AI enabled, the
+PrintPilot runs on your machine. It never uploads 3MF or STL geometry; with a cloud AI enabled, the
 provider receives only a compact JSON summary of measurements and selected rules. A configured local
 LLM receives that summary at the local or private-network address you specify; no cloud provider is
 contacted for it. File names and metadata are treated as untrusted data, and AI answers are validated
@@ -446,7 +494,7 @@ restored, without exposing its content; existing vaults are never overwritten in
 confirmation token is never persisted in `sessao.json`; only the discovery token used for health
 and waking the window is stored there.
 
-Preparar 3MF is not affiliated with or endorsed by Anycubic or Bambu Lab. Anycubic Slicer Next,
+PrintPilot is not affiliated with or endorsed by Anycubic or Bambu Lab. Anycubic Slicer Next,
 Bambu Studio, their profiles and related names are the property of their respective owners; see
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
@@ -455,9 +503,11 @@ Bambu Studio, their profiles and related names are the property of their respect
 The AI integration has been exercised against simulated HTTP responses, deliberately invalid
 credentials and a local mock OpenAI-compatible server; it has not yet been tested against a live
 cloud key or a real local model such as Ollama, LM Studio or llama.cpp. The manual tests of the
-0.8.0 features carried out by the user ran well, and the final 0.8.1 manual test also passed: the
-Windows executable extracted from the ZIP opened without administrator rights, the false '1.0' unit
-warning was gone, and the 7-plate tank 3MF opened and sliced correctly in Anycubic Slicer Next.
+0.8.0 and 0.8.1 features carried out by the user ran well, and the final 0.9.0 manual test also
+passed: the Windows executable extracted from the ZIP opened without administrator rights on the
+first attempt with no connection error, migrated data to `%LOCALAPPDATA%\PrintPilot\dados`, wrote
+3MF files to `<exe>\saidas`, the LEIA-ME was complete in PT/EN/FR, the diagnostic was filled, and
+the colour-reorganised 5-plate tank opened well centred in Anycubic Slicer Next.
 Visual acceptance in a browser and the check of the "View slicer profiles" button with different
 installed profiles are still human checks. To try it for real, add your
 own provider key (or point **LLM local** at your server) in **Advanced > AI** and review the result
@@ -515,7 +565,7 @@ Next installed is still something the community can help with.
 
 ## Credits and contributing
 
-Preparar 3MF is written and maintained by [Arcanjo-Gabriel](https://github.com/Arcanjo-Gabriel). The
+PrintPilot is written and maintained by [Arcanjo-Gabriel](https://github.com/Arcanjo-Gabriel). The
 Anycubic Slicer profiles and reference material are third-party content derived from Anycubic Slicer
 Next (profile family 1.3.x; this delivery was validated with version 2.0.0.8); Bambu Studio and
 OrcaSlicer are used as optional local sources of official profiles and CLI slicing (see

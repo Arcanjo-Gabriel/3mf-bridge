@@ -24,7 +24,7 @@ origem.
 A origem nunca é alterada. Se a pasta nova já tiver dados, nada é substituído
 sem ``forcar=True``; a migração é idempotente.
 
-MCP autónomo: o ``Preparar3MF-MCP`` não chama ``migrar_dados`` nem migra dados
+MCP autónomo: o ``PrintPilot-MCP`` não chama ``migrar_dados`` nem migra dados
 por conta própria. A migração é feita no arranque da aplicação (``principal.py``)
 e ao criar o ``ServidorLocal``; por isso um MCP lançado antes de qualquer
 abertura da app num destino novo depende do arranque da aplicação para importar

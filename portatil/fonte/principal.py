@@ -1,4 +1,4 @@
-"""Entrada do Preparar 3MF 0.8.1 (janela + servidor local).
+"""Entrada do PrintPilot 0.9.0 (janela + servidor local).
 
 Duplo clique: garante os dados ao lado do programa, migra os dados antigos na
 primeira abertura, arranca o servidor em 127.0.0.1 e abre a janela no browser
@@ -36,7 +36,7 @@ def _erro_arranque(msg: str, log_msg: str | None = None) -> None:
     try:
         if os.name == "nt" and (getattr(sys, "frozen", False) or not sys.stderr):
             import ctypes
-            ctypes.windll.user32.MessageBoxW(None, msg, "Preparar 3MF", 0x10)
+            ctypes.windll.user32.MessageBoxW(None, msg, "PrintPilot", 0x10)
             return
     except Exception:
         pass
@@ -148,17 +148,17 @@ _MENSAGENS_JANELA = {
 }
 
 _NOTA_INTEGRIDADE_LOW = {
-    "pt": ("Nota: o Preparar3MF.exe está a correr a partir de uma pasta com permissões "
+    "pt": ("Nota: o PrintPilot.exe está a correr a partir de uma pasta com permissões "
            "restritas (integridade baixa). Para a janela abrir sem esta limitação, extrai o ZIP "
            "para uma pasta normal (por exemplo Ambiente de Trabalho ou Transferências) e abre aí "
-           "o Preparar3MF.exe."),
-    "en": ("Note: Preparar3MF.exe is running from a folder with restricted permissions (low "
+           "o PrintPilot.exe."),
+    "en": ("Note: PrintPilot.exe is running from a folder with restricted permissions (low "
            "integrity). To open the window without this limitation, extract the ZIP to a normal "
-           "folder (for example Desktop or Downloads) and run Preparar3MF.exe from there."),
-    "fr": ("Note : Preparar3MF.exe s'exécute depuis un dossier aux permissions restreintes "
+           "folder (for example Desktop or Downloads) and run PrintPilot.exe from there."),
+    "fr": ("Note : PrintPilot.exe s'exécute depuis un dossier aux permissions restreintes "
            "(intégrité basse). Pour que la fenêtre s'ouvre sans cette limitation, extrais le ZIP "
            "dans un dossier normal (par exemple Bureau ou Téléchargements) et ouvre-y "
-           "Preparar3MF.exe."),
+           "PrintPilot.exe."),
 }
 
 
@@ -226,6 +226,47 @@ def _gravar_url_file(caminho: str, url: str) -> Path:
 def _token_sessao(s) -> str:
     """Token que identifica esta instância em ``sessao.json`` (descoberta)."""
     return str(getattr(s, "token_descoberta", "") or getattr(s, "token", "") or "")
+
+
+def _esperar_servidor_pronto(srv, timeout: float = 6.0) -> bool:
+    """Confirma que o servidor HTTP responde (saúde leve) antes de abrir a janela.
+
+    Uma ligação TCP aceite não chega: o handler pode ainda não estar ativo.
+    Usa ``GET /api/saude?leve=1`` com o token de descoberta (nunca o de
+    confirmação) e espera até ``timeout`` segundos. Em falha devolve False e o
+    arranque continua (a janela tenta de novo, o frontend tem retry curto).
+    """
+    import http.client
+    from urllib.parse import quote
+
+    token = str(getattr(srv, "token_descoberta", "") or "")
+    porta = int(getattr(srv, "porta", 0) or 0)
+    if not token or porta <= 0:
+        return True
+    limite = time.monotonic() + max(0.1, float(timeout))
+    while time.monotonic() < limite:
+        c = None
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", porta, timeout=0.75)
+            c.request("GET", "/api/saude?leve=1", headers={
+                "Cookie": "p3mf_token=" + quote(token, safe=""),
+                "X-Preparar3mf": "1",
+                "Origin": f"http://127.0.0.1:{porta}",
+            })
+            r = c.getresponse()
+            r.read(4096)
+            if r.status == 200:
+                return True
+        except (OSError, ValueError, http.client.HTTPException):
+            pass
+        finally:
+            if c is not None:
+                try:
+                    c.close()
+                except OSError:
+                    pass
+        time.sleep(0.08)
+    return False
 
 
 def _despertar_servidor(porta: int, token: str, timeout: float = 30.0) -> dict:
@@ -312,7 +353,7 @@ def _esperar_com_janela(srv, janela: dict, navegador_mod, url: str = "") -> None
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="Preparar3MF", description="Preparar 3MF/STL para impressoras Anycubic compatíveis (por omissão Kobra S1 Max + ACE 2 Pro)")
+    parser = argparse.ArgumentParser(prog="PrintPilot", description="PrintPilot/STL para impressoras Anycubic compatíveis (por omissão Kobra S1 Max + ACE 2 Pro)")
     parser.add_argument("--port", type=int, default=0, help="Porta local (0 = escolher uma livre)")
     parser.add_argument("--sem-browser", action="store_true", help="Não abrir a janela automática (mostra o URL; testes/diagnóstico)")
     parser.add_argument("--sem-reutilizar", action="store_true", help="Criar um servidor novo mesmo que já exista uma janela aberta")
@@ -332,17 +373,38 @@ def main(argv: list[str] | None = None) -> int:
     # OPS-02: a consulta de versão é só leitura — nada de dados, tmp ou locks.
     if args.versao:
         from motor import VERSAO
-        print(f"Preparar 3MF {VERSAO}")
+        print(f"PrintPilot {VERSAO}")
         return 0
 
     try:
+        # Migração de rebrand 0.9.0 (Preparar3MF -> PrintPilot): tem de correr
+        # antes de configurar_temporarios(), que cria a pasta nova. Nunca
+        # altera a pasta antiga e nunca impede o arranque.
+        try:
+            from motor.caminhos import migrar_dados_legados
+            _mig_rebrand = migrar_dados_legados()
+            if isinstance(_mig_rebrand, dict) and _mig_rebrand.get("migrada"):
+                try:
+                    from pathlib import Path as _P
+                    _log_dir = _P(str(_mig_rebrand.get("destino") or "")) / "logs"
+                    _log_dir.mkdir(parents=True, exist_ok=True)
+                    with (_log_dir / "arranque.log").open("a", encoding="utf-8") as _f:
+                        _f.write(
+                            "migracao-rebrand: origem=" + str(_mig_rebrand.get("origem"))
+                            + " destino=" + str(_mig_rebrand.get("destino"))
+                            + " modo=" + str(_mig_rebrand.get("modo"))
+                            + " ficheiros=" + str(_mig_rebrand.get("ficheiros")) + "\n")
+                except OSError:
+                    pass
+        except Exception:
+            _mig_rebrand = None
         # Redireciona temporários para dados/tmp o mais cedo possível.
         # Qualquer falha aqui tem de ser mostrada, não deixar uma janela cinzenta.
         from motor.caminhos import configurar_temporarios, dados_dir
         configurar_temporarios()
     except Exception as e:
         _erro_arranque(
-            "Não foi possível preparar a pasta de trabalho temporária do Preparar 3MF "
+            "Não foi possível preparar a pasta de trabalho temporária do PrintPilot "
             "(a pasta de dados não é gravável pelo utilizador). "
             "Copia o programa para uma pasta com escrita (por exemplo Documentos) ou "
             "abre-o como Administrador. Detalhe: " + f"{type(e).__name__}: {e}")
@@ -428,9 +490,9 @@ def main(argv: list[str] | None = None) -> int:
                                 _gravar_url_file(args.url_file, sessao.url(ativa))
                         if not ok:
                             _erro_arranque(
-                                "Já existe uma janela do Preparar 3MF aberta, mas não consegui reabri-la.\n\n"
+                                "Já existe uma janela do PrintPilot aberta, mas não consegui reabri-la.\n\n"
                                 "Abre este endereço no browser: http://127.0.0.1:" + str(ativa.get("porta") or "") + "/\n"
-                                "Se a janela antiga já não existir, fecha os processos do Preparar 3MF no Gestor de Tarefas e abre o programa outra vez.")
+                                "Se a janela antiga já não existir, fecha os processos do PrintPilot no Gestor de Tarefas e abre o programa outra vez.")
                             return 1
                         return 0
                     _remover_sessao_obsoleta()
@@ -439,11 +501,12 @@ def main(argv: list[str] | None = None) -> int:
             srv = _arrancar(False)
 
         if args.sem_browser:
-            print("Preparar 3MF — página local protegida (abre este URL no browser; contém o token de sessão):")
+            print("PrintPilot — página local protegida (abre este URL no browser; contém o token de sessão):")
             print(srv.url_arranque)
             print("Ctrl+C ou o botão «Sair» na página encerram o servidor.")
             srv.esperar()
             return 0
+        _esperar_servidor_pronto(srv)
         try:
             janela = navegador.abrir_janela(srv.url_arranque)
             if not janela.get("ok"):
@@ -471,7 +534,7 @@ def main(argv: list[str] | None = None) -> int:
         _erro_arranque(f"Não foi possível arrancar o servidor local: {e}")
         return 1
     except Exception as e:
-        _erro_arranque(f"Erro ao arrancar o Preparar 3MF: {type(e).__name__}: {e}")
+        _erro_arranque(f"Erro ao arrancar o PrintPilot: {type(e).__name__}: {e}")
         return 1
 
 

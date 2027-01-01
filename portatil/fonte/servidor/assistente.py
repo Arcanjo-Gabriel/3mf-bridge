@@ -63,6 +63,7 @@ def _padrao() -> dict:
         "bico_mm": "0.4",
         "slicer_exe": "",
         "slicers_exe": {mid: "" for mid in _ENV_BRAND},
+        "verificar_atualizacoes": True,
         "criado_em": None,
         "atualizado_em": None,
     }
@@ -105,7 +106,7 @@ def ler() -> dict:
         )
     if isinstance(obj, dict):
         for k in ("concluido", "impressora", "impressora_id", "marca", "marca_id", "backend", "slicer",
-                  "perfil_id", "bico_mm", "slicer_exe", "criado_em", "atualizado_em"):
+                  "perfil_id", "bico_mm", "slicer_exe", "verificar_atualizacoes", "criado_em", "atualizado_em"):
             if k in obj:
                 cfg[k] = obj[k]
     base = base_slicer(cfg.get("impressora")) or base_slicer(cfg.get("impressora_id")) or IMPRESSORA_PADRAO
@@ -195,7 +196,7 @@ def detetar() -> dict:
         "bico_habitual": bico,
         "bicos_disponiveis": bicos,
         "slicer_exe": str(cfg.get("slicers_exe", {}).get(m.id) or ""),
-        "nota": f"A impressão só é iniciada por ti no {m.slicer_nome}. O Preparar 3MF só abre a janela com o ficheiro validado.",
+        "nota": f"A impressão só é iniciada por ti no {m.slicer_nome}. O PrintPilot só abre a janela com o ficheiro validado.",
     }
 
 
@@ -277,6 +278,8 @@ def guardar(dados: dict) -> dict:
         cfg["bico_mm"] = "0.4" if "0.4" in bicos_atuais else bicos_atuais[0]
     if "concluido" in dados:
         cfg["concluido"] = bool(dados.get("concluido"))
+    if "verificar_atualizacoes" in dados:
+        cfg["verificar_atualizacoes"] = bool(dados.get("verificar_atualizacoes"))
     agora = _agora()
     cfg["atualizado_em"] = agora
     cfg["criado_em"] = cfg.get("criado_em") or agora

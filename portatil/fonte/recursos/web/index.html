@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light">
-  <title>Preparar 3MF</title>
+  <title>PrintPilot</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/estilo.css">
 </head>
@@ -20,7 +20,7 @@
           <path d="m6 10.5 10 5.5 10-5.5M16 16v11" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
         </svg>
       </span>
-      <h1>Preparar 3MF</h1>
+      <h1>PrintPilot</h1>
       <span class="selo-nunca" title="Nunca envia para a impressora nem inicia impressões.">Nunca imprime</span>
     </div>
     <div class="topo-acoes">
@@ -38,8 +38,19 @@
     </div>
   </header>
 
+  <div id="barra-atualizacao" class="barra-atualizacao oculto" role="status" aria-live="polite">
+    <div class="barra-atualizacao-texto">
+      <strong id="barra-atualizacao-titulo">Há uma versão nova</strong>
+      <span id="barra-atualizacao-resumo"></span>
+    </div>
+    <div class="barra-atualizacao-acoes">
+      <button id="btn-atualizacao-descarregar" class="btn btn-primario btn-pequeno" type="button">Descarregar</button>
+      <button id="btn-atualizacao-fechar" class="btn btn-secundario btn-pequeno" type="button">Depois</button>
+    </div>
+  </div>
+
   <main id="conteudo" class="conteudo">
-    <section id="tela-carregando" class="tela tela-carregando" aria-label="A abrir o Preparar 3MF">
+    <section id="tela-carregando" class="tela tela-carregando" aria-label="A abrir o PrintPilot">
       <div class="carregando-caixa" id="carregando-caixa">
         <span class="spinner" aria-hidden="true"></span>
         <p>A preparar o teu espaço…</p>
@@ -125,7 +136,7 @@
   </main>
 
   <footer class="rodape">
-    <p><span id="rodape-versao">Preparar 3MF</span> · Aplicação local. Os teus ficheiros ficam neste computador.</p>
+    <p><span id="rodape-versao">PrintPilot</span> · Aplicação local. Os teus ficheiros ficam neste computador.</p>
   </footer>
 
   <div id="anuncio" class="sr-only" role="status" aria-live="polite"></div>

@@ -3,7 +3,7 @@
 [English](THIRD_PARTY_NOTICES.md) | **Português**
 
 A GNU Affero General Public License v3.0 (AGPL-3.0) deste repositório cobre o
-código e a documentação originais do Preparar 3MF. O material seguinte é de
+código e a documentação originais do PrintPilot. O material seguinte é de
 terceiros ou derivado de software de terceiros e **não** é relicenciado pela
 AGPL-3.0.
 
@@ -11,7 +11,7 @@ AGPL-3.0.
 
 - `portatil/fonte/recursos/perfis-slicer/` contém ficheiros JSON de perfis de
   impressora, processo e filamento originários do **Anycubic Slicer Next**
-  (família de versões 1.3.x; a entrega foi testada com o Slicer Next 2.0.0.7).
+  (família de versões 1.3.x; a entrega foi testada com o Slicer Next 2.0.0.8).
 - `portatil/fonte/recursos/referencia-anycubic-0.4-pla.3mf` e
   `portatil/fonte/recursos/projetos-referencia/referencia-anycubic-0.4-pla.3mf`
   são projetos de referência gerados com esses perfis.
@@ -28,7 +28,7 @@ execução. Este projeto não está afiliado nem é apoiado pela Anycubic.
 
 ## Perfis e instalação do Bambu Studio
 
-- O Preparar 3MF **não** inclui ficheiros JSON de perfis de impressora, processo ou
+- O PrintPilot **não** inclui ficheiros JSON de perfis de impressora, processo ou
   filamento da Bambu Lab/Bambu Studio. O adaptador Bambu lê os perfis oficiais da
   instalação do Bambu Studio já presente no computador do utilizador (tipicamente
   `resources/profiles/BBL/` e a pasta `system/BBL/` do utilizador); apenas os lê.
@@ -48,7 +48,7 @@ do utilizador.
 
 ## Perfis e instalação do OrcaSlicer
 
-- O Preparar 3MF **não** inclui perfis de impressora, processo ou filamento do
+- O PrintPilot **não** inclui perfis de impressora, processo ou filamento do
   OrcaSlicer, pacotes `*.opc`, ativos de fabricantes nem o executável do
   OrcaSlicer. Os adaptadores Creality, Prusa, Elegoo e Voron leem os perfis
   oficiais da instalação do OrcaSlicer já presente no computador do utilizador

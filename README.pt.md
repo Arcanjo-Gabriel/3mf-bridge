@@ -1,8 +1,8 @@
-# Preparar 3MF
+# PrintPilot
 
 [English](README.md) | **Português**
 
-O Preparar 3MF **0.8.1** é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
+O PrintPilot **0.9.0** (antes Preparar 3MF) é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
 para impressoras 3D. Suporta **Anycubic** através dos perfis oficiais do Anycubic Slicer Next (as
 cópias incluídas são usadas como alternativa; por omissão, a Kobra S1 Max Combo com ACE 2 Pro) e
 **Bambu Lab** através dos perfis oficiais de uma instalação local do Bambu Studio. Também suporta
@@ -21,18 +21,18 @@ fatiamento local.
 Funciona como aplicação portátil para Windows, AppImage para Linux, servidor MCP por `stdio` e bundle
 de configuração para o DeepSeek Harness; a versão de ambiente de trabalho é uma aplicação web local
 no teu browser. A interface está disponível em português, inglês e francês e pode ser mudada no
-seletor do cabeçalho. O Preparar 3MF nunca imprime nem envia ficheiros para uma impressora, e não
+seletor do cabeçalho. O PrintPilot nunca imprime nem envia ficheiros para uma impressora, e não
 existe nenhuma API de controlo de impressora no projeto. Fatiar o trabalho final e imprimir são
 ações que tomas no slicer.
 
 ## Download
 
-Os pacotes pré-compilados mais recentes são os da v0.8.1, disponíveis na
-[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.8.1):
+Os pacotes pré-compilados mais recentes são os da v0.9.0, disponíveis na
+[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.9.0):
 um ZIP para Windows x64, um AppImage e um tar para Linux x64, e `SHA256SUMS.txt`. As notas da release
-listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.8.0, v0.7.5, v0.7.4, v0.7.3,
-v0.7.2 (revisão 9), v0.7.1 (revisão 8), v0.7.0 (revisão 7), v0.6.0 (revisão 6) e v0.5.0 (revisão 5)
-continuam disponíveis nas suas próprias páginas de release.
+listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.8.1,
+v0.8.0, v0.7.5, v0.7.4, v0.7.3, v0.7.2 (revisão 9), v0.7.1 (revisão 8), v0.7.0 (revisão 7), v0.6.0
+(revisão 6) e v0.5.0 (revisão 5) continuam disponíveis nas suas próprias páginas de release.
 
 ## Idiomas da documentação
 
@@ -40,8 +40,54 @@ O inglês é a língua canónica da documentação do projeto. Estão disponíve
 português do [README](README.pt.md) (este ficheiro), do [guia de contribuição](CONTRIBUTING.pt.md),
 do [código de conduta](CODE_OF_CONDUCT.pt.md), dos [avisos de terceiros](THIRD_PARTY_NOTICES.pt.md)
 e do [README do plugin](plugin/README.pt.md). A interface da aplicação está disponível em português,
-inglês e francês. Os guias de utilizador empacotados (`LEIA-ME.txt` e `LEIA-ME-Linux.txt`) continuam
-em português.
+inglês e francês. Os guias de utilizador empacotados (`LEIA-ME.txt` e `LEIA-ME-Linux.txt`) estão
+completos em português, inglês e francês (secções 1. PT, 2. EN, 3. FR).
+
+## Novidades da 0.9.0
+
+- **PrintPilot, antes Preparar 3MF (0.9.0).** A aplicação passa a chamar-se PrintPilot. Os dados
+  existentes do Preparar 3MF (definições, bobinas/impressoras, regras, calibrações,
+  configuração/cofre de IA e histórico) são copiados uma única vez, de forma segura e atómica, para a
+  nova pasta de dados, sem apagar nem alterar a pasta antiga; os identificadores técnicos e as
+  ferramentas usadas pelos assistentes continuam a funcionar.
+- **Dados do utilizador protegidos (0.9.0).** Por omissão os dados ficam em
+  `%LOCALAPPDATA%\PrintPilot\dados` no Windows e `~/.local/share/PrintPilot/dados` (ou
+  `$XDG_DATA_HOME/PrintPilot/dados`) no Linux, para que substituir a pasta do programa nunca apague
+  definições, bobinas nem histórico. O modo portátil ao lado do programa é só explícito: cria
+  `portatil.txt` ao lado do executável (ou usa `--dados`).
+- **3MF gerados ao lado do executável (0.9.0).** As saídas de Aplicar e de corte vão para a pasta
+  visível `<pasta do executável>\saidas` (Linux: ao lado do `.AppImage`), com fallback visível seguro
+  (`Documentos\PrintPilot-saidas`, `~\PrintPilot-saidas`) e, em último caso, `dados\saidas` quando a
+  pasta do programa não é gravável. Avançado > Dados e cada resultado têm botões que abrem essa pasta
+  diretamente.
+- **Verificador de atualizações só de leitura com SHA-256 obrigatório (0.9.0).** Avançado > Dados
+  consulta as Releases do GitHub (sem telemetria), mostra uma barra discreta quando há versão nova e
+  pode verificar ao iniciar. Um download só é aceite se o SHA-256 do asset corresponder ao
+  `SHA256SUMS.txt` da Release.
+- **Exportação de diagnóstico para suporte (0.9.0).** Avançado > Dados grava um único
+  `PrintPilot-diagnostico-*.txt` com versão, sistema, slicer detetado (nome, versão e se está
+  instalado), impressora/perfil e últimos logs, depois de remover tokens e nomes de utilizador.
+- **Simplificação QEM e reparação segura de malhas (0.9.0).** Na revisão podes reparar a malha (faces
+  degeneradas, orientação e furos simples) ou simplificá-la por colapso de arestas com erro
+  quadrático (Alta / Equilibrada / Leve, com contagem antes/depois). Só se altera a cópia nova, é
+  confirmada antes de aplicar e o original nunca é tocado.
+- **Reorganização de tabuleiros por cor (0.9.0).** Agrupa as peças por cor em tabuleiros separados
+  dentro da mesa da impressora, mantendo a disposição original intacta no ficheiro de origem. Os
+  tabuleiros 2+ seguem a grelha real do slicer (passo = mesa × 1,2, colunas = ceil(sqrt(n))); o
+  resultado é auditado antes de validar.
+- **Avisos informativos agrupados (0.9.0).** Os avisos informativos da revisão são agrupados por
+  categoria (tipo de peça, malha, tabuleiros, etc.) e traduzidos em PT/EN/FR.
+- **Normalização para o Anycubic Slicer Next (0.9.0).** `ensure_vertical_shell_thickness` é
+  normalizado (`enabled` -> `ensure_all`) apenas quando o destino é o Anycubic Slicer Next, sem tocar
+  noutras marcas nem noutros valores.
+- **LEIA-ME completo em PT/EN/FR (0.9.0).** `LEIA-ME.txt` e `LEIA-ME-Linux.txt` estão completos em
+  português, inglês e francês.
+- **Correções de primeira abertura e de posição dos tabuleiros (ronda 0.9.0).** O servidor local
+  fica pronto e o perfil dedicado do browser é limpo de sessões antigas antes de a janela abrir, e o
+  arranque do frontend tenta ligar-se algumas vezes antes de mostrar erro, por isso a primeira
+  abertura já não mostra «Não consegui falar com o programa». Os tabuleiros 2+ ficam dentro da área
+  útil de cada mesa no Anycubic Slicer Next (passo de grelha mesa × 1,2, ordem de linhas correta da
+  matriz 3MF e `<assemble_item>` atualizado); confirmado no 3MF real do tanque (5 tabuleiros).
 
 ## O que faz
 
@@ -196,8 +242,9 @@ em português.
   `project_settings.config` são rejeitados, e os perfis resolvidos são sanitizados antes de chamar o
   CLI do slicer. Os limites ZIP protegem `garantir_sem_scripts()` contra ficheiros ou compressão
   abusivos. A validação volta a verificar o SHA-256 dos papéis instalados antes e depois da segunda
-  passagem sem reescrever o hash do plano ou da parte, e os caminhos de saída ficam confinados a
-  `dados/saidas`.
+  passagem sem reescrever o hash do plano ou da parte, e os caminhos de saída ficam confinados à
+  pasta de saídas (`<pasta do executável>/saidas` ou o fallback seguro; o histórico `dados/saidas`
+  continua aceite para planos migrados).
 - **Sessão local (schema 2).** `sessao.json` guarda apenas `token_descoberta`, usado para saúde
   leve e para despertar a janela por `POST /api/despertar`. O token de confirmação fica apenas na
   memória do servidor e no cookie da UI, nunca no ficheiro. O MCP continua a poder abrir a janela
@@ -226,7 +273,7 @@ em português.
 O código Python, a UI web, os testes e os recursos estão em `portatil/fonte/`; `plugin/` é o bundle do
 DeepSeek Harness; `requirements.txt`, `Makefile` e `.github/` contêm dependências, atalhos e CI. Os
 guias de utilizador empacotados `portatil/fonte/LEIA-ME.txt` e `portatil/fonte/LEIA-ME-Linux.txt`
-estão em português.
+estão em português, inglês e francês.
 
 ## Começar a partir do código-fonte
 
@@ -239,8 +286,10 @@ python principal.py
 ```
 
 No Windows, usa `py -3.12` em vez de `python`, se necessário. A aplicação serve em `127.0.0.1`, abre o
-browser do sistema e guarda os dados em `dados/`, ao lado do programa (ao lado do AppImage no Linux).
-O primeiro arranque mostra um assistente de configuração curto.
+browser do sistema e guarda os dados por omissão em `%LOCALAPPDATA%\PrintPilot\dados` no Windows ou
+`~/.local/share/PrintPilot/dados` no Linux; os 3MF gerados vão para `<pasta do executável>/saidas` (ou
+para o fallback visível seguro). Cria `portatil.txt` ao lado do executável para modo portátil
+explícito. O primeiro arranque mostra um assistente de configuração curto.
 
 O servidor MCP usa a mesma dependência. A partir de `portatil/fonte`, corre `python mcp_principal.py
 --versao`; `--dados /caminho/para/dados` seleciona uma pasta de dados. O processo comunica com um
@@ -317,7 +366,7 @@ seguro preservá-los.
 
 **Planear corte** apenas pré-visualiza os fragmentos (volume, dimensões, verificações
 manifold/fechado, papéis e folgas dos conectores) e a sequência de planos de corte. **Confirmar e
-aplicar corte** pede uma confirmação explícita, cria uma pasta nova em `dados/saidas/`, escreve cada
+aplicar corte** pede uma confirmação explícita, cria uma pasta nova em `saidas/` (ao lado do executável ou no fallback seguro), escreve cada
 peça como STL e 3MF de geometria simples, prepara o 3MF de cada peça com os perfis oficiais e a
 variante de suporte escolhida/automática, e corre a validação real de fatiamento por peça. **Abrir no
 slicer** é ativado por peça só depois de essa peça passar a validação estrutural e de fatiamento e o
@@ -396,7 +445,7 @@ A máquina de compilação precisa de PyInstaller e `mcp`; a GUI e o MCP empacot
 
 | Variável | Finalidade |
 |---|---|
-| `PREPARAR3MF_DADOS` (`DSH_3MF_DADOS` é um alias legado) | Substitui a pasta de dados (por omissão: `dados/` ao lado do executável ou do AppImage) |
+| `PREPARAR3MF_DADOS` (`DSH_3MF_DADOS` é um alias legado) | Substitui a pasta de dados (por omissão: `%LOCALAPPDATA%\PrintPilot\dados` no Windows, `~/.local/share/PrintPilot/dados` no Linux; as saídas vão para `<pasta do executável>/saidas`) |
 | `APPIMAGE` | Definida pelo runtime do AppImage; a aplicação usa a pasta do AppImage para dados/tmp |
 | `PREPARAR3MF_SLICER_EXE` | Caminho explícito do executável do Slicer Next |
 | `PREPARAR3MF_SLICER_DATA` / `ANYCUBIC_SLICER_DATA` | Pasta explícita dos dados de perfis do Slicer Next |
@@ -420,10 +469,11 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-A suite completa tem **762 testes** em 43 módulos. Sem slicer, 39 módulos passam (708 testes, 0
-falhas, 0 erros, 15 skips esperados); os quatro módulos restantes (`test_http.py`, `test_novos.py`,
-`test_preparar.py` e `test_regras_calibracoes.py`) precisam do slicer e passam com Anycubic Slicer
-Next 2.0.0.8 (54 testes, 0 falhas, 0 skips). Tudo passou no Windows com Python 3.12.10. Os testes de integração sem interface exigem o CLI e os perfis oficiais do slicer
+A suite completa tem **851 testes** em 47 módulos. Sem slicer, **43 módulos passam (797 testes, 0
+falhas, 0 erros, 15 skips esperados)** com `PREPARAR3MF_IGNORAR_SLICER=1`; os quatro módulos
+restantes (`test_http.py`, `test_novos.py`, `test_preparar.py` e `test_regras_calibracoes.py`) precisam
+do slicer e passam com Anycubic Slicer Next 2.0.0.8 (**54 testes, 0 falhas, 0 skips**). Tudo passou
+no Windows com Python 3.12.10. Os testes de integração sem interface exigem o CLI e os perfis oficiais do slicer
 correspondente; `test_marcas.py` e `test_orca.py` saltam os testes reais quando a instalação
 correspondente não está presente e usam fixtures sintéticas para a lógica dos adaptadores na
 execução sem slicer.
@@ -434,13 +484,14 @@ Para uma execução rápida, sem slicer:
 make test-noslicer
 ```
 
-Este alvo corre os **39 módulos sem slicer** também listados em `.github/workflows/ci.yml`:
-**39 módulos, 708 testes, 0 falhas, 0 erros, 15 skips esperados** sem slicer; os quatro módulos
+Este alvo corre os **43 módulos sem slicer** também listados em `.github/workflows/ci.yml`:
+**43 módulos, 797 testes, 0 falhas, 0 erros, 15 skips esperados** sem slicer; os quatro módulos
 `test_http.py`, `test_novos.py`, `test_preparar.py` e `test_regras_calibracoes.py` ainda têm
-asserções de fatiamento real e correm localmente com um slicer instalado. O GitHub Actions corre as
-verificações estáticas e o subconjunto sem slicer em Ubuntu e Windows através de uma matriz. Os
-testes de integração de fatiamento não fazem parte da CI porque os runners alojados no GitHub não têm
-o Anycubic Slicer Next, o Bambu Studio nem o OrcaSlicer instalados.
+asserções de fatiamento real e correm localmente com um slicer instalado (54 testes, 54/54 com o
+Anycubic Slicer Next 2.0.0.8). O GitHub Actions corre as verificações estáticas e o subconjunto sem
+slicer em Ubuntu e Windows através de uma matriz. Os testes de integração de fatiamento não fazem
+parte da CI porque os runners alojados no GitHub não têm o Anycubic Slicer Next, o Bambu Studio nem o
+OrcaSlicer instalados.
 
 Verificações estáticas:
 
@@ -453,7 +504,7 @@ node --check portatil/fonte/recursos/web/app.js
 
 ## Privacidade e segurança
 
-O Preparar 3MF corre na tua máquina. Nunca carrega geometria 3MF ou STL; com a IA na nuvem ativada, o
+O PrintPilot corre na tua máquina. Nunca carrega geometria 3MF ou STL; com a IA na nuvem ativada, o
 fornecedor recebe apenas um resumo JSON compacto de medições e regras selecionadas. Uma LLM local
 configurada recebe esse resumo no endereço local ou da rede privada que indicaste; nenhum fornecedor
 na nuvem é contactado por esse pedido. Os nomes e metadados dos ficheiros são tratados como dados não
@@ -464,7 +515,7 @@ reposto, sem expor o conteúdo; os cofres existentes nunca são sobrescritos em 
 confirmação nunca é persistido em `sessao.json`; só lá fica o token de descoberta usado na saúde
 leve e em despertar a janela.
 
-O Preparar 3MF não está afiliado nem é apoiado pela Anycubic ou pela Bambu Lab. O Anycubic Slicer
+O PrintPilot não está afiliado nem é apoiado pela Anycubic ou pela Bambu Lab. O Anycubic Slicer
 Next, o Bambu Studio, os respetivos perfis e nomes relacionados são propriedade dos seus donos; consulta
 [`THIRD_PARTY_NOTICES.pt.md`](THIRD_PARTY_NOTICES.pt.md).
 
@@ -473,9 +524,11 @@ Next, o Bambu Studio, os respetivos perfis e nomes relacionados são propriedade
 A integração com IA foi exercitada com respostas HTTP simuladas, credenciais deliberadamente
 inválidas e um servidor local mock compatível com OpenAI; ainda não foi testada com uma chave real
 na nuvem nem com um modelo local real como Ollama, LM Studio ou llama.cpp. Os testes manuais das
-novidades da 0.8.0 feitos pelo utilizador correram bem, e o teste manual final da 0.8.1 também
-passou: o executável Windows extraído do ZIP abriu sem administrador, o aviso falso da unidade '1.0'
-desapareceu e o 3MF do tanque com 7 tabuleiros abriu e fatiou corretamente no Anycubic Slicer Next.
+novidades da 0.8.0 e da 0.8.1 feitos pelo utilizador correram bem, e o teste manual final da 0.9.0
+também passou: o executável Windows extraído do ZIP abriu à primeira, sem administrador e sem erro de
+ligação, os dados migraram para `%LOCALAPPDATA%\PrintPilot\dados`, os 3MF foram para `<exe>\saidas`,
+o LEIA-ME estava completo em PT/EN/FR, o diagnóstico ficou preenchido e os 5 tabuleiros reorganizados
+por cor do tanque abriram bem centrados no Anycubic Slicer Next.
 A aceitação visual no browser e a
 confirmação do botão «Ver perfis do slicer» com diferentes perfis instalados continuam a ser
 verificações humanas. Para a experimentar a
@@ -531,7 +584,7 @@ Next instalado continua a ser algo em que a comunidade pode ajudar.
 
 ## Créditos e contribuição
 
-O Preparar 3MF é escrito e mantido por [Arcanjo-Gabriel](https://github.com/Arcanjo-Gabriel). Os perfis
+O PrintPilot é escrito e mantido por [Arcanjo-Gabriel](https://github.com/Arcanjo-Gabriel). Os perfis
 e o material de referência do Anycubic Slicer são conteúdo de terceiros derivado do Anycubic Slicer
 Next (família de perfis 1.3.x; esta entrega foi validada com a versão 2.0.0.8); o Bambu Studio e o
 OrcaSlicer são usados como fontes locais opcionais de perfis oficiais e de fatiamento por CLI

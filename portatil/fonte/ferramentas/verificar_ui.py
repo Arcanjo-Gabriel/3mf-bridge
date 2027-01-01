@@ -2,7 +2,7 @@
 
 Pode testar o código-fonte ou o executável final:
     python ferramentas/verificar_ui.py
-    python ferramentas/verificar_ui.py --app ..\\Windows\\Preparar3MF\\Preparar3MF.exe
+    python ferramentas/verificar_ui.py --app ..\\Windows\\PrintPilot\\PrintPilot.exe
 
 Usa dados temporários e um HOME temporário (não toca nos dados reais nem nas
 ligações reais). Percorre assistente → Avançado → Início → Revisão → confirmar
@@ -46,7 +46,7 @@ def _slicer_pids() -> set[int]:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--app", default="", help="Preparar3MF.exe final; omitir para usar principal.py")
+    ap.add_argument("--app", default="", help="PrintPilot.exe final; omitir para usar principal.py")
     ap.add_argument("--sem-fechar-slicer", action="store_true")
     args = ap.parse_args(argv)
     _python_selenium()

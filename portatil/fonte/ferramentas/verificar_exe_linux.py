@@ -39,15 +39,15 @@ def req(conn, metodo, rota, headers=None, corpo=None, timeout=300):
 
 
 def main() -> int:
-    appimage_orig = DIST / f"Preparar3MF-{VERSAO}-x86_64.AppImage"
-    if not appimage_orig.is_file() or not (DIST / "Preparar3MF-MCP").is_file():
+    appimage_orig = DIST / f"PrintPilot-{VERSAO}-x86_64.AppImage"
+    if not appimage_orig.is_file() or not (DIST / "PrintPilot-MCP").is_file():
         print(f"AppImage/MCP não encontrados em {DIST}; constrói primeiro.", file=sys.stderr)
         return 2
     tmp = Path(tempfile.mkdtemp(prefix="p3mf-appimage-teste-"))
     appimage = tmp / appimage_orig.name
     shutil.copy2(appimage_orig, appimage)
     os.chmod(appimage, 0o755)
-    for nome in ("Preparar3MF-MCP", "_internal_mcp", "plugin-dsh", "LEIA-ME-Linux.txt"):
+    for nome in ("PrintPilot-MCP", "_internal_mcp", "plugin-dsh", "LEIA-ME-Linux.txt"):
         p = DIST / nome
         if p.is_dir():
             shutil.copytree(p, tmp / nome)
@@ -85,11 +85,12 @@ def main() -> int:
         st, _, d = req(conn, "GET", "/api/saude", base); s = json.loads(d)
         assert st == 200 and s["ok"] and s["versao"] == VERSAO, s
         assert s["nunca_imprime"] and s["nunca_altera_original"] and s["nunca_escreve_no_slicer"]
-        assert Path(s["dados_dir"]).resolve() == (tmp / "dados").resolve(), s["dados_dir"]
-        assert Path(s["tmp_dir"]).resolve() == (tmp / "dados" / "tmp").resolve(), s["tmp_dir"]
+        dados_esperados = (Path(env["HOME"]) / ".local" / "share" / "PrintPilot" / "dados").resolve()
+        assert Path(s["dados_dir"]).resolve() == dados_esperados, s["dados_dir"]
+        assert Path(s["tmp_dir"]).resolve() == (dados_esperados / "tmp").resolve(), s["tmp_dir"]
         assert s["modo"] == "appimage", s["modo"]
         assert s["slicer"]["slicer_instalado"] is False, s["slicer"]
-        evidencia["passos"].append("AppImage arrancou; dados e temporários ficaram ao lado do .AppImage via APPIMAGE")
+        evidencia["passos"].append("AppImage arrancou; dados e temporários em ~/.local/share/PrintPilot/dados (pasta do utilizador)")
         evidencia["versao"] = s["versao"]; evidencia["slicer_instalado"] = False
         st, _, d = req(conn, "POST", "/api/assistente", post, {"bico_mm": "0.4", "concluido": True})
         assert st == 200, d[:300]
@@ -109,6 +110,13 @@ def main() -> int:
         st, _, d = req(conn, "POST", "/api/aplicar", post, {"plano_id": pid, "confirmado": True, "sha256_plano": sha})
         obj = json.loads(d); assert st == 200, obj
         saida = Path(obj["resultado"]["arquivo_saida"]); assert saida.is_file()
+        # 0.9.0 (ronda): os 3MF gerados ficam numa pasta ``saidas`` ao lado do
+        # AppImage (pasta do ficheiro .AppImage, não a montagem temporária).
+        assert Path(s["saidas_dir"]).resolve() == (tmp / "saidas").resolve(), s.get("saidas_dir")
+        assert saida.resolve().is_relative_to((tmp / "saidas").resolve()), saida
+        assert not saida.resolve().is_relative_to((dados_esperados / "saidas").resolve()), saida
+        evidencia["saidas_dir"] = s["saidas_dir"]
+        evidencia["saida_ao_lado_do_appimage"] = True
         st, _, d = req(conn, "POST", "/api/validar", post, {"plano_id": pid})
         obj = json.loads(d); val = obj.get("validacao", {})
         assert st == 200 and val.get("estrutural", {}).get("ok") is True, val
@@ -122,10 +130,10 @@ def main() -> int:
         try:
             sys.path.insert(0, str(RAIZ))
             from servidor.ligacoes import _sondar_mcp
-            mcp = _sondar_mcp(str(tmp / "Preparar3MF-MCP"), str(tmp), timeout=60)
+            mcp = _sondar_mcp(str(tmp / "PrintPilot-MCP"), str(tmp), timeout=60)
             assert mcp.get("ok"), mcp
             evidencia["mcp"] = mcp.get("detalhes")
-            evidencia["passos"].append("Preparar3MF-MCP (Linux) respondeu à sonda stdio e listou as 8 ferramentas")
+            evidencia["passos"].append("PrintPilot-MCP (Linux) respondeu à sonda stdio e listou as 8 ferramentas")
         except AssertionError:
             raise
         except Exception as e:

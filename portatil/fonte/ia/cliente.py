@@ -456,7 +456,7 @@ def _pedir_chat(cfg, chave, sistema, utilizador, esquema, transporte, timeout, p
     if chave:
         headers["Authorization"] = f"Bearer {chave}"
     if provedor == "openrouter":
-        headers["X-Title"] = "Preparar 3MF"
+        headers["X-Title"] = "PrintPilot"
     st, corpo = transporte(base + "/chat/completions", headers, payload, timeout)
     if st != 200 or not isinstance(corpo, dict):
         return None, _erro_api(st, corpo), _uso_de(corpo if isinstance(corpo, dict) else {}, provedor)
@@ -548,7 +548,7 @@ def _teste_pedido(cfg: dict, chave: str, transporte, timeout: int) -> tuple[bool
     payload = {"model": modelo, "messages": [{"role": "user", "content": texto_pedido}], "max_tokens": 16}
     headers = {"Authorization": f"Bearer {chave}"}
     if prov == "openrouter":
-        headers["X-Title"] = "Preparar 3MF"
+        headers["X-Title"] = "PrintPilot"
     st, corpo = transporte(base + "/chat/completions", headers, payload, timeout)
     if st != 200 or not isinstance(corpo, dict):
         return False, _erro_api(st, corpo), uso

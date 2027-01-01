@@ -752,7 +752,7 @@ class AlterarSlotsFerramenta(_BaseMCP):
             r = mcp_servidor.alterar_slots([{"slot": 3, "nome": "novo", "motivo": "Teste"}])
         self.assertFalse(r["ok"])
         self.assertEqual(r["estado"], "app-indisponivel")
-        self.assertEqual(r["mensagem"], "Abre o Preparar 3MF e tenta outra vez.")
+        self.assertEqual(r["mensagem"], "Abre o PrintPilot e tenta outra vez.")
         self.assertEqual(servico.ler_slots(), antes)
         self.assertEqual(self._pendentes(), [])
 
@@ -1003,13 +1003,13 @@ class AcordarApp(unittest.TestCase):
         with patch.object(mcp_janela, "localizar_comando_app", return_value=None):
             r = mcp_janela.acordar_app(timeout_s=1)
         self.assertFalse(r["ok"])
-        self.assertEqual(r["mensagem"], "Abre o Preparar 3MF e tenta outra vez.")
+        self.assertEqual(r["mensagem"], "Abre o PrintPilot e tenta outra vez.")
 
     def test_congelado_usa_o_irmao_na_mesma_pasta(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-mcp-frozen-") as d:
             base = Path(d)
-            nome_mcp = "Preparar3MF-MCP.exe" if os.name == "nt" else "Preparar3MF-MCP"
-            nome_app = "Preparar3MF.exe" if os.name == "nt" else "Preparar3MF"
+            nome_mcp = "PrintPilot-MCP.exe" if os.name == "nt" else "PrintPilot-MCP"
+            nome_app = "PrintPilot.exe" if os.name == "nt" else "PrintPilot"
             mcp = base / nome_mcp
             app = base / nome_app
             mcp.write_text("x", encoding="utf-8")
@@ -1030,7 +1030,7 @@ class AcordarApp(unittest.TestCase):
                 patch.object(mcp_janela.sessao, "ler", return_value=None):
             r = mcp_janela.acordar_app(timeout_s=2)
         self.assertFalse(r["ok"])
-        self.assertEqual(r["mensagem"], "Abre o Preparar 3MF e tenta outra vez.")
+        self.assertEqual(r["mensagem"], "Abre o PrintPilot e tenta outra vez.")
 
 
 # ---- entrypoint ------------------------------------------------------------

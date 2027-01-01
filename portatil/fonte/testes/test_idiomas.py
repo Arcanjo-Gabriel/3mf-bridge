@@ -318,7 +318,7 @@ class IdiomasWeb(unittest.TestCase):
             "URL do servidor local inválida",
             "Indica a URL do servidor local.",
             "Usar IA nas propostas quando o LLM local estiver disponível",
-            "O LLM local não precisa de chave de API. Só o teu computador ou a tua rede privada recebem o resumo da análise; nada é enviado para a internet pelo Preparar 3MF.",
+            "O LLM local não precisa de chave de API. Só o teu computador ou a tua rede privada recebem o resumo da análise; nada é enviado para a internet pelo PrintPilot.",
             "Endereço compatível com OpenAI. Exemplos: Ollama http://127.0.0.1:11434/v1 · LM Studio http://127.0.0.1:1234/v1 · llama.cpp http://127.0.0.1:8080/v1. Só são aceites endereços locais ou da rede privada.",
         ):
             for lang in ("en", "fr"):

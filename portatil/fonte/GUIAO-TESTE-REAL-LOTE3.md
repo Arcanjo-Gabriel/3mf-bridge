@@ -1,7 +1,7 @@
 # Guião de teste real — Lote 3 alargado (v0.7.5 local)
 
 Roteiro prático para testar **4 tipos de peça** (escultura, vaso, caixa, funcional)
-com a **API local do Preparar 3MF** e com um **LLM local** (Ollama, LM Studio ou
+com a **API local do PrintPilot** e com um **LLM local** (Ollama, LM Studio ou
 llama.cpp), incluindo um caso explícito de **prompt injection** em
 `nota_utilizador`.
 

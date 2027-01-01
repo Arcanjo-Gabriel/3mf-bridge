@@ -283,6 +283,35 @@ _PREFIXOS_ORCA = ("creality", "elegoo", "voron")
 _PREFIXOS_PRUSA = ("prusa",)
 
 
+def normalizar_parametros_destino(cfg: dict, marca_id: str | None) -> dict:
+    """Normaliza parâmetros específicos do slicer de destino (0.9.0).
+
+    O Anycubic Slicer Next substitui o valor legado «enabled» de
+    ``ensure_vertical_shell_thickness`` por «ensure_all» ao abrir o 3MF e mostra
+    uma caixa de aviso. Normaliza-se só para Anycubic e só esse valor legado;
+    as outras marcas e os outros valores ficam intactos. Devolve o próprio
+    dicionário (modificado no lugar) para conveniência dos chamadores.
+    """
+    if isinstance(cfg, dict) and str(marca_id or "").strip().casefold() == "anycubic":
+        if str(cfg.get("ensure_vertical_shell_thickness", "")).strip().lower() == "enabled":
+            cfg["ensure_vertical_shell_thickness"] = "ensure_all"
+    return cfg
+
+
+def _normalizar_parametros_plano(plano: dict) -> dict:
+    """Aplica normalizar_parametros_destino à configuração final de um plano."""
+    try:
+        interno = plano.get("_interno") or {}
+        cfg = interno.get("config_final")
+        opcoes = plano.get("opcoes") or {}
+        marca = opcoes.get("marca_id") or _impressoras.marca_id(opcoes.get("impressora"))
+        if isinstance(cfg, dict):
+            normalizar_parametros_destino(cfg, marca)
+    except Exception:
+        pass
+    return plano
+
+
 def _familia_destino(marca_id: str | None) -> str | None:
     mid = str(marca_id or "").strip().casefold()
     if mid == "anycubic":
@@ -773,6 +802,8 @@ def _plano_3mf(caminho: Path, rep: dict, slots: list[dict], bico: str, objetivo:
         for a in rec_res["avisos"]:
             avisos.append(_aviso(a.get("codigo", "receita"), a.get("mensagem", ""), a.get("nivel", "info")))
     conflitos_calibracao = _aplicar_calibracoes_config(final_cfg, base_cfg, mapeamento)
+    # 0.9.0: normalização de parâmetros do slicer de destino (Anycubic Slicer Next).
+    normalizar_parametros_destino(final_cfg, marca_id)
     final_cfg["filament_type"] = [str(m.get("slot_material") or "").strip().upper() for m in mapeamento]
     final_cfg["filament_settings_id"] = list(filamentos_finais)
     # Remover post_process também da base oficial (a chave existe, vazia, no
@@ -1068,6 +1099,27 @@ def propor(caminho: str, slots: list | None = None, bico: str = "0.4", objetivo:
         except Exception as e:  # informativo; nunca impede um plano já válido
             mensagem = e.mensagem if isinstance(e, ErroPreparacao) else f"erro interno ({type(e).__name__})"
             plano.setdefault("avisos", []).append(_aviso("gcode-estrangeiro-diagnostico-falhou", "Não foi possível inspecionar o G-code personalizado: " + str(mensagem), "aviso"))
+    # 0.9.0 Fase 3: pré-visualização das operações de malha e da reorganização
+    # por cor (só para a revisão; nunca altera o original nem bloqueia o plano).
+    try:
+        from .malhas_avancado import _leitura_mesa as _mesa_de_config, prever_operacoes
+
+        mesa_mm = None
+        cfg_final = (plano.get("_interno") or {}).get("config_final") or {}
+        _w, _h, _origem_mesa = _mesa_de_config(cfg_final if isinstance(cfg_final, dict) else {})
+        if _w and _h:
+            mesa_mm = (_w, _h)
+        plano["malhas_avancado"] = prever_operacoes(p, mesa_mm=mesa_mm)
+    except Exception as e:  # informativo; nunca impede um plano já válido
+        mensagem = e.mensagem if isinstance(e, ErroPreparacao) else f"erro interno ({type(e).__name__})"
+        plano["malhas_avancado"] = {
+            "schema": 1, "tipo": p.suffix.lower().lstrip("."), "disponivel": False,
+            "motivo": "Não foi possível calcular a pré-visualização das operações de malha: " + str(mensagem),
+            "malha": {"disponivel": False, "motivo": mensagem},
+            "reparacao": {"disponivel": False, "motivo": mensagem},
+            "simplificacao": {"disponivel": False, "motivo": mensagem, "niveis": {}},
+            "reorganizacao": None,
+        }
     return plano
 
 
@@ -1191,9 +1243,19 @@ def aplicar(plano_path: str, saida_dir: str, perfil_dir: str | None = None, conf
         FATOR_POLEGADAS_MM, normalizar_correcoes, transformar_malha_stl, transformar_membros_3mf,
     )
     from .gcode_estrangeiro import normalizar_remocoes, remover_membros_gcode
+    from .malhas_avancado import (
+        _leitura_mesa as _mesa_de_config_malha, aplicar_operacoes_membros, aplicar_operacoes_stl,
+        normalizar_operacoes, normalizar_reorganizacao,
+    )
     correcoes = normalizar_correcoes(confirmacao.get("correcoes"), plano.get("cabimento"))
     remocoes = normalizar_remocoes(confirmacao.get("remocoes"), plano.get("gcode_estrangeiro"))
     remover_gcode = remocoes.get("gcode_personalizado_estrangeiro") is True
+    previa_malha = plano.get("malhas_avancado") if isinstance(plano.get("malhas_avancado"), dict) else {}
+    operacoes_malha = normalizar_operacoes(confirmacao.get("operacoes"), previa_malha)
+    reorganizar = normalizar_reorganizacao(confirmacao.get("reorganizar"), previa_malha).get("reorganizar") is True
+    fazer_malha = bool(operacoes_malha.get("reparar") or operacoes_malha.get("simplificar"))
+    if reorganizar and plano.get("tipo") != "3mf":
+        raise ErroPreparacao("reorganizacao-nao-disponivel", "A reorganização de tabuleiros por cor só está disponível em ficheiros 3MF. Nada foi alterado.")
     entrada = Path(plano["caminho_entrada"])
     if not entrada.is_file():
         raise ErroPreparacao("original-desapareceu", "O ficheiro original já não está disponível. Volta a carregá-lo e a propor.")
@@ -1223,8 +1285,9 @@ def aplicar(plano_path: str, saida_dir: str, perfil_dir: str | None = None, conf
         resultado_extra = {}
         if plano["tipo"] == "3mf":
             cfg = _config_de_plano(plano)
+            normalizar_parametros_destino(cfg, marca_id)
             interno = plano["_interno"]
-            if any(correcoes.values()) or remover_gcode:
+            if any(correcoes.values()) or remover_gcode or fazer_malha or reorganizar:
                 interno = copy.deepcopy(interno)
                 membros_orig = _ler_membros(entrada)
                 membros_novos = membros_orig
@@ -1241,13 +1304,29 @@ def aplicar(plano_path: str, saida_dir: str, perfil_dir: str | None = None, conf
                     info_t["dimensoes_originais_mm"] = list(_d0) if isinstance(_d0, list) else None
                     info_t["z_min_original_mm"] = info_t.get("z_min_antes_mm")
                     resultado_extra["correcoes_geom"] = info_t
+                if fazer_malha or reorganizar:
+                    _cfg_m = plano.get("_interno", {}).get("config_final") if isinstance(plano.get("_interno"), dict) else None
+                    _w_m, _h_m, _origem_m = _mesa_de_config_malha(_cfg_m if isinstance(_cfg_m, dict) else {})
+                    if _w_m and _h_m:
+                        mesa_mm = (_w_m, _h_m)
+                    else:
+                        mesa_mm = None
+                        if reorganizar:
+                            raise ErroPreparacao("reorganizacao-sem-mesa", "Não foi possível obter a mesa da impressora para reorganizar os tabuleiros. Nada foi alterado.")
+                    membros_novos, info_m = aplicar_operacoes_membros(
+                        membros_novos, operacoes=operacoes_malha, reorganizar=reorganizar, mesa_mm=mesa_mm)
+                    resultado_extra["malhas_avancado"] = info_m
+                    if info_m.get("reorganizacao") and info_m["reorganizacao"].get("ok"):
+                        resultado_extra["malhas_avancado"]["reorganizacao"]["mesa"] = {
+                            "largura_mm": _w_m, "altura_mm": _h_m, "origem": _origem_m}
                 if remover_gcode:
                     membros_novos, info_r = remover_membros_gcode(membros_novos)
                     resultado_extra["remocoes_gcode"] = info_r
                 _escrever_membros_com_cfg(membros_novos, cfg, stage / nome_saida)
                 # Os membros protegidos passam a ser os da cópia já preparada
-                # (transformada e/ou sem G-code estrangeiro); o validador
-                # comparará o resultado com este estado confirmado.
+                # (transformada, simplificada/reparada, reorganizada e/ou sem
+                # G-code estrangeiro); o validador comparará o resultado com
+                # este estado confirmado.
                 interno["membros_protegidos"] = [
                     {"nome": info.filename, "sha256": _sha_bytes(data), "tamanho": len(data)}
                     for info, data in membros_novos if info.filename != CONFIG_MEMBRO
@@ -1256,6 +1335,11 @@ def aplicar(plano_path: str, saida_dir: str, perfil_dir: str | None = None, conf
                     interno["correcoes_geom_aplicadas"] = dict(correcoes)
                 if remover_gcode:
                     interno["remocoes_gcode_aplicadas"] = dict(remocoes)
+                if fazer_malha or reorganizar:
+                    interno["malhas_avancado_aplicadas"] = {
+                        "operacoes": dict(operacoes_malha), "reorganizar": reorganizar,
+                        "resultado": resultado_extra.get("malhas_avancado"),
+                    }
                 resultado_extra["membros_protegidos_pos"] = copy.deepcopy(interno["membros_protegidos"])
             else:
                 _escrever_3mf(entrada, stage / nome_saida, cfg)
@@ -1276,10 +1360,21 @@ def aplicar(plano_path: str, saida_dir: str, perfil_dir: str | None = None, conf
                 resultado_extra["correcoes_geom"] = info_t
                 interno = copy.deepcopy(interno)
                 interno["correcoes_geom_aplicadas"] = dict(correcoes)
+            if fazer_malha:
+                alvo_malha = stage / "_modelo_malha.stl"
+                info_m = aplicar_operacoes_stl(modelo_stl, alvo_malha, operacoes_malha)
+                resultado_extra["malhas_avancado"] = info_m
+                if info_m.get("alterada") and alvo_malha.is_file():
+                    modelo_stl = alvo_malha
+                interno = copy.deepcopy(interno)
+                interno["malhas_avancado_aplicadas"] = {"operacoes": dict(operacoes_malha), "reorganizar": False, "resultado": info_m}
             maquina, processo, filamentos = interno["maquina"], interno["processo"], interno["filamentos"]
             slot_escolhido = next((m for m in plano["opcoes"]["slots"] if m.get("indice") == interno.get("slot_material")), None)
             cor = normalizar_cor((slot_escolhido or {}).get("cor", "")) or "#f2754e"
-            res = slicer_cli.gerar_projeto_oficial(maquina, processo, filamentos, overrides=interno.get("overrides") or {}, modelo=modelo_stl, output_dir=stage, output_name="preparado", perfil_dir=perfil_dir, filament_colours=[cor], marca=marca_id)
+            overrides_stl = copy.deepcopy(interno.get("overrides") or {})
+            if isinstance(overrides_stl, dict):
+                normalizar_parametros_destino(overrides_stl, marca_id)
+            res = slicer_cli.gerar_projeto_oficial(maquina, processo, filamentos, overrides=overrides_stl, modelo=modelo_stl, output_dir=stage, output_name="preparado", perfil_dir=perfil_dir, filament_colours=[cor], marca=marca_id)
             editavel = Path(res["editable_3mf"])
             if not editavel.is_file():
                 raise ErroPreparacao("slicer-sem-projeto", f"O {slicer_vis} não deixou um projeto editável para guardar.")
@@ -1306,6 +1401,7 @@ def aplicar(plano_path: str, saida_dir: str, perfil_dir: str | None = None, conf
             (stage / editavel.name).replace(stage / nome_saida)
             try:
                 (stage / "_modelo_corrigido.stl").unlink(missing_ok=True)
+                (stage / "_modelo_malha.stl").unlink(missing_ok=True)
             except OSError:
                 pass
             for p in list(stage.glob("preparado.gcode")) + list(stage.glob("preparado.gcode.3mf")):
@@ -1320,6 +1416,7 @@ def aplicar(plano_path: str, saida_dir: str, perfil_dir: str | None = None, conf
             "arquivo_saida_nome": nome_saida, "original_nao_alterado": True, "slicer_profiles_nao_escritos": True,
             "opcoes": plano["opcoes"], "fonte": plano.get("fonte"), "diff": plano.get("diff"),
             "correcoes_geom": resultado_extra.get("correcoes_geom"),
+            "malhas_avancado": resultado_extra.get("malhas_avancado"),
             "mapeamento_filamentos": plano.get("mapeamento_filamentos", []), "bloqueios": plano.get("bloqueios", []), "avisos": plano.get("avisos", []),
             "perfis": resultado_extra.get("perfis"), **({"fatiamento_preliminar": resultado_extra["fatiamento_preliminar"]} if "fatiamento_preliminar" in resultado_extra else {}),
             "verificacoes_visuais": [f"Abrir no {slicer_vis} e confirmar que a máquina e o bico escolhidos correspondem ao plano.", "Confirmar a orientação, a primeira camada, o brim e eventuais suportes.", "Em 3MF multicor, confirmar as cores dos objetos pintados; em 3MF com G-code personalizado, confirmar pausas/trocas de cor.", "Rever o diff e os avisos, sobretudo cores pouco próximas, materiais incompatíveis e valores oficiais contraditórios."],
@@ -1330,7 +1427,7 @@ def aplicar(plano_path: str, saida_dir: str, perfil_dir: str | None = None, conf
     except Exception:
         shutil.rmtree(stage, ignore_errors=True)
         raise
-    return {"ok": True, "plano_id": plano["plano_id"], "tipo": plano["tipo"], **({"remocoes_gcode": resultado_extra["remocoes_gcode"]} if "remocoes_gcode" in resultado_extra else {}), "arquivo_saida": str(final_dir / nome_saida), "arquivo_saida_sha256": _sha_file(final_dir / nome_saida), "pasta_saida": str(final_dir), "perfis_dir": str(final_dir / "perfis"), "relatorio": str(final_dir / "relatorio_preparacao.json"), "perfis": resultado_extra.get("perfis"), **({"fatiamento_preliminar": resultado_extra["fatiamento_preliminar"]} if "fatiamento_preliminar" in resultado_extra else {}), **({"correcoes_geom": resultado_extra["correcoes_geom"]} if "correcoes_geom" in resultado_extra else {}), **({"membros_protegidos": resultado_extra["membros_protegidos_pos"]} if "membros_protegidos_pos" in resultado_extra else {})}
+    return {"ok": True, "plano_id": plano["plano_id"], "tipo": plano["tipo"], **({"remocoes_gcode": resultado_extra["remocoes_gcode"]} if "remocoes_gcode" in resultado_extra else {}), "arquivo_saida": str(final_dir / nome_saida), "arquivo_saida_sha256": _sha_file(final_dir / nome_saida), "pasta_saida": str(final_dir), "perfis_dir": str(final_dir / "perfis"), "relatorio": str(final_dir / "relatorio_preparacao.json"), "perfis": resultado_extra.get("perfis"), **({"fatiamento_preliminar": resultado_extra["fatiamento_preliminar"]} if "fatiamento_preliminar" in resultado_extra else {}), **({"correcoes_geom": resultado_extra["correcoes_geom"]} if "correcoes_geom" in resultado_extra else {}), **({"malhas_avancado": resultado_extra["malhas_avancado"]} if "malhas_avancado" in resultado_extra else {}), **({"membros_protegidos": resultado_extra["membros_protegidos_pos"]} if "membros_protegidos_pos" in resultado_extra else {})}
 
 
 def _contem_post_process(obj) -> bool:
@@ -1344,6 +1441,52 @@ def _contem_post_process(obj) -> bool:
     elif isinstance(obj, list):
         return any(_contem_post_process(x) for x in obj)
     return False
+
+
+def _verificar_malhas_avancado(plano: dict, rep: dict, saida: Path) -> dict:
+    """Confere o ficheiro preparado contra as operações de malha confirmadas.
+
+    Verifica: contagem de triângulos (antes/depois igual à registada),
+    volume próximo do registado, e — quando houve reorganização por cor —
+    que os tabuleiros do ficheiro final correspondem aos previstos.
+    """
+    reg = plano.get("malhas_avancado_aplicadas")
+    if not isinstance(reg, dict):
+        reg = (plano.get("_interno") or {}).get("malhas_avancado_aplicadas")
+    if not isinstance(reg, dict):
+        return {"aplicadas": False}
+    ops = reg.get("operacoes") if isinstance(reg.get("operacoes"), dict) else {}
+    reorg = reg.get("reorganizar") is True
+    res = reg.get("resultado") if isinstance(reg.get("resultado"), dict) else {}
+    info = res.get("malha") if isinstance(res.get("malha"), dict) else (res if "depois" in res else {})
+    out: dict = {"aplicadas": True, "operacoes": ops, "reorganizar": reorg, "erros": []}
+    depois = info.get("depois") if isinstance(info.get("depois"), dict) else {}
+    geo = rep.get("geometria") if isinstance(rep.get("geometria"), dict) else {}
+    tris_final = geo.get("triangulos")
+    tris_esp = depois.get("triangulos")
+    out["triangulos"] = {"esperado": tris_esp, "encontrado": tris_final}
+    if tris_esp is not None and tris_final is not None and int(tris_esp) != int(tris_final):
+        out["erros"].append(f"O número de triângulos do resultado não corresponde às operações confirmadas ({tris_esp} esperados, {tris_final} encontrados).")
+    vol_esp = info.get("volume_depois_mm3")
+    vol_final = None
+    med = rep.get("medicoes") if isinstance(rep.get("medicoes"), dict) else {}
+    if isinstance(med.get("volume_mm3"), (int, float)):
+        vol_final = float(med["volume_mm3"])
+    if vol_esp is not None and vol_final is not None and float(vol_esp) > 1e-9:
+        ratio = vol_final / float(vol_esp)
+        out["volume"] = {"esperado_mm3": round(float(vol_esp), 3), "encontrado_mm3": round(vol_final, 3), "ratio": round(ratio, 4)}
+        if ratio < 0.95 or ratio > 1.05:
+            out["erros"].append(f"O volume do resultado afastou-se do confirmado (ratio {ratio:.3f}).")
+    if reorg:
+        from .malhas_avancado import auditar_reorganizacao
+
+        r_org = res.get("reorganizacao") if isinstance(res.get("reorganizacao"), dict) else {}
+        aud = auditar_reorganizacao(saida, r_org)
+        out["reorganizacao"] = aud
+        if not aud.get("ok"):
+            out["erros"].extend(aud.get("erros") or ["A reorganização por cor não confere com o confirmado."])
+    out["ok"] = not out["erros"]
+    return out
 
 
 def validar(plano_path: str, arquivo_saida: str, validacao_dir: str, perfil_dir: str | None = None) -> dict:
@@ -1368,6 +1511,12 @@ def validar(plano_path: str, arquivo_saida: str, validacao_dir: str, perfil_dir:
     except ErroPreparacao:
         remocoes_g = {"gcode_personalizado_estrangeiro": False}
     com_remocao_gcode = remocoes_g.get("gcode_personalizado_estrangeiro") is True
+    reg_malhas = plano.get("malhas_avancado_aplicadas")
+    if reg_malhas is None:
+        reg_malhas = (plano.get("_interno") or {}).get("malhas_avancado_aplicadas")
+    com_malhas_avancado = isinstance(reg_malhas, dict) and bool(reg_malhas)
+    _ops_m = (reg_malhas.get("operacoes") or {}) if isinstance(reg_malhas, dict) else {}
+    ops_malha = bool(_ops_m.get("reparar") or _ops_m.get("simplificar"))
     opcoes = plano.get("opcoes") or {}
     marca_id = opcoes.get("marca_id") or _impressoras.marca_id(opcoes.get("impressora"))
     marca_info = _impressoras.marca_info(marca_id)
@@ -1404,14 +1553,26 @@ def validar(plano_path: str, arquivo_saida: str, validacao_dir: str, perfil_dir:
     estrutura["tipo"] = plano["tipo"]
     if plano["tipo"] == "3mf":
         estrutura["hashes"] = {"geometria_antes": antes.get("geometria_sha256"), "geometria_depois": depois.get("geometria_sha256"), "pintura_antes": antes.get("pintura_sha256"), "pintura_depois": depois.get("pintura_sha256")}
-        if com_correcao_geom:
+        if com_correcao_geom and not ops_malha:
             transformacao = verificar_transformacao(plano.get("analise") or {}, rep, correcoes_g)
             estrutura["transformacao_geometrica"] = transformacao
             if not transformacao.get("ok"):
                 erros.extend(transformacao.get("erros") or ["A transformação geométrica confirmada não corresponde ao resultado."])
+        elif ops_malha:
+            ver_m = _verificar_malhas_avancado(plano, rep, saida)
+            estrutura["malhas_avancado"] = ver_m
+            if com_correcao_geom:
+                estrutura["transformacao_geometrica"] = {"ok": True, "nota": "Escala/assento confirmados no plano; a geometria foi depois reparada/simplificada, por isso a confirmação é feita por contagem de triângulos e volume."}
+            if not ver_m.get("ok"):
+                erros.extend(ver_m.get("erros") or ["As operações de malha confirmadas não correspondem ao resultado."])
         else:
             if depois.get("geometria_sha256") != antes.get("geometria_sha256"):
                 erros.append("O hash da geometria mudou depois de Aplicar.")
+            if com_malhas_avancado:
+                ver_m = _verificar_malhas_avancado(plano, rep, saida)
+                estrutura["malhas_avancado"] = ver_m
+                if not ver_m.get("ok"):
+                    erros.extend(ver_m.get("erros") or ["As operações de malha confirmadas não correspondem ao resultado."])
         if depois.get("pintura_sha256") != antes.get("pintura_sha256"):
             erros.append("O hash da pintura/suportes/costuras pintados mudou depois de Aplicar.")
         try:
@@ -1493,7 +1654,7 @@ def validar(plano_path: str, arquivo_saida: str, validacao_dir: str, perfil_dir:
     else:
         g0, g1 = plano["analise"].get("geometria", {}), rep.get("geometria", {})
         estrutura["geometria_triangulos"] = {"antes": g0.get("triangulos"), "depois": g1.get("triangulos")}
-        if com_correcao_geom:
+        if com_correcao_geom and not ops_malha:
             # O STL preparado é um novo projeto gerado pelo slicer (o original
             # tem de continuar igual). Contra a geometria do original, a
             # transformação tem de ser exatamente a confirmada.
@@ -1510,6 +1671,13 @@ def validar(plano_path: str, arquivo_saida: str, validacao_dir: str, perfil_dir:
             estrutura["transformacao_geometrica"] = transformacao
             if not transformacao.get("ok"):
                 erros.extend(transformacao.get("erros") or ["A transformação geométrica confirmada não corresponde ao resultado."])
+        elif ops_malha or com_malhas_avancado:
+            ver_m = _verificar_malhas_avancado(plano, rep, saida)
+            estrutura["malhas_avancado"] = ver_m
+            if com_correcao_geom:
+                estrutura["transformacao_geometrica"] = {"ok": True, "nota": "Escala/assento confirmados no plano; a geometria foi depois reparada/simplificada, por isso a confirmação é feita por contagem de triângulos e volume."}
+            if not ver_m.get("ok"):
+                erros.extend(ver_m.get("erros") or ["As operações de malha confirmadas não correspondem ao resultado."])
         elif g0.get("triangulos") != g1.get("triangulos"):
             erros.append(f"O número de triângulos mudou ({g0.get('triangulos')} → {g1.get('triangulos')}).")
         cfg_novo = _ler_config_3mf(saida) or {}

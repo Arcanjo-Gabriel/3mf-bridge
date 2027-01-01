@@ -116,7 +116,7 @@ def _perfil(nome: str) -> Path:
     except OSError as e:
         problemas.append(f"{type(e).__name__}: {e}")
     try:
-        base = Path(tempfile.mkdtemp(prefix="Preparar3MF-navegador-"))
+        base = Path(tempfile.mkdtemp(prefix="PrintPilot-navegador-"))
         alt = (base / nome).resolve()
         alt.mkdir(parents=True, exist_ok=True)
         return alt
@@ -270,6 +270,45 @@ def _preparar_preferencias_win(perfil: Path) -> None:
         pass
 
 
+_FICHEIROS_SESSAO = (
+    "Current Session", "Current Tabs", "Last Session", "Last Tabs",
+    "Sessions", "Sessions_Encrypted", "EdgeSessions",
+)
+
+
+def _limpar_sessao_win(perfil: Path) -> None:
+    """Remove ficheiros de sessão/restauro do perfil isolado antes de abrir.
+
+    O Edge/Chromium pode guardar separadores de execuções anteriores (com a
+    porta antiga do servidor local) e, ao arrancar depois de um fecho abrupto,
+    restaurar essa sessão em vez da janela nova. Só se apagam ficheiros de
+    sessão dentro do perfil da aplicação; o resto do perfil fica intacto. É
+    chamado apenas quando não há processos do perfil vivos.
+    """
+    try:
+        default = perfil / "Default"
+        if not default.is_dir():
+            return
+        for nome in _FICHEIROS_SESSAO:
+            p = default / nome
+            if p.is_dir():
+                shutil.rmtree(p, ignore_errors=True)
+            elif p.exists():
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+
+_FLAGS_SEM_RESTAURO = (
+    "--disable-restore-session-state",
+    "--disable-session-crashed-bubble",
+    "--hide-crash-restore-bubble",
+)
+
+
 def _abrir_chromium_windows(url: str, nome: str, exe: Path, perfil: Path,
                            timeout: float = 15.0, tentativas: int = 2) -> dict:
     """Abre a janela Chromium num perfil isolado e confirma que ela existe.
@@ -332,11 +371,12 @@ def _abrir_chromium_windows(url: str, nome: str, exe: Path, perfil: Path,
                 break
             time.sleep(0.1)
         _preparar_preferencias_win(perfil)
+        _limpar_sessao_win(perfil)
         cmd = [str(exe), f"--app={url}", f"--user-data-dir={perfil}", "--no-first-run",
                "--no-default-browser-check", "--disable-sync", "--disable-extensions",
                "--disable-features=Translate,TranslateUI", "--disable-translate",
                "--lang=pt-PT", "--accept-lang=pt-PT,pt",
-               "--disable-background-mode"]
+               "--disable-background-mode", *_FLAGS_SEM_RESTAURO]
         try:
             proc = _popen(cmd)
         except Exception as e:
@@ -382,11 +422,11 @@ def _abrir_chromium_windows(url: str, nome: str, exe: Path, perfil: Path,
                     encerrar_browser(pid, espera=1.0)
                 except Exception:
                     pass
-        ultima_msg = ("O browser fechou sem abrir a janela do Preparar 3MF." if rc == 0
-                      else f"O browser não abriu a janela do Preparar 3MF a tempo (código {rc}).")
+        ultima_msg = ("O browser fechou sem abrir a janela do PrintPilot." if rc == 0
+                      else f"O browser não abriu a janela do PrintPilot a tempo (código {rc}).")
     return {"ok": False, "browser": nome, "motor": "chromium", "perfil": str(perfil),
             "exe": str(exe), "isolado": True,
-            "mensagem": ultima_msg + " Fecha os processos do Preparar 3MF no Gestor de Tarefas e tenta outra vez."}
+            "mensagem": ultima_msg + " Fecha os processos do PrintPilot no Gestor de Tarefas e tenta outra vez."}
 
 
 def abrir_janela(url: str) -> dict:
@@ -420,7 +460,7 @@ def abrir_janela(url: str) -> dict:
                         # Segunda tentativa com uma pasta temporária nova.
                         problemas.append(str(res.get("mensagem") or ""))
                         try:
-                            base = Path(tempfile.mkdtemp(prefix="Preparar3MF-navegador-"))
+                            base = Path(tempfile.mkdtemp(prefix="PrintPilot-navegador-"))
                             perfil2 = (base / nome).resolve()
                             perfil2.mkdir(parents=True, exist_ok=True)
                             res = _abrir_chromium_windows(url, nome, Path(exe), perfil2)
@@ -431,10 +471,13 @@ def abrir_janela(url: str) -> dict:
                         return res
                     ultimo_erro = str(res.get("mensagem") or "")
                     continue
+                _preparar_preferencias_win(perfil)
+                _limpar_sessao_win(perfil)
                 cmd = [str(exe), f"--app={url}", f"--user-data-dir={perfil}", "--no-first-run",
                        "--no-default-browser-check", "--disable-sync", "--disable-extensions",
                        "--disable-features=Translate,TranslateUI", "--disable-translate",
-                       "--lang=pt-PT", "--accept-lang=pt-PT,pt"]
+                       "--lang=pt-PT", "--accept-lang=pt-PT,pt",
+                       "--disable-background-mode", *_FLAGS_SEM_RESTAURO]
             else:
                 try:
                     perfil = _perfil("firefox")

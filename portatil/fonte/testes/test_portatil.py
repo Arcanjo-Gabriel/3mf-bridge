@@ -53,17 +53,35 @@ class CaminhosPortateis(unittest.TestCase):
             app.write_bytes(b"appimage")
             with patch.dict(os.environ, {"APPIMAGE": str(app), "PREPARAR3MF_DADOS": "", "DSH_3MF_DADOS": ""}):
                 with patch.object(caminhos, "_EMPACOTADO", True):
+                    caminhos._RESOLVIDO.clear()
                     self.assertEqual(caminhos.app_dir(), app.parent)
+                    # 0.9.0 Fase 2: dados por omissão na pasta do utilizador
+                    self.assertEqual(caminhos.dados_dir().resolve(),
+                                     (caminhos._base_local() / "PrintPilot" / "dados").resolve())
+                    # modo portátil explícito: <pasta do AppImage>/dados
+                    (app.parent / "portatil.txt").write_text("portatil\n", encoding="utf-8")
+                    caminhos._RESOLVIDO.clear()
                     self.assertEqual(caminhos.dados_dir(), app.parent / "dados")
 
     def test_executavel_mcp_ao_lado_usa_a_mesma_pasta_sem_appimage(self):
         with tempfile.TemporaryDirectory(prefix="p3mf-mcp-path-") as d:
             d = Path(d)
             exe = d / "Preparar3MF-MCP"
-            with patch.dict(os.environ, {"PREPARAR3MF_DADOS": "", "DSH_3MF_DADOS": ""}):
+            env_local = {"PREPARAR3MF_DADOS": "", "DSH_3MF_DADOS": ""}
+            if os.name == "nt":
+                env_local["LOCALAPPDATA"] = str(d / "local")
+            else:
+                env_local["XDG_DATA_HOME"] = str(d / "local")
+            with patch.dict(os.environ, env_local):
                 os.environ.pop("APPIMAGE", None)
+                caminhos._RESOLVIDO.clear()
                 with patch.object(caminhos, "_EMPACOTADO", True), patch.object(caminhos.sys, "executable", str(exe)):
                     self.assertEqual(caminhos.app_dir(), d.resolve())
+                    # por omissão: pasta do utilizador (não a pasta do programa)
+                    self.assertEqual(caminhos.dados_dir().resolve(), (d / "local" / "PrintPilot" / "dados").resolve())
+                    # modo portátil explícito: ao lado do executável
+                    (d / "portatil.txt").write_text("portatil\n", encoding="utf-8")
+                    caminhos._RESOLVIDO.clear()
                     self.assertEqual(caminhos.dados_dir(), d.resolve() / "dados")
 
 

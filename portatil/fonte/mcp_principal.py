@@ -1,15 +1,15 @@
-"""Entrada do executável de consola MCP do Preparar 3MF 0.8.1.
+"""Entrada do executável de consola MCP do PrintPilot 0.9.0.
 
 Uso normal (pelo harness, por stdio)::
 
-    Preparar3MF-MCP.exe
-    Preparar3MF-MCP
+    PrintPilot-MCP.exe
+    PrintPilot-MCP
 
 O stdout é reservado ao protocolo MCP. Este entrypoint não faz prints em stdout
 em execução normal; ``--versao`` escreve apenas no stderr. ``--dados`` permite
 apontar a pasta de dados (equivalente a PREPARAR3MF_DADOS), útil em testes e
-diagnóstico. Em produção o executável é irmão do ``Preparar3MF.exe`` (Windows)
-ou do ``Preparar3MF``/AppImage (Linux), na mesma pasta.
+diagnóstico. Em produção o executável é irmão do ``PrintPilot.exe`` (Windows)
+ou do ``PrintPilot``/AppImage (Linux), na mesma pasta.
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
             # Consulta de versão não deve criar dados/tmp nem tocar em nada.
             from motor import VERSAO
 
-            print(f"Preparar 3MF MCP {VERSAO}", file=sys.stderr)
+            print(f"PrintPilot MCP {VERSAO}", file=sys.stderr)
             return 0
         # Redireciona temporários para dados/tmp ANTES de importar motor/servidor/ia.
         from motor.caminhos import configurar_temporarios
@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 0
     except Exception as e:  # nunca escrever no stdout: pode ser o protocolo MCP
-        print(f"Preparar 3MF MCP: erro ao arrancar ({type(e).__name__}).", file=sys.stderr)
+        print(f"PrintPilot MCP: erro ao arrancar ({type(e).__name__}).", file=sys.stderr)
         return 1
 
 

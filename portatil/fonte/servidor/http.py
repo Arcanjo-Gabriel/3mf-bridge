@@ -18,14 +18,16 @@ import json
 import math
 import os
 import secrets
+import socket
 import threading
+import time
 import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from motor import VERSAO
-from motor.caminhos import dados_dir, recursos_dir
+from motor.caminhos import dados_dir, dentro_das_saidas, recursos_dir
 from motor.erros import ErroPreparacao
 from motor.limites import MAX_FICHEIRO
 from motor.tempo import agora_iso
@@ -99,7 +101,7 @@ class AplicacaoHTTP(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = f"Preparar3MF/{VERSAO}"
+    server_version = f"PrintPilot/{VERSAO}"
     sys_version = ""
 
     # Não registar a linha de pedido: o URL de arranque contém o token.
@@ -309,9 +311,7 @@ class Handler(BaseHTTPRequestHandler):
             self._enviar_erro(404, "nao-aplicado", "Ainda não há ficheiro preparado para descarregar.")
             return
         p = Path(saida).resolve()
-        try:
-            p.relative_to((dados_dir() / "saidas").resolve())
-        except ValueError:
+        if not dentro_das_saidas(p):
             self._enviar_erro(403, "fora-das-saidas", "O ficheiro não está na pasta de saídas do programa.")
             return
         if not p.is_file() or p.suffix.lower() != ".3mf":
@@ -356,7 +356,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self._autorizado():
                     self._estatico("index.html", "text/html; charset=utf-8")
                     return
-                corpo = ("<!doctype html><meta charset='utf-8'><title>Preparar 3MF</title>"
+                corpo = ("<!doctype html><meta charset='utf-8'><title>PrintPilot</title>"
                          "<p>Servidor local protegido. Abre o URL completo indicado pelo programa (inclui o token de sessão).</p>")
                 dados = corpo.encode("utf-8")
                 self.send_response(401)
@@ -397,6 +397,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._enviar_json(200, {"ok": True, **servico.assistente_publico()}); return
             if rota == "/api/migracao":
                 self._enviar_json(200, {"ok": True, "migracao": servico.migracao_info()}); return
+            if rota == "/api/atualizacoes":
+                # 0.9.0: verificação só de leitura da API oficial de Releases.
+                # Não envia dados do utilizador nem telemetria; offline devolve
+                # um estado calmo (nunca bloqueia o programa).
+                try:
+                    from motor import atualizacoes
+                    info = atualizacoes.verificar_atualizacoes()
+                except Exception as e:
+                    info = {"ok": False, "offline": True, "versao_atual": VERSAO,
+                            "ha_atualizacao": False, "mais_recente": None,
+                            "mensagem": "Não foi possível verificar atualizações agora."}
+                self._enviar_json(200, {"ok": True, "atualizacoes": info}); return
             if rota == "/api/url-local":
                 # URL local da sessão (com token), só para a própria página
                 # autenticada o mostrar/copiar em Avançado > Dados. Nunca vai
@@ -510,7 +522,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._enviar_json(503, {
                         "ok": False,
                         "erro": {"codigo": "janela-nao-reaberta",
-                                 "mensagem": "Não foi possível reabrir a janela do Preparar 3MF."},
+                                 "mensagem": "Não foi possível reabrir a janela do PrintPilot."},
                     })
                     return
                 self._enviar_json(200, {"ok": True, "janela": {
@@ -539,6 +551,38 @@ class Handler(BaseHTTPRequestHandler):
                 self._enviar_json(200, {"ok": True, **servico.guardar_assistente(dados)}); return
             if rota == "/api/abrir-pasta":
                 self._enviar_json(200, {"ok": True, **servico.abrir_pasta_api(dados)}); return
+            if rota == "/api/atualizacoes/descarregar":
+                # Descarga opt-in do pacote certo para o sistema atual, com
+                # validação obrigatória do SHA-256 contra o SHA256SUMS.txt da
+                # Release. A pasta de destino é escolhida pelo utilizador.
+                from motor import atualizacoes
+                pem = None
+                if isinstance(dados, dict) and str(dados.get("pasta") or "").strip():
+                    pem = str(dados.get("pasta")).strip()
+                try:
+                    res = atualizacoes.descarregar_atualizacao(destino=pem)
+                except Exception:
+                    res = {"ok": False, "mensagem": "Não foi possível descarregar a atualização agora."}
+                self._enviar_json(200, {"ok": True, "resultado": res}); return
+            if rota == "/api/atualizacoes/ao-iniciar":
+                from servidor import assistente as _assist
+                try:
+                    ativar = bool(dados.get("ativar", True)) if isinstance(dados, dict) else True
+                    _assist.guardar({"verificar_atualizacoes": ativar})
+                    self._enviar_json(200, {"ok": True, "verificar_atualizacoes": ativar})
+                except Exception:
+                    self._enviar_json(200, {"ok": False, "mensagem": "Não foi possível guardar a preferência."})
+                return
+            if rota == "/api/diagnostico/exportar":
+                from motor import diagnostico
+                try:
+                    pasta = None
+                    if isinstance(dados, dict) and str(dados.get("pasta") or "").strip():
+                        pasta = str(dados.get("pasta")).strip()
+                    res = diagnostico.exportar_diagnostico(destino=pasta)
+                except Exception:
+                    res = {"ok": False, "mensagem": "Não foi possível exportar o diagnóstico."}
+                self._enviar_json(200, {"ok": True, **res}); return
             if rota == "/api/ligacoes":
                 res, est = ligacoes.executar(str(dados.get("harness") or ""), str(dados.get("acao") or ""), dados.get("confirmar") is True)
                 self._enviar_json(200, {"ok": True, "resultado": res, "estado": est}); return
@@ -559,7 +603,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._enviar_json(200, {"ok": True, **servico.aplicar_plano(
                     str(dados.get("plano_id") or ""), dados.get("confirmado") is True, str(dados.get("sha256_plano") or ""),
                     dados.get("correcoes") if isinstance(dados.get("correcoes"), dict) else None,
-                    dados.get("remocoes") if isinstance(dados.get("remocoes"), dict) else None)}); return
+                    dados.get("remocoes") if isinstance(dados.get("remocoes"), dict) else None,
+                    dados.get("operacoes") if isinstance(dados.get("operacoes"), dict) else None,
+                    dados.get("reorganizar"))}); return
             if rota == "/api/validar":
                 self._enviar_json(200, {"ok": True, **servico.validar_plano(str(dados.get("plano_id") or ""))}); return
             if rota == "/api/abrir":
@@ -692,6 +738,29 @@ class ServidorLocal:
     def iniciar(self, abrir: bool | None = None) -> None:
         self.thread = threading.Thread(target=self.httpd.serve_forever, name="preparar3mf-http", daemon=True)
         self.thread.start()
+        # Garante que o servidor já aceita ligações antes de o browser abrir:
+        # uma ligação TCP de teste a 127.0.0.1 na porta efetiva (sem pedido HTTP
+        # e sem token). Evita a janela abrir antes de o socket estar a escutar.
+        try:
+            import socket
+            limite = time.monotonic() + 5.0
+            while time.monotonic() < limite:
+                if self.thread is not None and not self.thread.is_alive():
+                    break
+                s = None
+                try:
+                    s = socket.create_connection(("127.0.0.1", int(self.porta)), timeout=0.25)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+                finally:
+                    if s is not None:
+                        try:
+                            s.close()
+                        except OSError:
+                            pass
+        except Exception:
+            pass
         deve_abrir = self.abrir_browser if abrir is None else abrir
         if deve_abrir:
             try:

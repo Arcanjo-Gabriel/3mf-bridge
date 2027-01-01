@@ -559,7 +559,7 @@ def transformar_malha_stl(entrada: str | Path, destino: str | Path, escala: bool
         for p in tri:
             verts.append((p[0], p[1], p[2] + dz))
         faces.append((3 * i, 3 * i + 1, 3 * i + 2))
-    escrever_stl(Malha(vertices=verts, triangulos=faces), Path(destino), nome="Preparar3MF-correcao")
+    escrever_stl(Malha(vertices=verts, triangulos=faces), Path(destino), nome="PrintPilot-correcao")
     return {
         "triangulos": len(tris), "z_min_antes_mm": round(zmin, 3), "z_min_depois_mm": round(zmin + dz, 3),
         "fator": fator, "escala": bool(escala), "assentar": bool(assentar),

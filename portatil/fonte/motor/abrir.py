@@ -15,7 +15,7 @@ import json
 import os
 from pathlib import Path
 
-from .caminhos import dados_dir
+from .caminhos import dados_dir, raizes_saidas
 from .erros import ErroPreparacao
 from .preparar import _sha_file
 from .tempo import agora_iso
@@ -26,6 +26,14 @@ def _agora() -> str:
 
 def _mesmo_caminho(a: str | Path, b: str | Path) -> bool:
     return os.path.normcase(str(Path(a).expanduser().resolve())) == os.path.normcase(str(Path(b).expanduser().resolve()))
+
+
+def _dentro(caminho: Path, raiz: Path) -> bool:
+    try:
+        caminho.resolve().relative_to(raiz.resolve())
+        return True
+    except (OSError, ValueError):
+        return False
 
 
 def abrir_plano(plano_path: str, perfil_dir: str | None = None, raiz_saidas: str | Path | None = None) -> dict:
@@ -47,11 +55,12 @@ def abrir_plano(plano_path: str, perfil_dir: str | None = None, raiz_saidas: str
     if not saida_bruta or not plano.get("aplicado_em"):
         raise ErroPreparacao("nao-aplicado", "Aplica primeiro o plano; ainda não há um 3MF preparado para abrir.")
     saida = Path(saida_bruta).expanduser().resolve()
-    saidas = Path(raiz_saidas).expanduser().resolve() if raiz_saidas else (dados_dir() / "saidas").resolve()
-    try:
-        saida.relative_to(saidas)
-    except ValueError as e:
-        raise ErroPreparacao("abertura-fora-das-saidas", "Por segurança, só abro ficheiros preparados dentro da pasta de saídas do projeto.") from e
+    if raiz_saidas is not None:
+        raizes = (Path(raiz_saidas).expanduser().resolve(),)
+    else:
+        raizes = raizes_saidas()
+    if not any(_dentro(saida, r) for r in raizes):
+        raise ErroPreparacao("abertura-fora-das-saidas", "Por segurança, só abro ficheiros preparados dentro da pasta de saídas do projeto.")
     if not saida.is_file() or saida.suffix.lower() != ".3mf":
         raise ErroPreparacao("saida-inexistente", "O 3MF preparado já não existe ou não é um ficheiro .3mf.")
     validacao = plano.get("validacao")

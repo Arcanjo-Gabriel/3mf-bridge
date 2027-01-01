@@ -1,3 +1,3 @@
-"""Motor determinístico do Preparar 3MF."""
+"""Motor determinístico do PrintPilot."""
 
-VERSAO = "0.8.1"
+VERSAO = "0.9.0"

@@ -1,12 +1,14 @@
-# Preparar 3MF portátil — ligação ao DeepSeek Harness
+# PrintPilot portátil — ligação ao DeepSeek Harness
 
 [English](README.md) | **Português**
 
 Este bundle **não tem motor nem dados próprios**. É só uma ligação MCP por
-`stdio` ao executável `Preparar3MF-MCP` da versão portátil. O motor continua a
-vir do executável `Preparar3MF-MCP` e do runtime `_internal_mcp/` do programa
-portátil; os slots, as regras, as calibrações e os planos vivem na pasta `dados`
-ao lado do programa portátil.
+`stdio` ao executável `PrintPilot-MCP` da versão portátil. O motor continua a
+vir do executável `PrintPilot-MCP` e do runtime `_internal_mcp/` do programa
+portátil; os slots, as regras, as calibrações e os planos vivem na pasta de
+dados do utilizador (`%LOCALAPPDATA%\PrintPilot\dados` no Windows e
+`~/.local/share/PrintPilot/dados` no Linux por omissão; a pasta `dados` ao lado
+do programa só com um `portatil.txt` explícito).
 
 ## O que acrescenta
 
@@ -14,10 +16,10 @@ Oito ferramentas, com o prefixo `mcp__preparar3mf__`:
 
 - `estado` — versão, slicer detetado, impressora/bico, slots e se há IA configurada.
 - `propor_slots` — sugestões de configuração dos slots, sem gravar.
-- `alterar_slots` — propõe alterações; só são guardadas depois de confirmares na janela do Preparar 3MF.
+- `alterar_slots` — propõe alterações; só são guardadas depois de confirmares na janela do PrintPilot.
 - `analisar` — analisa um 3MF/STL local, sem enviar o ficheiro para a IA.
 - `propor_definicoes` — usa o mesmo motor, regras, IA configurada e calibrações aceites; devolve atual → proposto → motivo.
-- `aplicar` — cria um ficheiro novo; só depois de confirmares na janela do Preparar 3MF.
+- `aplicar` — cria um ficheiro novo; só depois de confirmares na janela do PrintPilot.
 - `validar` — valida estruturalmente e fatia uma cópia de teste do ficheiro preparado com o slicer da marca (Anycubic Slicer Next, Bambu Studio ou OrcaSlicer).
 - `abrir` — só abre a janela do slicer correspondente depois de validar o mesmo ficheiro; nunca fatia nem imprime ao abrir.
 
@@ -48,7 +50,7 @@ perfis do Anycubic Slicer Next, do Bambu Studio ou do OrcaSlicer.
 
 ## Requisitos
 
-- Preparar 3MF portátil 0.8.1 com o executável `Preparar3MF-MCP` ao lado.
+- PrintPilot portátil 0.9.0 com o executável `PrintPilot-MCP` ao lado.
 - DeepSeek Harness 0.4.0-rc.1 (ou compatível com `^0.4.0-rc.1`), perfil `cad3d`.
 
 ## Testar

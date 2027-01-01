@@ -588,7 +588,7 @@ class OPS01OPS02Principal(unittest.TestCase):
                 [sys.executable, str(RAIZ / "principal.py"), "--dados", str(dados), "--versao"],
                 cwd=str(RAIZ), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertIn("Preparar 3MF", proc.stdout)
+            self.assertIn("PrintPilot", proc.stdout)
             self.assertIn(VERSAO, proc.stdout)
             self.assertEqual(proc.stderr, "")
             self.assertFalse(dados.exists(), "principal --versao criou a pasta de dados/tmp")

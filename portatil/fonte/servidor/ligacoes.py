@@ -78,7 +78,7 @@ def _mcp_exe() -> Path | None:
     if override:
         p = Path(override).expanduser()
         return p.resolve() if p.is_file() else None
-    nome = "Preparar3MF-MCP.exe" if IS_WIN else "Preparar3MF-MCP"
+    nome = "PrintPilot-MCP.exe" if IS_WIN else "PrintPilot-MCP"
     p = app_dir() / nome
     return p.resolve() if p.is_file() else None
 
@@ -86,7 +86,7 @@ def _mcp_exe() -> Path | None:
 def _mcp_exe_obrigatorio() -> Path:
     p = _mcp_exe()
     if p is None:
-        raise ErroPreparacao("mcp-ausente", "Não encontrei o executável Preparar3MF-MCP ao lado do programa. Extrai o pacote completo e tenta outra vez.")
+        raise ErroPreparacao("mcp-ausente", "Não encontrei o executável PrintPilot-MCP ao lado do programa. Extrai o pacote completo e tenta outra vez.")
     return p
 
 
@@ -152,7 +152,7 @@ def _texto_plugin_config(mcp: Path) -> str:
     q = json.dumps(mcp.as_posix())
     cwd = json.dumps(mcp.parent.as_posix())
     return (
-        "# Ligação MCP do Preparar 3MF portátil.\n"
+        "# Ligação MCP do PrintPilot portátil.\n"
         "# Gerado/atualizado pela aplicação em Avançado > Ligações.\n"
         "# O caminho do executável MCP e o cwd são atualizados ao religar.\n"
         "- insert:\n"
@@ -331,7 +331,7 @@ def _dsh_antigo_presente() -> bool:
 # ---- configuração dos harnesses -------------------------------------------
 def _entrada_claude(mcp: Path) -> dict:
     # timeout em milissegundos: tem de cobrir a espera pela confirmação humana
-    # na janela do Preparar 3MF (até 15 minutos).
+    # na janela do PrintPilot (até 15 minutos).
     return {"type": "stdio", "command": str(mcp), "args": [], "timeout": 900000}
 
 
@@ -658,7 +658,7 @@ def _teste_dsh(mcp: Path) -> dict:
     if _achar_dsh() is None or not _perfil_dsh().is_dir():
         return {"ok": False, "mensagem": "O DeepSeek Harness ou o perfil cad3d não foram encontrados.", "detalhes": {}}
     if not _dsh_ligado():
-        return {"ok": False, "mensagem": "O plugin Preparar 3MF ainda não está ligado ao perfil cad3d.", "detalhes": {}}
+        return {"ok": False, "mensagem": "O plugin PrintPilot ainda não está ligado ao perfil cad3d.", "detalhes": {}}
     plugin = _achar_plugin_dir()
     deps, _, _ = _dsh_deps_bundles()
     if plugin is not None:
@@ -702,7 +702,7 @@ def _teste_json(harness: str, mcp: Path) -> dict:
     obj = _ler_json(caminho, {}) or {}
     ent = (obj.get("mcpServers") or {}).get(DSH_SERVER_NAME) if isinstance(obj, dict) else None
     if not isinstance(ent, dict):
-        return {"ok": False, "mensagem": f"A entrada MCP do Preparar 3MF não existe {onde}.", "detalhes": {}}
+        return {"ok": False, "mensagem": f"A entrada MCP do PrintPilot não existe {onde}.", "detalhes": {}}
     if str(ent.get("command") or "") != str(mcp):
         return {"ok": False, "mensagem": f"A ligação ao {nome} aponta para outra pasta/executável. Usa Religar.", "detalhes": {}}
     sonda = _sondar_mcp(str(ent.get("command")), None)
@@ -902,7 +902,7 @@ def _desligar_json(harness: str, interno: dict) -> dict:
     obj = _ler_json(alvo, {}) or {}
     ent = (obj.get("mcpServers") or {}).get(DSH_SERVER_NAME) if isinstance(obj, dict) else None
     if not isinstance(ent, dict):
-        teste = {"ok": True, "mensagem": f"A entrada do Preparar 3MF já não estava em {nome}."}
+        teste = {"ok": True, "mensagem": f"A entrada do PrintPilot já não estava em {nome}."}
         _guardar_teste(interno, harness, teste)
         return {"ok": True, "harness": harness, "acao": "desligar", "mensagem": teste["mensagem"], "ficheiros_alterados": [], "backup": "", "teste": teste}
     backup = _novo_backup(harness, [("claude.json" if harness == "claude" else "mcp_config.json", alvo)], notas=f"Desligar de {nome}: remove apenas mcpServers.preparar3mf.")
@@ -914,7 +914,7 @@ def _desligar_json(harness: str, interno: dict) -> dict:
         servers.pop(DSH_SERVER_NAME, None)
         obj["mcpServers"] = servers
         _escrever_atomico(alvo, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
-        teste = {"ok": True, "mensagem": f"Entrada do Preparar 3MF removida de {nome}; as restantes entradas ficaram intactas."}
+        teste = {"ok": True, "mensagem": f"Entrada do PrintPilot removida de {nome}; as restantes entradas ficaram intactas."}
         interno.setdefault("backups", {})[harness] = backup["pasta"]
         _guardar_teste(interno, harness, teste)
         _registar_log(harness, "desligar", True, backup, teste["mensagem"])
@@ -932,7 +932,7 @@ def _religar_json(harness: str, mcp: Path, interno: dict) -> dict:
         obj = _campos_seguros_json(alvo)
         servers = obj.get("mcpServers")
         if not isinstance(servers, dict) or not isinstance(servers.get(DSH_SERVER_NAME), dict):
-            raise ErroPreparacao("config-invalida", f"A entrada MCP do Preparar 3MF não existe em {nome}.")
+            raise ErroPreparacao("config-invalida", f"A entrada MCP do PrintPilot não existe em {nome}.")
         servers[DSH_SERVER_NAME] = _entrada_claude(mcp) if harness == "claude" else _entrada_antigravity(mcp)
         obj["mcpServers"] = servers
         _escrever_atomico(alvo, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
@@ -1035,7 +1035,7 @@ def estado() -> dict:
     _sync_programa(interno)
     return {"pasta_atual": atual, "pasta_anterior": anterior, "mudou": mudou, "precisa_religar": precisa,
             "ligacoes": ligacoes,
-            "avisos": ([] if mcp_ok else ["O executável Preparar3MF-MCP não foi encontrado ao lado do programa; as ligações não podem ser testadas."])}
+            "avisos": ([] if mcp_ok else ["O executável PrintPilot-MCP não foi encontrado ao lado do programa; as ligações não podem ser testadas."])}
 
 
 def executar(harness: str, acao: str, confirmar: bool = False) -> tuple[dict, dict]:

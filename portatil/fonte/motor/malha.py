@@ -529,7 +529,7 @@ def ler_malha(caminho: str | Path) -> tuple[Malha, dict]:
 
 # ---- escrita ---------------------------------------------------------------
 
-def escrever_stl(malha: Malha, caminho: str | Path, nome: str = "Preparar3MF") -> None:
+def escrever_stl(malha: Malha, caminho: str | Path, nome: str = "PrintPilot") -> None:
     path = Path(caminho)
     path.parent.mkdir(parents=True, exist_ok=True)
     header = nome.encode("ascii", "replace")[:80].ljust(80, b" ")
@@ -572,7 +572,7 @@ def modelo_3mf_xml(malha: Malha, nome: str = "parte") -> str:
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
-        f'<metadata name="Application">Preparar 3MF {VERSAO}</metadata>'
+        f'<metadata name="Application">PrintPilot {VERSAO}</metadata>'
         f'<resources><object id="1" type="model" name={quoteattr(nome)}><mesh>'
         f"<vertices>{vertices}</vertices><triangles>{triangulos}</triangles>"
         "</mesh></object></resources>"

@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Preparar 3MF is broken or behaves unexpectedly.
+description: Something in PrintPilot is broken or behaves unexpectedly.
 title: "[Bug] "
 labels: ["bug"]
 body:
@@ -30,7 +30,7 @@ body:
   - type: input
     id: app-version
     attributes:
-      label: Preparar 3MF version
+      label: PrintPilot version
       placeholder: "0.6.0 (revision 6)"
     validations:
       required: true
@@ -51,7 +51,7 @@ body:
     attributes:
       label: Slicer versions (if relevant)
       description: Anycubic Slicer Next and/or Bambu Studio.
-      placeholder: "Anycubic Slicer Next 2.0.0.7 / Bambu Studio 02.09.02.65"
+      placeholder: "Anycubic Slicer Next 2.0.0.8 / Bambu Studio 02.09.02.65"
   - type: input
     id: python
     attributes:

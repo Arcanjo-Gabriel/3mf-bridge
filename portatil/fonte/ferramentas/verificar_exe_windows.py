@@ -1,6 +1,6 @@
 """Verifica o pacote Windows final numa cópia limpa, com PATH sem Python.
 
-O processo testado é o Preparar3MF.exe congelado. O original não é usado; os
+O processo testado é o PrintPilot.exe congelado. O original não é usado; os
 dados são criados ao lado do EXE, na cópia temporária. Não abre o Slicer nem
 imprime; valida com fatiamento local de teste.
 """
@@ -19,7 +19,7 @@ import urllib.parse
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-DIST = RAIZ.parent / "Windows" / "Preparar3MF"
+DIST = RAIZ.parent / "Windows" / "PrintPilot"
 EVID = RAIZ.parent / "evidencias"
 TOKEN_MARK = "token="
 
@@ -38,19 +38,19 @@ def main() -> int:
     if not DIST.is_dir():
         print(f"{DIST} não existe; constrói primeiro com ferramentas/empacotar.py.", file=sys.stderr)
         return 2
-    tmp = Path(tempfile.mkdtemp(prefix="Preparar3MF-exe-teste-"))
-    copia = tmp / "Preparar3MF"
+    tmp = Path(tempfile.mkdtemp(prefix="PrintPilot-exe-teste-"))
+    copia = tmp / "PrintPilot"
     shutil.copytree(DIST, copia, ignore=shutil.ignore_patterns("dados", "logs", "tmp", "cache", "segredos"))
-    exe = copia / "Preparar3MF.exe"
+    exe = copia / "PrintPilot.exe"
     url_file = tmp / "url-teste.txt"
     home = tmp / "home"; home.mkdir()
+    localappdata = tmp / "LocalAppData"; localappdata.mkdir()
     env = {
         "PATH": os.pathsep.join([r"C:\Windows\System32", r"C:\Windows"]),
         "WINDIR": os.environ.get("WINDIR", r"C:\Windows"),
         "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
         "TEMP": str(tmp), "TMP": str(tmp),
-        "APPDATA": os.environ.get("APPDATA", ""),
-        "LOCALAPPDATA": os.environ.get("LOCALAPPDATA", ""),
+        "APPDATA": str(tmp / "AppData"), "LOCALAPPDATA": str(localappdata),
         "USERPROFILE": str(home), "USERNAME": os.environ.get("USERNAME", ""), "HOME": str(home),
         "PROGRAMFILES": os.environ.get("ProgramFiles", r"C:\Program Files"),
         "PROGRAMFILES(X86)": os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
@@ -85,13 +85,13 @@ def main() -> int:
         post = {"Cookie": cookie, "X-Preparar3mf": "1"}
         conn = http.client.HTTPConnection("127.0.0.1", porta, timeout=300)
         st, _, d = req(conn, "GET", "/api/saude", base); saude = json.loads(d)
-        assert st == 200 and saude["ok"] and saude["versao"] == "0.8.1", saude
+        assert st == 200 and saude["ok"] and saude["versao"] == "0.9.0", saude
         assert saude["nunca_imprime"] and saude["nunca_altera_original"] and saude["nunca_escreve_no_slicer"]
         dados_dir = Path(saude["dados_dir"]).resolve()
-        assert dados_dir == (copia / "dados").resolve(), f"dados não estão ao lado do EXE: {dados_dir}"
-        assert Path(saude["tmp_dir"]).resolve() == (copia / "dados" / "tmp").resolve(), saude["tmp_dir"]
+        assert dados_dir == (localappdata / "PrintPilot" / "dados").resolve(), f"dados não estão em LOCALAPPDATA\\PrintPilot\\dados: {dados_dir}"
+        assert Path(saude["tmp_dir"]).resolve() == (dados_dir / "tmp").resolve(), saude["tmp_dir"]
         assert saude["modo"] == "portatil"
-        evidencia["passos"].append(f"dados e temporários ao lado do executável: {dados_dir} / dados\\tmp")
+        evidencia["passos"].append(f"dados e temporários por omissão no utilizador: {dados_dir} / dados\\tmp")
         evidencia["versao"] = saude["versao"]
         evidencia["slicer_instalado"] = saude["slicer"]["slicer_instalado"]
         evidencia["slicer_versao"] = saude["slicer"].get("versao")
@@ -145,11 +145,11 @@ def main() -> int:
         try:
             sys.path.insert(0, str(RAIZ))
             from servidor.ligacoes import _sondar_mcp
-            mcp_exe = copia / "Preparar3MF-MCP.exe"
+            mcp_exe = copia / "PrintPilot-MCP.exe"
             mcp = _sondar_mcp(str(mcp_exe), str(copia), timeout=60)
             assert mcp.get("ok"), mcp
             evidencia["mcp"] = mcp.get("detalhes")
-            evidencia["passos"].append("Preparar3MF-MCP.exe congelado respondeu à sonda stdio e listou as 8 ferramentas")
+            evidencia["passos"].append("PrintPilot-MCP.exe congelado respondeu à sonda stdio e listou as 8 ferramentas")
         except AssertionError:
             raise
         except Exception as e:
@@ -165,7 +165,7 @@ def main() -> int:
             drv = webdriver.Edge(options=o)
             try:
                 drv.get(url)
-                WebDriverWait(drv, 60).until(lambda d: "Preparar 3MF" in d.title and "Nunca imprime" in d.find_element(By.TAG_NAME, "body").text)
+                WebDriverWait(drv, 60).until(lambda d: "PrintPilot" in d.title and "Nunca imprime" in d.find_element(By.TAG_NAME, "body").text)
                 evidencia["passos"].append("página do executável aberta no Edge headless com o selo Nunca imprime")
                 evidencia["ui_texto_inicial"] = drv.find_element(By.TAG_NAME, "body").text[:200]
             finally:

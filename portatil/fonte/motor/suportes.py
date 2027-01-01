@@ -910,7 +910,7 @@ def _orientar_stl(malha: Malha, rot: dict, destino: Path) -> None:
     rotada = transformar(malha, rot["matriz"])
     (x0, y0, z0), _ = caixa(rotada)
     deslocada = Malha([(p[0] - x0, p[1] - y0, p[2] - z0) for p in rotada.vertices], list(rotada.triangulos))
-    escrever_stl(deslocada, destino, "Preparar3MF-orientacao")
+    escrever_stl(deslocada, destino, "PrintPilot-orientacao")
 
 
 def comparar_suportes(caminho: str, slots: list | None = None, bico: str = "0.4", objetivo: str = "funcional",
