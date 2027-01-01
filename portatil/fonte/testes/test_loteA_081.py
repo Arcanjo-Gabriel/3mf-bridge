@@ -402,7 +402,11 @@ class InterfaceETraducoes(unittest.TestCase):
         ini = app.index("async function carregarInicial(")
         fim = app.index("function renderCarregando(", ini)
         bloco = app[ini:fim]
-        self.assertGreaterEqual(bloco.count("timeoutMs: 15000"), 6)
+        # 0.9.1 final: o tempo limite e o retry vêm de opcoesLigacaoInicial();
+        # os pedidos do carregamento inicial têm de o usar.
+        helper = app[app.index("function opcoesLigacaoInicial("):app.index("async function carregarInicial(")]
+        self.assertIn("timeoutMs: 15000", helper)
+        self.assertGreaterEqual(bloco.count("ligacao"), 7)
         self.assertIn("renderFalhaCarregamento(e)", bloco)
 
     def test_sintaxe_js_valida(self):

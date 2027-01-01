@@ -143,9 +143,14 @@ class PrimeiroArranque(unittest.TestCase):
         self.assertIn("tentativasLigacao", app)
         self.assertIn("_apiUmaVez", app)
         self.assertIn("esperaTentativaMs", app)
-        # 3 tentativas no carregamento inicial, com 400 ms
-        self.assertGreaterEqual(app.count("tentativasLigacao: 3"), 6)
-        self.assertIn("esperaTentativaMs: 400", app)
+        # 0.9.1 final: retry alargado no arranque a frio (até ~8 tentativas a
+        # 450 ms), aplicado a todos os pedidos do carregamento inicial.
+        self.assertIn("const ARRANQUE_TENTATIVAS = 8;", app)
+        self.assertIn("const ARRANQUE_ESPERA_MS = 450;", app)
+        self.assertIn("function opcoesLigacaoInicial(", app)
+        self.assertIn("const ligacao = opcoesLigacaoInicial", app)
+        self.assertIn("tentativasLigacao: ARRANQUE_TENTATIVAS", app)
+        self.assertIn("esperaTentativaMs: ARRANQUE_ESPERA_MS", app)
 
     def test_esperar_servidor_pronto_leve_sem_token_de_confirmacao(self):
         import principal

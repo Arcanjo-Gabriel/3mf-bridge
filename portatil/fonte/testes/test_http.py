@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
 import urllib.parse
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,6 +24,46 @@ from ambiente import preparar_ambiente  # noqa: E402
 _dados = preparar_ambiente("p3mf-http-")
 
 from servidor.http import ServidorLocal  # noqa: E402
+
+_NS3MF = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
+
+
+def _3mf_com_peca_com_furo() -> bytes:
+    """3MF de duas peças: uma limpa e outra com uma face em falta (furo)."""
+    cubo = ("<vertex x=\"0\" y=\"0\" z=\"0\"/><vertex x=\"10\" y=\"0\" z=\"0\"/>"
+            "<vertex x=\"10\" y=\"10\" z=\"0\"/><vertex x=\"0\" y=\"10\" z=\"0\"/>"
+            "<vertex x=\"0\" y=\"0\" z=\"10\"/><vertex x=\"10\" y=\"0\" z=\"10\"/>"
+            "<vertex x=\"10\" y=\"10\" z=\"10\"/><vertex x=\"0\" y=\"10\" z=\"10\"/>")
+    faces = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4),
+             (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
+
+    def obj(oid: int, tris) -> str:
+        t = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in tris)
+        return (f'<object id="{oid}" type="model" name="peca-{oid}"><mesh>'
+                f'<vertices>{cubo}</vertices><triangles>{t}</triangles></mesh></object>')
+
+    objs = obj(1, faces) + obj(2, faces[:-1])
+    doc = (f'<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="{_NS3MF}">'
+           f'<resources>{objs}</resources><build>'
+           '<item objectid="1" transform="1 0 0 0 1 0 0 0 1 40 40 0" printable="1"/>'
+           '<item objectid="2" transform="1 0 0 0 1 0 0 0 1 80 40 0" printable="1"/>'
+           '</build></model>')
+    ms = ('<?xml version="1.0" encoding="UTF-8"?><config>'
+          '<object id="1"><metadata key="extruder" value="1"/></object>'
+          '<object id="2"><metadata key="extruder" value="2"/></object>'
+          '<plate><metadata key="plater_id" value="1"/></plate></config>')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for nome, conteudo in (
+            ("3D/3dmodel.model", doc),
+            ("Metadata/model_settings.config", ms),
+            ("[Content_Types].xml",
+             '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>'),
+        ):
+            info = zipfile.ZipInfo(nome, date_time=(2026, 12, 26, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, conteudo.encode("utf-8"))
+    return buf.getvalue()
 
 
 class HTTPServidor(unittest.TestCase):
@@ -218,6 +260,52 @@ class HTTPServidor(unittest.TestCase):
         self.assertEqual(st, 400, obj)
         st, obj = self.json_req("GET", "/api/planos", {"Cookie": self.cookie})
         self.assertEqual(st, 200); self.assertGreaterEqual(len(obj["planos"]), 1)
+
+    def test_2b_erro_de_reparacao_por_http_traz_contexto_de_retoma(self):
+        """A resposta de erro identifica as peças para a UI oferecer continuar sem reparar."""
+        from motor import malhas_avancado as ma
+        st, obj = self.json_req("POST", "/api/slots", self.post, {"slots": [
+            {"nome": "vermelho", "marca": "Anycubic", "cor": "#c83232", "material": "PLA"},
+            {"nome": "azul", "marca": "Anycubic", "cor": "#2855d8", "material": "PLA"}, {}, {}]})
+        self.assertEqual(st, 200, obj)
+        arq = _3mf_com_peca_com_furo()
+        st, _, dados = self.req("POST", "/api/carregar?nome=reparacao.3mf",
+                                {**self.post, "Content-Type": "application/octet-stream"}, arq)
+        obj = json.loads(dados); self.assertEqual(st, 200, obj)
+        tid = obj["trabalho"]["trabalho_id"]
+        st, obj = self.json_req("POST", "/api/propor", self.post, {
+            "trabalho_id": tid, "bico_mm": "0.4", "objetivo": "equilibrado", "usar_ia": False})
+        self.assertEqual(st, 200, obj)
+        plano = obj["plano"]; pid = plano["plano_id"]; sha = plano["sha256_plano"]
+        rp = (plano.get("malhas_avancado") or {}).get("reparacao_pecas") or {}
+        alvos = rp.get("elegiveis_com_defeito") or []
+        self.assertTrue(alvos, "a peça com furo devia ser elegível")
+        alvo = alvos[0]
+
+        def _falha(malha):
+            return None, {"motivo": "A reparação não conseguiu deixar a malha válida; nada foi alterado. "
+                                    "2 aresta(s) abertas: a malha não é estanque. "
+                                    "1 aresta(s) partilhada(s) por mais de dois triângulos (não manifold)."}
+
+        with patch.object(ma, "reparar_malha", side_effect=_falha):
+            st, obj = self.json_req("POST", "/api/aplicar", self.post, {
+                "plano_id": pid, "confirmado": True, "sha256_plano": sha,
+                "operacoes": {"reparar_pecas": [alvo]}})
+        self.assertEqual(st, 400, obj)
+        self.assertFalse(obj["ok"])
+        erro = obj["erro"]
+        self.assertEqual(erro["codigo"], "reparacao-falhou")
+        det = erro["detalhes"]
+        self.assertTrue(det["reparacao_local_falhou"])
+        self.assertTrue(det["continuar_sem_reparar"])
+        self.assertEqual([p["id"] for p in det["pecas"]], [alvo])
+        # o plano não ficou aplicado; o original está intacto
+        st, obj = self.json_req("GET", "/api/planos", {"Cookie": self.cookie})
+        self.assertEqual(st, 200, obj)
+        achado = next((p for p in obj["planos"] if p.get("plano_id") == pid), None)
+        if achado is not None:
+            self.assertNotIn("aplicado_em", achado)
+        self.assertEqual(arq, _3mf_com_peca_com_furo())
 
     def test_4_validar_plano_inexistente_da_404_ou_erro_claro(self):
         st, obj = self.json_req("GET", "/api/planos/00000000-0000-0000-0000-000000000000", {"Cookie": self.cookie})

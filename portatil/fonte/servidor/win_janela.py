@@ -203,9 +203,13 @@ def _normalizar_caminho(p: str | Path) -> str:
     return os.path.normcase(os.path.normpath(os.path.abspath(str(p))))
 
 
-def browsers_do_perfil(perfil: str | Path, exe: str | Path | None = None) -> list[dict]:
-    """Processos principais (sem ``--type``) do browser cujo ``--user-data-dir``
-    é exatamente o perfil indicado. Nunca devolve o Edge pessoal do utilizador.
+def processos_do_perfil(perfil: str | Path, exe: str | Path | None = None,
+                        *, incluir_subprocessos: bool = True) -> list[dict]:
+    """Processos do browser cujo ``--user-data-dir`` é exatamente o perfil.
+
+    Por omissão inclui também subprocessos (``--type=...``), que podem manter
+    ficheiros de sessão/Preferences abertos. Nunca devolve o Edge pessoal do
+    utilizador nem processos de outro perfil.
     """
     if not _NT:
         return []
@@ -221,7 +225,9 @@ def browsers_do_perfil(perfil: str | Path, exe: str | Path | None = None) -> lis
         if not nome_exe and exe_nome not in ("msedge.exe", "chrome.exe", "brave.exe"):
             continue
         cmd = linha_comando(pr["pid"])
-        if not cmd or re.search(r"--type\s*=", cmd, re.I):
+        if not cmd:
+            continue
+        if not incluir_subprocessos and re.search(r"--type\s*=", cmd, re.I):
             continue
         ud = _extrair_user_data_dir(cmd)
         if not ud:
@@ -233,6 +239,13 @@ def browsers_do_perfil(perfil: str | Path, exe: str | Path | None = None) -> lis
             continue
         out.append({"pid": pr["pid"], "cmd": cmd})
     return out
+
+
+def browsers_do_perfil(perfil: str | Path, exe: str | Path | None = None) -> list[dict]:
+    """Processos principais (sem ``--type``) do browser cujo ``--user-data-dir``
+    é exatamente o perfil indicado. Nunca devolve o Edge pessoal do utilizador.
+    """
+    return processos_do_perfil(perfil, exe, incluir_subprocessos=False)
 
 
 def encerrar_processo(pid: int, espera: float = 3.0) -> bool:

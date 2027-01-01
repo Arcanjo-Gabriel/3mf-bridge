@@ -1,6 +1,6 @@
 'use strict';
 
-/* PrintPilot 0.9.0 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
+/* PrintPilot 0.9.1 — interface local. Sem dependências, sem CDN, sem HTML dinâmico. */
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => Array.from(raiz.querySelectorAll(sel));
@@ -37,6 +37,9 @@ const PROVEDORES_FALLBACK = {
 const PROVEDORES_ORDEM = ['openai', 'anthropic', 'gemini', 'deepseek', 'openrouter', 'local'];
 const MARCAS_SUGERIDAS = ['Anycubic', 'eSUN', 'Sunlu', 'Bambu Lab', 'Prusament', 'Overture', 'Polymaker', 'Creality', 'Prusa'];
 const MAX_FICHEIRO = 512 * 1024 * 1024;
+const TEMAS_APARENCIA = ['claro', 'escuro'];
+const CORES_DESTAQUE = ['verde', 'azul', 'laranja'];
+const NOMES_CORES_DESTAQUE = { verde: 'Verde Esmeralda', azul: 'Azul Técnico', laranja: 'Laranja 3D' };
 
 const estado = {
   tela: 'carregando',
@@ -44,6 +47,13 @@ const estado = {
   assistente: null,
   migracao: {},
   slots: [],
+  aparencia: { tema: 'claro', cor_destaque: 'verde' },
+  planosInicio: [],
+  planosInicioCarregado: false,
+  planosInicioCarregando: false,
+  planosInicioErro: null,
+  lateralLendoSlicer: false,
+  lateralCoresSlicer: null,
   regras: null,
   calib: null,
   ia: null,
@@ -79,6 +89,8 @@ const estado = {
   encerrando: false,
   pollAtivo: false,
   iniciado: false,
+  carregandoInicial: false,
+  inicialGeracao: 0,
 };
 
 /* ---------- Construção de DOM segura ---------- */
@@ -222,6 +234,160 @@ function corSegura(valor) { return hexValido(valor) ? String(valor).trim().toLow
 function corChip(valor) {
   const cor = corSegura(String(valor || '').trim());
   return h('span', { class: 'cor-chip', style: { background: cor || 'transparent' }, 'aria-hidden': 'true' });
+}
+
+/* ---------- Icones SVG inline locais (v0.9.1) ---------- */
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const TRACO = { stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' };
+const ICONES = {
+  equilibrar: [
+    ['path', { d: 'M12 3.5v17M5 7h14M5 7l-2.5 6a3 3 0 0 0 5 0L5 7Zm14 0-2.5 6a3 3 0 0 0 5 0L19 7Z' }],
+  ],
+  resistencia: [
+    ['path', { d: 'M12 3 5 6v5.5c0 4.3 3 8.2 7 9.5 4-1.3 7-5.2 7-9.5V6l-7-3Z' }],
+    ['path', { d: 'm9.5 12 2 2 3.5-4' }],
+  ],
+  acabamento: [
+    ['path', { d: 'M4 18c2.5-1.5 4.5-1.5 7 0s4.5 1.5 7 0M4 13c2.5-1.5 4.5-1.5 7 0s4.5 1.5 7 0M4 8c2.5-1.5 4.5-1.5 7 0s4.5 1.5 7 0' }],
+  ],
+  velocidade: [
+    ['path', { d: 'M13 2.5 5.5 13H11l-1 8.5L18.5 11H13V2.5Z' }],
+  ],
+  impressora: [
+    ['path', { d: 'M4 8.5h16v9H4v-9Zm3-4h10v4H7v-4Zm2 9h6M8 21h8' }],
+  ],
+  bobina: [
+    ['circle', { cx: '12', cy: '12', r: '8.5' }],
+    ['circle', { cx: '12', cy: '12', r: '3' }],
+  ],
+  historico: [
+    ['path', { d: 'M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4.5V9H8M12 8v4.5l3 1.8' }],
+  ],
+  ficheiro: [
+    ['path', { d: 'M14 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8L14 3.5ZM14 3.5V8h4.5' }],
+  ],
+};
+
+function icone(nome) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const pecas = ICONES[nome] || ICONES.ficheiro;
+  for (const [tag, attrs] of pecas) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries({ ...TRACO, ...attrs })) el.setAttribute(k, v);
+    svg.appendChild(el);
+  }
+  return svg;
+}
+
+function iconeDe(id) {
+  if (id === 'equilibrado') return icone('equilibrar');
+  if (id === 'resistencia') return icone('resistencia');
+  if (id === 'acabamento') return icone('acabamento');
+  if (id === 'rapidez') return icone('velocidade');
+  return icone('ficheiro');
+}
+
+/* ---------- Aparencia: tema claro/escuro e cor de destaque (v0.9.1) ---------- */
+
+function aparenciaNormalizada(obj) {
+  const o = obj && typeof obj === 'object' ? obj : {};
+  return {
+    tema: TEMAS_APARENCIA.includes(o.tema) ? o.tema : 'claro',
+    cor_destaque: CORES_DESTAQUE.includes(o.cor_destaque) ? o.cor_destaque : 'verde',
+  };
+}
+
+function aplicarAparenciaLocal(ap) {
+  const normal = aparenciaNormalizada(ap);
+  const raiz = document.documentElement;
+  raiz.setAttribute('data-tema', normal.tema);
+  raiz.setAttribute('data-cor', normal.cor_destaque);
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  if (meta) meta.setAttribute('content', normal.tema === 'escuro' ? 'dark' : 'light');
+  sincronizarControlosAparencia(normal);
+  return normal;
+}
+
+function sincronizarControlosAparencia(ap) {
+  const normal = aparenciaNormalizada(ap);
+  const btn = $('#btn-tema');
+  if (btn) {
+    btn.setAttribute('aria-pressed', normal.tema === 'escuro' ? 'true' : 'false');
+    btn.setAttribute('title', normal.tema === 'escuro' ? 'Alternar para tema claro' : 'Alternar para tema escuro');
+    btn.setAttribute('aria-label', normal.tema === 'escuro' ? 'Tema escuro ativo. Alternar para claro' : 'Tema claro ativo. Alternar para escuro');
+  }
+  for (const b of $$('#seletor-cor .cor-opcao, .cor-opcao[data-cor-opcao]')) {
+    const ativa = b.getAttribute('data-cor-opcao') === normal.cor_destaque;
+    b.setAttribute('aria-checked', ativa ? 'true' : 'false');
+    b.tabIndex = ativa ? 0 : -1;
+  }
+  const selTema = $('#av-tema');
+  if (selTema) selTema.value = normal.tema;
+  for (const b of $$('.cor-opcao-av')) {
+    const ativa = b.getAttribute('data-cor-opcao') === normal.cor_destaque;
+    b.setAttribute('aria-pressed', ativa ? 'true' : 'false');
+  }
+}
+
+async function guardarAparencia(mudanca) {
+  const anterior = aparenciaNormalizada(estado.aparencia);
+  const candidata = aparenciaNormalizada({ ...anterior, ...mudanca });
+  // Aplicacao imediata (sem esperar pela rede) para o clique responder ja.
+  estado.aparencia = aplicarAparenciaLocal(candidata);
+  try {
+    const r = await api('POST', '/api/aparencia', mudanca);
+    const guardada = aparenciaNormalizada(r && r.aparencia);
+    estado.aparencia = aplicarAparenciaLocal(guardada);
+    if (estado.assistente && estado.assistente.assistente) {
+      estado.assistente.assistente.tema = guardada.tema;
+      estado.assistente.assistente.cor_destaque = guardada.cor_destaque;
+    }
+    return true;
+  } catch (e) {
+    // Servidor recusou ou indisponivel: volta a preferencia anterior.
+    estado.aparencia = aplicarAparenciaLocal(anterior);
+    toast('Não foi possível guardar a aparência. A preferência anterior mantém-se.', 'aviso', 4200);
+    return false;
+  }
+}
+
+function alternarTema() {
+  const atual = aparenciaNormalizada(estado.aparencia).tema;
+  return guardarAparencia({ tema: atual === 'escuro' ? 'claro' : 'escuro' });
+}
+
+function ligarControlosAparencia() {
+  const btn = $('#btn-tema');
+  if (btn) btn.addEventListener('click', () => { alternarTema(); });
+  for (const b of $$('.cor-opcao[data-cor-opcao]')) {
+    b.addEventListener('click', () => {
+      const cor = b.getAttribute('data-cor-opcao');
+      if (CORES_DESTAQUE.includes(cor)) guardarAparencia({ cor_destaque: cor });
+    });
+  }
+  const grupo = $('#seletor-cor');
+  if (grupo) {
+    grupo.addEventListener('keydown', (ev) => {
+      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(ev.key)) return;
+      ev.preventDefault();
+      const botoes = $$('.cor-opcao[data-cor-opcao]');
+      if (!botoes.length) return;
+      let idx = botoes.findIndex((b) => b.getAttribute('aria-checked') === 'true');
+      if (ev.key === 'ArrowRight') idx = (idx + 1) % botoes.length;
+      else if (ev.key === 'ArrowLeft') idx = (idx - 1 + botoes.length) % botoes.length;
+      else if (ev.key === 'Home') idx = 0;
+      else idx = botoes.length - 1;
+      const alvo = botoes[idx];
+      alvo.focus();
+      const cor = alvo.getAttribute('data-cor-opcao');
+      if (CORES_DESTAQUE.includes(cor)) guardarAparencia({ cor_destaque: cor });
+    });
+  }
 }
 
 function limparMensagem(texto) {
@@ -492,6 +658,9 @@ async function api(metodo, caminho, corpo, arquivo, opcoes = {}) {
     } catch (e) {
       const semServidor = e && e.codigo === 'sem-servidor';
       if (!semServidor || tentativa >= tentativasIniciais) throw e;
+      if (typeof opcoes.aoRetentar === 'function') {
+        try { opcoes.aoRetentar(tentativa, tentativasIniciais); } catch (erro) { /* apenas UI */ }
+      }
       await new Promise((resolver) => setTimeout(resolver, esperaInicial));
     }
   }
@@ -926,6 +1095,29 @@ function diagnosticarErro(erro, opcoes) {
     texto = servidor || 'A calibração existente está ligada a outra bobina. Marca a confirmação de mudança de bobina e guarda outra vez.';
     icone = 'aviso';
     retry = null;
+  } else if (erro && erro.detalhes && typeof erro.detalhes === 'object'
+             && erro.detalhes.reparacao_local_falhou === true
+             && (ctx === 'aplicar' || ctx === 'revisao')) {
+    // A reparação local falhou de forma controlada (a malha original ficou
+    // intacta). Em vez de um beco sem saída, oferece continuar sem reparar as
+    // peças em causa e seguir com o 3MF original pronto para o slicer.
+    titulo = 'A reparação local não alterou a malha';
+    texto = 'O ficheiro original ficou intacto: a reparação local não conseguiu deixar a(s) peça(s) em causa válida(s). '
+      + 'Podes continuar sem as reparar: o ficheiro novo é criado com a malha original dessas peças intacta e pronto '
+      + 'para abrir no slicer, que pode tentar repará-las (ou corrigi-las em CAD).';
+    icone = 'aviso';
+    retry = null;
+    const pecasEmCausa = Array.isArray(erro.detalhes.pecas) ? erro.detalhes.pecas : [];
+    if (pecasEmCausa.length) {
+      const nomes = pecasEmCausa.map((p) => String((p && (p.nome || p.objeto || p.id)) || '')).filter(Boolean);
+      if (nomes.length) extra.push({ rotulo: 'Peças em causa', valor: nomes.join(', ') });
+    }
+    if (erro.detalhes.continuar_sem_reparar === true && ctx === 'aplicar') {
+      acaoEspecial = {
+        rotulo: 'Continuar sem reparar e abrir no slicer',
+        acao: async () => { await continuarSemReparar(erro, opcoes); },
+      };
+    }
   } else if (codigo === 'nao-consegui-abrir-pasta' || codigo === 'pasta-inexistente' || codigo === 'fora-das-saidas' || ctx === 'abrir-pasta') {
     titulo = 'Não consegui abrir a pasta';
     texto = 'O Explorador de Ficheiros não abriu a pasta. Tenta outra vez; se continuar, abre-a manualmente.';
@@ -1195,6 +1387,7 @@ function mostrarEcraFinal() {
 }
 
 function ligarAcoesFixas() {
+  ligarControlosAparencia();
   const btnPasta = $('#btn-abrir-pasta');
   if (btnPasta) btnPasta.addEventListener('click', acaoAbrirPastaDados);
   const btnAv = $('#btn-avancado');
@@ -1267,18 +1460,41 @@ async function iniciar() {
   await carregarInicial();
 }
 
+/* Retry de arranque a frio: até ~8 tentativas a 450 ms (≈ 3,2–4 s no total).
+   Cobre todos os pedidos do carregamento inicial, incluindo /api/aparencia,
+   /api/migracao e o painel lateral (/api/planos). Durante as tentativas a UI
+   mostra um estado calmo de ligação; o erro só surge depois de esgotar. */
+const ARRANQUE_TENTATIVAS = 8;
+const ARRANQUE_ESPERA_MS = 450;
+
+function opcoesLigacaoInicial(aoRetentar) {
+  return {
+    timeoutMs: 15000,
+    tentativasLigacao: ARRANQUE_TENTATIVAS,
+    esperaTentativaMs: ARRANQUE_ESPERA_MS,
+    aoRetentar: typeof aoRetentar === 'function' ? aoRetentar : null,
+  };
+}
+
 async function carregarInicial() {
+  estado.inicialGeracao += 1;
+  const geracao = estado.inicialGeracao;
+  estado.carregandoInicial = true;
   estado.tela = 'carregando';
   for (const secao of $$('.tela')) secao.classList.toggle('oculto', secao.id !== 'tela-carregando');
   renderCarregando();
   try {
-    const [saude, assistente, ia, slots, regras, calib] = await Promise.all([
-      api('GET', '/api/saude', undefined, undefined, { timeoutMs: 15000, tentativasLigacao: 3, esperaTentativaMs: 400 }),
-      api('GET', '/api/assistente', undefined, undefined, { timeoutMs: 15000, tentativasLigacao: 3, esperaTentativaMs: 400 }),
-      api('GET', '/api/ia/config', undefined, undefined, { timeoutMs: 15000, tentativasLigacao: 3, esperaTentativaMs: 400 }),
-      api('GET', '/api/slots', undefined, undefined, { timeoutMs: 15000, tentativasLigacao: 3, esperaTentativaMs: 400 }),
-      api('GET', '/api/regras', undefined, undefined, { timeoutMs: 15000, tentativasLigacao: 3, esperaTentativaMs: 400 }),
-      api('GET', '/api/calibracoes', undefined, undefined, { timeoutMs: 15000, tentativasLigacao: 3, esperaTentativaMs: 400 }),
+    const ligacao = opcoesLigacaoInicial(() => {
+      if (estado.inicialGeracao === geracao) renderLigacaoInicial();
+    });
+    const [saude, assistente, ia, slots, regras, calib, aparencia] = await Promise.all([
+      api('GET', '/api/saude', undefined, undefined, ligacao),
+      api('GET', '/api/assistente', undefined, undefined, ligacao),
+      api('GET', '/api/ia/config', undefined, undefined, ligacao),
+      api('GET', '/api/slots', undefined, undefined, ligacao),
+      api('GET', '/api/regras', undefined, undefined, ligacao),
+      api('GET', '/api/calibracoes', undefined, undefined, ligacao),
+      api('GET', '/api/aparencia', undefined, undefined, ligacao).catch(() => null),
     ]);
     estado.saude = saude;
     estado.assistente = assistente;
@@ -1286,14 +1502,15 @@ async function carregarInicial() {
     estado.slots = normalizarSlotsLocais(slots.slots);
     estado.regras = regras;
     estado.calib = calib;
+    estado.aparencia = aplicarAparenciaLocal((aparencia && aparencia.aparencia) || (assistente && assistente.assistente) || {});
     estado.objetivo = 'equilibrado';
     estado.migracao = {};
     try {
-      const mig = await api('GET', '/api/migracao');
+      const mig = await api('GET', '/api/migracao', undefined, undefined, ligacao);
       estado.migracao = (mig && mig.migracao) || {};
     } catch (e) { /* a nota de migração é acessória */ }
     const versao = $('#rodape-versao');
-    if (versao) versao.textContent = `PrintPilot ${saude.versao || '0.9.0'}`;
+    if (versao) versao.textContent = `PrintPilot ${saude.versao || '0.9.1'}`;
     ajustarObjetivoSeNecessario();
     estado.wizard = { iniciado: false, passo: 1 };
     if (!assistenteConcluido()) iniciarWizard(1);
@@ -1301,7 +1518,9 @@ async function carregarInicial() {
     estado.pollAtivo = true;
     agendarPoll(900);
     verificarAtualizacoesAoIniciar();
+    estado.carregandoInicial = false;
   } catch (e) {
+    estado.carregandoInicial = false;
     renderFalhaCarregamento(e);
   }
 }
@@ -1382,7 +1601,27 @@ function renderCarregando() {
   if (!caixa) return;
   limpar(caixa);
   caixa.className = 'carregando-caixa';
+  caixa.removeAttribute('data-estado-ligacao');
+  caixa.removeAttribute('role');
+  caixa.removeAttribute('aria-live');
   caixa.append(h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('p', {}, 'A preparar o teu espaço…'));
+}
+
+/* Estado calmo enquanto o servidor local acaba de arrancar (retry inicial). */
+function renderLigacaoInicial() {
+  const caixa = $('#carregando-caixa');
+  if (!caixa || !estado.carregandoInicial) return;
+  if (caixa.getAttribute('data-estado-ligacao') === '1') return;
+  limpar(caixa);
+  caixa.className = 'carregando-caixa carregando-ligacao';
+  caixa.setAttribute('data-estado-ligacao', '1');
+  caixa.setAttribute('role', 'status');
+  caixa.setAttribute('aria-live', 'polite');
+  caixa.append(
+    h('span', { class: 'spinner', 'aria-hidden': 'true' }),
+    h('p', {}, 'A ligar ao PrintPilot…'),
+    h('p', { class: 'nota' }, 'A aguardar que o servidor local fique pronto. Isto pode levar alguns segundos.'),
+  );
 }
 
 function renderFalhaCarregamento(erro) {
@@ -1517,6 +1756,242 @@ function renderContextoInicio() {
   if (btn) btn.disabled = !estado.arquivo || estado.aPreparar;
 }
 
+/* ---------- Inicio: painel lateral de estado (v0.9.1) ---------- */
+
+function cartaoLateral(titulo, iconeNome, corpo) {
+  return [
+    h('div', { class: 'lateral-cabeca' },
+      h('span', { class: 'lateral-icone', 'aria-hidden': 'true' }, icone(iconeNome)),
+      h('h3', {}, titulo)),
+    corpo,
+  ];
+}
+
+function renderLateralImpressora() {
+  const alvo = $('#lateral-impressora');
+  if (!alvo) return;
+  limpar(alvo);
+  const det = (estado.assistente && estado.assistente.deteccao) || {};
+  const mesa = det.mesa && typeof det.mesa === 'object' ? det.mesa : {};
+  const slicer = det.slicer && typeof det.slicer === 'object' ? det.slicer : {};
+  const slicerNome = String(slicer.slicer_nome || det.slicer_nome || 'Slicer');
+  const slicerVersao = String(slicer.versao || '').trim();
+  const slicerDetetado = Boolean(slicer.slicer_instalado || (slicer.exe && slicer.exe_existe));
+  const bico = fmtNum(Number(bicoAssistente()), 2);
+  let mesaTxt = '—';
+  if (mesa.disponivel) {
+    mesaTxt = `${fmtNum(Number(mesa.x_mm), 0)} × ${fmtNum(Number(mesa.y_mm), 0)} × ${fmtNum(Number(mesa.z_mm), 0)} mm`;
+  }
+  const lista = h('ul', { class: 'lateral-lista' },
+    h('li', { class: 'lateral-linha' },
+      h('span', {}, 'Tamanho real da mesa'),
+      h('strong', { class: 'medida', id: 'lateral-mesa' }, mesa.disponivel ? mesaTxt : 'Não confirmado')),
+    h('li', { class: 'lateral-linha' },
+      h('span', {}, 'Bico'),
+      h('strong', { class: 'medida' }, `${bico} mm`)),
+    h('li', { class: 'lateral-linha' },
+      h('span', {}, 'Slicer detetado'),
+      h('strong', { id: 'lateral-slicer' },
+        slicerDetetado ? `${slicerNome}${slicerVersao ? ' ' + slicerVersao : ''}` : 'Não encontrado')));
+  const corpo = h('div', {},
+    h('p', { class: 'lateral-impressora-nome', id: 'lateral-impressora-nome' }, rotuloImpressoraAtual()),
+    lista,
+    !mesa.disponivel ? h('p', { class: 'lateral-nota' }, 'O tamanho da mesa não está declarado no perfil oficial; não invento valores. Confirma a máquina em Avançado > Máquina.') : null,
+    h('p', { class: 'lateral-nota' }, 'Só leitura: nada é enviado para a impressora.'));
+  alvo.append(...cartaoLateral('Impressora ativa', 'impressora', corpo));
+}
+
+function renderLateralSlots() {
+  const alvo = $('#lateral-slots');
+  if (!alvo) return;
+  limpar(alvo);
+  const slots = normalizarSlotsLocais(estado.slots);
+  const grelha = h('div', { class: 'lateral-slots', id: 'lateral-slots-grelha' });
+  for (const s of slots) {
+    const vazio = !s.material && !s.cor;
+    const cor = corSegura(s.cor);
+    grelha.append(h('div', { class: `lateral-slot${vazio ? ' vazio' : ''}` },
+      h('span', { class: 'lateral-slot-num' }, `${s.indice}`),
+      vazio ? h('span', { class: 'cor-chip', 'aria-hidden': 'true' }) : corChip(cor || ''),
+      h('span', { class: 'lateral-slot-nome', title: s.nome || s.material || '' }, vazio ? 'Vazio' : (s.nome || s.material || 'Sem nome'))));
+  }
+  const btnLer = h('button', {
+    class: 'btn btn-secundario btn-pequeno', type: 'button', id: 'btn-lateral-ler-cores',
+    disabled: estado.lateralLendoSlicer,
+  }, estado.lateralLendoSlicer ? 'A ler do slicer…' : 'Ler cores do slicer');
+  btnLer.addEventListener('click', lerCoresDoSlicerLateral);
+  const previa = estado.lateralCoresSlicer && estado.lateralCoresSlicer.disponivel
+    ? blocoPreviaCoresLateral() : null;
+  const corpo = h('div', {},
+    grelha,
+    previa,
+    h('div', { class: 'lateral-acoes' }, btnLer),
+    h('p', { class: 'lateral-nota' }, 'A leitura só mostra as cores do slicer. Só ficam guardadas nos slots depois de confirmares.'));
+  alvo.append(...cartaoLateral('Bobinas e slots atuais', 'bobina', corpo));
+}
+
+function blocoPreviaCoresLateral() {
+  const r = estado.lateralCoresSlicer || {};
+  const cores = (Array.isArray(r.slots) ? r.slots : [])
+    .filter((s) => hexValido(s && s.cor))
+    .slice(0, 4);
+  const caixa = h('div', { class: 'lateral-previa', id: 'lateral-cores-previa' },
+    h('strong', {}, 'Cores lidas do slicer'),
+    h('div', { class: 'lateral-previa-cores' }, cores.map((s) => corChip(s.cor))));
+  if (r.maquina) caixa.append(h('p', { class: 'lateral-nota' }, `Máquina: ${r.maquina}`));
+  const acoes = h('div', { class: 'lateral-previa-acoes' },
+    h('button', { class: 'btn btn-primario btn-pequeno', type: 'button', id: 'btn-lateral-aplicar-cores' }, 'Guardar nos slots'),
+    h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', id: 'btn-lateral-descartar-cores' }, 'Descartar'));
+  acoes.querySelector('#btn-lateral-aplicar-cores').addEventListener('click', aplicarCoresDoSlicerLateral);
+  acoes.querySelector('#btn-lateral-descartar-cores').addEventListener('click', () => {
+    estado.lateralCoresSlicer = null;
+    renderLateralSlots();
+  });
+  caixa.append(acoes);
+  return caixa;
+}
+
+async function lerCoresDoSlicerLateral() {
+  if (estado.lateralLendoSlicer) return;
+  estado.lateralLendoSlicer = true;
+  renderLateralSlots();
+  try {
+    const det = (estado.assistente && estado.assistente.deteccao) || {};
+    const imp = String(det.impressora_id || IMPRESSORA_BASE_PADRAO);
+    const bico = String((estado.assistente && estado.assistente.assistente && estado.assistente.assistente.bico_mm) || det.bico_habitual || '0.4');
+    const marca = String(det.marca_id || 'anycubic');
+    const resp = await api('GET', `/api/slots/do-slicer?impressora=${encodeURIComponent(imp)}&bico=${encodeURIComponent(bico)}&marca=${encodeURIComponent(marca)}`);
+    estado.lateralCoresSlicer = resp && resp.disponivel ? resp : null;
+    estado.lateralLendoSlicer = false;
+    renderLateralSlots();
+    if (!resp || !resp.disponivel) {
+      toast(limparMensagem((resp && resp.motivo) || 'Não encontrei cores no slicer.') || 'Não encontrei cores no slicer.', 'aviso', 4800);
+    } else {
+      toast('Cores lidas do slicer. Confirma antes de guardar nos slots.', 'info', 4800);
+    }
+  } catch (e) {
+    estado.lateralLendoSlicer = false;
+    renderLateralSlots();
+    toast('Não consegui ler as cores do slicer agora.', 'aviso', 4200);
+  }
+}
+
+async function aplicarCoresDoSlicerLateral() {
+  const r = estado.lateralCoresSlicer || {};
+  const lidas = Array.isArray(r.slots) ? r.slots : [];
+  // v0.9.1 Fase 2: o mesmo rigor da aba Avançado — se a alteração deixar
+  // calibrações guardadas inativas, mostra-se o aviso antes de gravar.
+  const cals = (estado.calib && estado.calib.calibracoes) || [];
+  const draft = clonarSlots(estado.slots);
+  for (const s of lidas) {
+    const i = Number(s.indice) - 1;
+    if (i < 0 || i >= 4) continue;
+    const atual = draft[i] || slotVazio(i + 1);
+    if (hexValido(s.cor)) atual.cor = String(s.cor).toLowerCase();
+    if (!atual.material && ['PLA', 'PLA+', 'PETG'].includes(String(s.material || '').toUpperCase())) {
+      atual.material = String(s.material).toUpperCase();
+    }
+    draft[i] = atual;
+  }
+  const antes = idsCalibAtivas(estado.slots, cals);
+  const depois = idsCalibAtivas(draft, cals);
+  const perdem = cals.filter((c) => antes.has(c.id) && !depois.has(c.id));
+  const paragrafos = ['As cores e materiais lidos do slicer vão substituir os slots atuais. Nada é escrito no slicer e o ficheiro original não é tocado.'];
+  if (perdem.length) {
+    // Mesma frase (e tradução) usada em Avançado > Bobinas e slots.
+    paragrafos.push(`Estas calibrações deixam de estar ligadas à bobina atual: ${perdem.map(descricaoCalibCurta).join(' · ')}. Podes confirmar a bobina em Calibrações depois de guardar.`);
+  }
+  const confirmado = await pedirConfirmacao({
+    titulo: 'Guardar as cores lidas nos slots?',
+    paragrafos,
+    confirmar: 'Guardar slots', cancelar: 'Cancelar', icone: 'aviso',
+  });
+  if (!confirmado) return;
+  const payload = draft.map((s, idx) => {
+    const i = idx + 1;
+    const material = String(s.material || '').trim().toUpperCase();
+    if (!material) return slotVazio(i);
+    return { indice: i, nome: String(s.nome || '').trim(), marca: String(s.marca || '').trim(), cor: String(s.cor || '').trim().toLowerCase(), material };
+  });
+  try {
+    const resp = await api('POST', '/api/slots', { slots: payload });
+    estado.slots = normalizarSlotsLocais(resp.slots);
+    estado.lateralCoresSlicer = null;
+    estado.avancado.slotsDraft = clonarSlotsParaEdicao(estado.slots);
+    estado.avancado.slotsSujo = false;
+    estado.avancado.carregados.slots = false;
+    renderLateralSlots();
+    const painelSlots = estado.avancado.paineis.slots;
+    if (painelSlots && painelSlots.firstChild) renderPainelSlots(painelSlots);
+    if (estado.tela === 'inicio') renderLateralSlots();
+    if (perdem.length) {
+      toast('Slots guardados com as cores lidas do slicer, mas há calibrações inativas. Confirma-as em Avançado > Calibrações.', 'aviso', 6500);
+    } else {
+      toast('Slots guardados com as cores lidas do slicer.');
+    }
+  } catch (e) {
+    toast(limparMensagem(e && e.message) || 'Não foi possível guardar os slots.', 'aviso', 4200);
+  }
+}
+
+async function carregarPlanosInicio() {
+  if (estado.planosInicioCarregado || estado.planosInicioCarregando) return;
+  estado.planosInicioCarregando = true;
+  estado.planosInicioErro = null;
+  renderLateralHistorico();
+  try {
+    const resp = await api('GET', '/api/planos', undefined, undefined, {
+      timeoutMs: 15000, tentativasLigacao: ARRANQUE_TENTATIVAS, esperaTentativaMs: ARRANQUE_ESPERA_MS,
+    });
+    estado.planosInicio = Array.isArray(resp.planos) ? resp.planos : [];
+    estado.planosInicioErro = null;
+  } catch (e) {
+    estado.planosInicioErro = e;
+  }
+  estado.planosInicioCarregando = false;
+  estado.planosInicioCarregado = true;
+  renderLateralHistorico();
+}
+
+function abrirPlanoNoHistorico(planoId) {
+  estado.avancado.historico.selecionado = planoId || null;
+  abrirAvancado('historico');
+}
+
+function renderLateralHistorico() {
+  const alvo = $('#lateral-historico');
+  if (!alvo) return;
+  limpar(alvo);
+  const planos = Array.isArray(estado.planosInicio) ? estado.planosInicio : [];
+  const corpo = h('div', {});
+  if (estado.planosInicioCarregando && !estado.planosInicioCarregado) {
+    corpo.append(h('p', { class: 'lateral-vazio', id: 'lateral-historico-carregando' }, 'A carregar o histórico…'));
+  } else if (estado.planosInicioErro) {
+    corpo.append(h('p', { class: 'lateral-vazio' }, 'Não consegui carregar o histórico agora.'));
+  } else if (!planos.length) {
+    corpo.append(h('p', { class: 'lateral-vazio', id: 'lateral-historico-vazio' }, 'Ainda não há ficheiros preparados.'));
+  } else {
+    const lista = h('ul', { class: 'lateral-historico', id: 'lateral-historico-lista' });
+    for (const p of planos.slice(0, 5)) {
+      const nome = String(p.nome_ficheiro || 'Ficheiro sem nome');
+      const quando = fmtDataHora(p.atualizado_em || p.criado_em);
+      const btn = h('button', { class: 'lateral-historico-item', type: 'button', 'data-i18n-ignore': '' },
+        h('span', { class: 'lateral-historico-nome', title: nome }, nome),
+        h('span', { class: 'lateral-historico-meta' }, quando));
+      btn.addEventListener('click', () => abrirPlanoNoHistorico(p.plano_id));
+      lista.append(h('li', {}, btn));
+    }
+    corpo.append(lista);
+  }
+  alvo.append(...cartaoLateral('Últimos ficheiros preparados', 'historico', corpo));
+}
+
+function renderLateralInicio() {
+  renderLateralImpressora();
+  renderLateralSlots();
+  renderLateralHistorico();
+}
+
 function cartaoObjetivo(id, rotulo, descricao) {
   const input = h('input', { type: 'radio', name: 'objetivo', value: id, checked: estado.objetivo === id });
   input.addEventListener('change', () => {
@@ -1528,6 +2003,7 @@ function cartaoObjetivo(id, rotulo, descricao) {
   });
   return h('label', { class: 'objetivo-cartao' },
     input,
+    h('span', { class: 'objetivo-icone', 'aria-hidden': 'true' }, iconeDe(id)),
     h('span', { class: 'objetivo-marca', 'aria-hidden': 'true' }, '✓'),
     h('strong', {}, rotulo),
     descricao ? h('small', {}, descricao) : null);
@@ -1572,6 +2048,8 @@ function renderInicio() {
   renderObjetivosInicio();
   renderFicheiroEscolhido();
   renderContextoInicio();
+  renderLateralInicio();
+  if (!estado.planosInicioCarregado) setTimeout(carregarPlanosInicio, 0);
   const selTipo = $('#tipo-peca');
   if (selTipo) selTipo.value = estado.tipoPeca;
   const inNota = $('#nota-utilizador');
@@ -1630,6 +2108,7 @@ async function reverResumo() {
     estado.plano.malhas_ui_reparar = false;
     estado.plano.malhas_ui_nivel = '';
     estado.plano.malhas_ui_reorganizar = false;
+    estado.plano.malhas_ui_pecas = {};
     estado.divisao = {
       carregando: false, erro: null, diagnostico: null, comparacao: null, comparando: false,
       planoDivisao: null, planeando: false, aplicando: false, validando: false, relatorio: null,
@@ -2681,6 +3160,28 @@ function validacaoSemSlicer(validacao) {
   return validacao.fatiamento.sem_slicer === true || validacao.fatiamento.codigo === 'slicer-ausente';
 }
 
+function mesmoCaminhoLocal(a, b) {
+  const normal = (v) => String(v || '').trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return normal(a) === normal(b);
+}
+
+/* v0.9.1 Fase 2: validação estrutural OK + fatiamento evitado pela guarda
+   anti-crash. O backend continua a conferir SHA-256, original e membros
+   protegidos; o UI só decide se mostra o botão «Abrir no slicer». */
+function validacaoAberturaEstrutural(validacao, plano) {
+  if (!validacao || validacao.valido === true) return false;
+  const est = validacao.estrutural;
+  const fat = validacao.fatiamento;
+  if (!est || est.ok !== true) return false;
+  if (!fat || !(fat.prevenido === true || fat.codigo === 'slicer-crash-prevenido') || fat.ok === true) return false;
+  const pid = plano && plano.plano_id ? String(plano.plano_id) : '';
+  if (validacao.plano_id && pid && String(validacao.plano_id) !== pid) return false;
+  const saida = plano && plano.saida_3mf ? String(plano.saida_3mf) : '';
+  if (validacao.arquivo_saida && saida && !mesmoCaminhoLocal(validacao.arquivo_saida, saida)) return false;
+  const sha = String(validacao.arquivo_saida_sha256 || '');
+  return /^[0-9a-fA-F]{64}$/.test(sha);
+}
+
 function mapeamentoStl(plano) {
   const opcoes = plano.opcoes || {};
   const slots = normalizarSlotsLocais(opcoes.slots);
@@ -2915,19 +3416,303 @@ function blocoGlossario(plano) {
 }
 
 const ROTULOS_NIVEL_SIMPLIFICACAO = { alta: 'Alta', equilibrada: 'Equilibrada', leve: 'Leve' };
+/* v0.9.1 Fase 2: impacto e pré-visualização 2D da reorganização por cor. */
+
+function numeroInteiroSeguro(v) {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+}
+
+function linhaImpactoReorg(rotulo, antes, depois, eliminados) {
+  const par = h('span', { class: 'reorg-impacto-par' },
+    h('span', {}, 'Antes:'), h('code', {}, String(numeroInteiroSeguro(antes))),
+    h('span', { class: 'reorg-impacto-seta', 'aria-hidden': 'true' }, '→'),
+    h('span', {}, 'Depois:'), h('code', {}, String(numeroInteiroSeguro(depois))));
+  const linha = h('div', { class: 'reorg-impacto-linha' },
+    h('span', { class: 'reorg-impacto-rotulo' }, rotulo), par);
+  if (numeroInteiroSeguro(eliminados) > 0) {
+    linha.append(h('span', { class: 'reorg-impacto-poupanca' },
+      'Eliminados:', h('code', {}, String(numeroInteiroSeguro(eliminados)))));
+  }
+  return linha;
+}
+
+function blocoImpactoReorganizacao(impacto) {
+  const i = impacto && typeof impacto === 'object' ? impacto : {};
+  const sec = h('div', { class: 'reorg-impacto' },
+    h('h4', {}, 'Impacto da reorganização'),
+    h('div', { class: 'reorg-impacto-lista' },
+      linhaImpactoReorg('Tabuleiros', i.tabuleiros_antes, i.tabuleiros_depois, 0),
+      linhaImpactoReorg('Tabuleiros mistos', i.mistos_antes, i.mistos_depois, i.mistos_eliminados),
+      linhaImpactoReorg('Trocas de cor', i.trocas_antes, i.trocas_depois, i.trocas_eliminadas)),
+    h('p', { class: 'ajuda reorg-impacto-nota' },
+      'Contagem determinística de transições entre peças consecutivas no mesmo tabuleiro. Não inclui gramas de purga nem o tempo real do fatiador.'));
+  return sec;
+}
+
+function desenharPlacaReorg(placa, mesa, margemMm) {
+  const largura = Number(mesa && mesa.largura_mm) > 0 ? Number(mesa.largura_mm) : 250;
+  const altura = Number(mesa && mesa.altura_mm) > 0 ? Number(mesa.altura_mm) : 250;
+  const margem = Number.isFinite(Number(margemMm)) && Number(margemMm) > 0 ? Number(margemMm) : 10;
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${largura} ${altura}`);
+  svg.setAttribute('class', 'reorg-previa-svg');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  const fundo = document.createElementNS(SVG_NS, 'rect');
+  for (const [k, v] of Object.entries({ class: 'reorg-mesa', x: '0', y: '0', width: String(largura), height: String(altura) })) {
+    fundo.setAttribute(k, v);
+  }
+  svg.appendChild(fundo);
+  // Margem de segurança útil (10 mm por omissão), só para leitura visual.
+  const util = document.createElementNS(SVG_NS, 'rect');
+  for (const [k, v] of Object.entries({
+    class: 'reorg-margem', x: String(margem), y: String(margem),
+    width: String(Math.max(0, largura - 2 * margem)), height: String(Math.max(0, altura - 2 * margem)),
+  })) {
+    util.setAttribute(k, v);
+  }
+  svg.appendChild(util);
+  // Zona reservada para a torre de preparo, quando o tabuleiro é multicor.
+  const torre = placa && placa.torre && typeof placa.torre === 'object' ? placa.torre : null;
+  if (torre) {
+    const tx0 = Number(torre.x_mm); const ty0 = Number(torre.y_mm);
+    const tw0 = Number(torre.w_mm); const th0 = Number(torre.h_mm);
+    if ([tx0, ty0, tw0, th0].every(Number.isFinite) && tw0 > 0 && th0 > 0) {
+      const tx = Math.max(0, Math.min(largura, tx0));
+      const tyTopo = Math.max(0, Math.min(altura, ty0));
+      const tw = Math.max(0, Math.min(largura - tx, tw0));
+      const th = Math.max(0, Math.min(altura - tyTopo, th0));
+      if (tw > 0 && th > 0) {
+        const zona = document.createElementNS(SVG_NS, 'rect');
+        for (const [k, v] of Object.entries({
+          class: 'reorg-torre', x: String(tx), y: String(altura - (tyTopo + th)),
+          width: String(tw), height: String(th),
+        })) {
+          zona.setAttribute(k, v);
+        }
+        svg.appendChild(zona);
+      }
+    }
+  }
+  const caixas = Array.isArray(placa && placa.caixas) ? placa.caixas : [];
+  for (const c of caixas) {
+    if (!c || typeof c !== 'object') continue;
+    const x0 = Number(c.x_mm); const y0 = Number(c.y_mm);
+    const w0 = Number(c.w_mm); const h0 = Number(c.h_mm);
+    if (![x0, y0, w0, h0].every(Number.isFinite)) continue;
+    const x = Math.max(0, Math.min(largura, x0));
+    const yTopo = Math.max(0, Math.min(altura, y0));
+    const w = Math.max(0, Math.min(largura - x, w0));
+    const h = Math.max(0, Math.min(altura - yTopo, h0));
+    if (w <= 0 || h <= 0) continue;
+    const cor = corSegura(c.cor) || null;
+    const rect = document.createElementNS(SVG_NS, 'rect');
+    rect.setAttribute('x', String(x));
+    rect.setAttribute('y', String(altura - (yTopo + h)));
+    rect.setAttribute('width', String(w));
+    rect.setAttribute('height', String(h));
+    rect.setAttribute('class', cor ? 'reorg-caixa' : 'reorg-caixa reorg-caixa-neutra');
+    if (cor) rect.setAttribute('fill', cor);
+    svg.appendChild(rect);
+  }
+  return svg;
+}
+
+function blocoPreviaReorganizacao(previa) {
+  const p = previa && typeof previa === 'object' ? previa : {};
+  const mesa = (p.mesa && typeof p.mesa === 'object') ? p.mesa : {};
+  const vistas = {
+    antes: Array.isArray(p.antes) ? p.antes : [],
+    depois: Array.isArray(p.depois) ? p.depois : [],
+  };
+  const sec = h('div', { class: 'reorg-previa' },
+    h('h4', {}, 'Pré-visualização 2D dos tabuleiros'));
+  const avisos = Array.isArray(p.avisos) ? p.avisos.filter((a) => a && typeof a === 'object') : [];
+  if (avisos.length) {
+    const lista = h('ul', { class: 'reorg-previa-avisos' });
+    for (const a of avisos) {
+      if (a.texto) lista.append(h('li', { class: 'reorg-previa-aviso-texto' }, String(a.texto)));
+    }
+    if (lista.childNodes.length) sec.append(lista);
+  }
+  const grupo = h('div', {
+    class: 'reorg-previa-acoes', role: 'group',
+    'aria-label': 'Ver os tabuleiros antes ou depois da reorganização',
+  });
+  const btnAntes = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', 'aria-pressed': 'true' }, 'Antes (original)');
+  const btnDepois = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button', 'aria-pressed': 'false' }, 'Depois (reorganizado por cor)');
+  grupo.append(btnAntes, btnDepois);
+  const palco = h('div', { class: 'reorg-previa-palco', 'aria-live': 'polite' });
+  const legenda = h('div', { class: 'reorg-previa-legenda' });
+  const cores = (p.cores && typeof p.cores === 'object') ? p.cores : {};
+  const chavesCores = Object.keys(cores);
+  if (chavesCores.length) {
+    legenda.append(h('span', { class: 'reorg-previa-legenda-rotulo' }, 'Cores dos extrusores:'));
+    for (const k of chavesCores) {
+      const cor = corSegura(cores[k]);
+      legenda.append(h('span', { class: 'reorg-previa-cor' },
+        corChip(cor || '#ffffff'),
+        h('code', { class: cor ? 'reorg-previa-cor-hex' : 'reorg-previa-cor-hex reorg-cor-neutra' }, cor || String(cores[k] || '—'))));
+    }
+  }
+  let atual = 'antes';
+  const desenhar = () => {
+    limpar(palco);
+    const placas = vistas[atual];
+    if (!placas.length) {
+      palco.append(h('p', { class: 'ajuda reorg-previa-vazio' }, 'Ainda não há dados para mostrar.'));
+      return;
+    }
+    const mostrar = placas.slice(0, 12);
+    for (let n = 0; n < mostrar.length; n += 1) {
+      const pl = mostrar[n] && typeof mostrar[n] === 'object' ? mostrar[n] : {};
+      const pid = (pl.plater_id === null || pl.plater_id === undefined) ? '—' : String(pl.plater_id);
+      const caixas = Array.isArray(pl.caixas) ? pl.caixas : [];
+      const topo = h('div', { class: 'reorg-previa-placa-topo' },
+        h('span', { class: 'reorg-previa-placa-info' },
+          h('span', {}, 'Tabuleiro'), h('code', {}, pid),
+          h('span', { 'aria-hidden': 'true' }, '·'),
+          h('span', {}, 'Peças:'), h('code', {}, String(caixas.length))));
+      if (pl.mistos) topo.append(h('span', { class: 'badge badge-aviso reorg-previa-misto' }, 'Misto'));
+      if (pl.ajustado) topo.append(h('span', { class: 'reorg-previa-aviso', title: 'Ajustado à mesa só para pré-visualizar; o ficheiro não mudou.' }, 'Ajustado à mesa'));
+      if (pl.torre) topo.append(h('span', { class: 'reorg-previa-torre-aviso' }, 'Torre de preparo'));
+      const cartao = h('div', { class: 'reorg-previa-placa' }, topo, desenharPlacaReorg(pl, mesa, p.margem_mm));
+      palco.append(cartao);
+    }
+    if (placas.length > mostrar.length) {
+      palco.append(h('p', { class: 'ajuda reorg-previa-parcial' }, `Mostrados ${mostrar.length} de ${placas.length} tabuleiros.`));
+    }
+  };
+  const escolher = (qual) => {
+    atual = qual === 'depois' ? 'depois' : 'antes';
+    btnAntes.setAttribute('aria-pressed', atual === 'antes' ? 'true' : 'false');
+    btnDepois.setAttribute('aria-pressed', atual === 'depois' ? 'true' : 'false');
+    desenhar();
+  };
+  btnAntes.addEventListener('click', () => escolher('antes'));
+  btnDepois.addEventListener('click', () => escolher('depois'));
+  sec.append(grupo);
+  if (p.truncado) {
+    sec.append(h('p', { class: 'ajuda reorg-previa-parcial' },
+      'Esquema parcial: há demasiadas peças; só são mostradas as primeiras caixas.'));
+  }
+  sec.append(palco);
+  if (legenda.childNodes.length) sec.append(legenda);
+  sec.append(h('p', { class: 'ajuda reorg-previa-nota' },
+    'Esquema só para pré-visualizar: não altera o ficheiro original.'));
+  desenhar();
+  return sec;
+}
+
+/* v0.9.1 Fase 3: diagnóstico e reparação seletiva por peça em 3MF compostos.
+   Mostra só as peças com problemas reais de malha e deixa escolher as
+   elegíveis; as restantes peças, pintura, transformações e metadados ficam
+   intactos. DOM seguro (h/textContent/createElementNS). */
+function blocoReparacaoPecas(plano, repPecas, aplicadas, aplicado) {
+  const pecas = Array.isArray(repPecas.pecas) ? repPecas.pecas : [];
+  const comProblemas = pecas.filter((p) => p && p.tem_problemas);
+  // Uma peça com arestas não manifold (partilhadas por mais de dois
+  // triângulos) nunca é reparável localmente, mesmo que um plano antigo a
+  // tenha marcado como elegível: o reparador local leve não a resolve de
+  // forma determinística. Fica visível, mas sem caixa de seleção.
+  const reparavelNaUi = (p) => Boolean(p && p.elegivel
+    && !(p.problemas && Number(p.problemas.arestas_nao_manifold || 0) > 0));
+  const elegiveis = comProblemas.filter(reparavelNaUi);
+  if (!plano.malhas_ui_pecas || typeof plano.malhas_ui_pecas !== 'object') plano.malhas_ui_pecas = {};
+  const aplicadasPecas = Array.isArray((aplicadas.operacoes || {}).reparar_pecas)
+    ? (aplicadas.operacoes || {}).reparar_pecas : [];
+  const sub = h('div', { class: 'malhas-pecas', id: 'malhas-pecas' });
+  sub.append(h('p', { class: 'ajuda' },
+    'Reparação seletiva por peça: num 3MF com várias peças, escolhe só as que têm problemas reais de malha (faces degeneradas, furos simples ou normais invertidas). As restantes peças, a pintura, as transformações e os metadados ficam intactos.'));
+  if (!comProblemas.length) {
+    sub.append(h('p', { class: 'ajuda' },
+      repPecas.motivo || 'Nenhuma peça tem problemas reais de malha (faces degeneradas, furos simples ou normais invertidas).'));
+    return sub;
+  }
+  const legenda = [];
+  if (elegiveis.length) legenda.push('Seleciona as peças elegíveis que queres reparar na cópia nova.');
+  else legenda.push('Nenhuma peça elegível tem problemas que possam ser reparados em segurança.');
+  sub.append(h('p', { class: 'ajuda' }, legenda.join(' ')));
+  if (elegiveis.length) {
+    const btnTodas = h('button', { type: 'button', class: 'btn btn-fantasma btn-pequeno', id: 'pecas-selecionar-todas' },
+      'Selecionar todas as peças elegíveis');
+    btnTodas.addEventListener('click', () => {
+      const todasMarcadas = elegiveis.every((p) => Boolean(plano.malhas_ui_pecas[p.id]));
+      for (const p of elegiveis) plano.malhas_ui_pecas[p.id] = !todasMarcadas;
+      for (const p of elegiveis) {
+        const id = `peca-reparar-${String(p.id).replace(/[^A-Za-z0-9_-]/g, '-')}`;
+        const chk = sub.querySelector(`#${id}`);
+        if (chk) chk.checked = !todasMarcadas;
+      }
+    });
+    sub.append(btnTodas);
+  }
+  const lista = h('ul', { class: 'lista-pecas-malha' });
+  for (const p of comProblemas) {
+    const prob = p.problemas || {};
+    const rotulo = p.nome ? String(p.nome) : `#${String(p.objeto || '?')}`;
+    const linha = h('li', { class: 'peca-malha' });
+    const cab = h('div', { class: 'peca-malha-cab' },
+      h('strong', {}, 'Peça'), ' ', h('span', { class: 'caminho' }, rotulo),
+      h('span', { class: 'ajuda' }, ` · ${Number(p.triangulos || 0)} triângulos`));
+    linha.append(cab);
+    const probs = h('div', { class: 'peca-problemas' });
+    const itens = [];
+    if (Number(prob.degeneradas)) itens.push(['Faces degeneradas', prob.degeneradas]);
+    if (Number(prob.furos_simples)) itens.push(['Furos simples', prob.furos_simples]);
+    if (Number(prob.arestas_abertas)) itens.push(['Arestas abertas', prob.arestas_abertas]);
+    if (Number(prob.arestas_nao_manifold)) itens.push(['Arestas não-manifold', prob.arestas_nao_manifold]);
+    if (prob.orientacao_invertida) itens.push(['Normais invertidas', null]);
+    if (Number(prob.vertices_soltos)) itens.push(['Vértices soltos', prob.vertices_soltos]);
+    for (const [nome, valor] of itens) {
+      probs.append(h('span', { class: 'peca-problema' },
+        h('span', {}, nome), valor === null ? '' : `: ${valor}`));
+    }
+    linha.append(probs);
+    if (reparavelNaUi(p)) {
+      const id = `peca-reparar-${String(p.id).replace(/[^A-Za-z0-9_-]/g, '-')}`;
+      const marcada = Boolean(plano.malhas_ui_pecas[p.id] || aplicadasPecas.includes(p.id));
+      const chk = h('input', { type: 'checkbox', id, checked: marcada, disabled: aplicado });
+      chk.addEventListener('change', () => { plano.malhas_ui_pecas[p.id] = chk.checked; });
+      linha.append(h('label', { for: id, class: 'campo-check' }, chk, ' Reparar esta peça na cópia nova'));
+    } else {
+      const motivo = p.tem_pintura
+        ? 'Tem pintura/cor por triângulo; não é alterada para não perder a pintura.'
+        : (Array.isArray(p.atributos_por_triangulo) && p.atributos_por_triangulo.length
+          ? 'Tem atributos por triângulo; não é alterada para não os perder.'
+          : (Number(prob.arestas_nao_manifold || 0) > 0
+            ? 'Tem arestas não manifold (partilhadas por mais de dois triângulos); pode ser levada ao slicer para o slicer tentar reparar ou corrigida em CAD. Não é alterada.'
+            : 'Excede os limites seguros de reparação; não é alterada.'));
+      linha.append(h('div', { class: 'peca-malha-motivo' },
+        h('span', { class: 'badge badge-aviso' }, 'Não reparada'), ' ', h('span', { class: 'ajuda' }, motivo)));
+    }
+    lista.append(linha);
+  }
+  sub.append(lista);
+  if (elegiveis.length) {
+    sub.append(h('p', { class: 'ajuda' },
+      'Só as peças marcadas são reparadas na cópia nova; o original nunca é alterado. Se a reparação degradar o volume ou a topologia, nada é aplicado.'));
+  }
+  return sub;
+}
 
 function blocoMalhasAvancado(plano) {
   const ma = plano && plano.malhas_avancado;
   if (!ma || typeof ma !== 'object') return null;
   const malha = ma.malha || {};
   const rep = ma.reparacao || {};
+  const repPecas = ma.reparacao_pecas || {};
   const simp = ma.simplificacao || {};
   const reorg = ma.reorganizacao || null;
   const niveis = (simp && simp.niveis) ? simp.niveis : {};
   const chavesNivel = Object.keys(niveis).filter((k) => niveis[k] && niveis[k].disponivel);
   const repararDisp = Boolean(rep.disponivel);
+  const pecasDisp = (Array.isArray(repPecas.pecas) && repPecas.pecas.length > 0)
+    && Boolean(repPecas.disponivel || repPecas.pecas.some((p) => p && p.tem_problemas));
   const reorgDisp = Boolean(reorg && reorg.ok && Number(reorg.total_tabuleiros) >= 2);
-  if (!repararDisp && !chavesNivel.length && !reorgDisp) return null;
+  if (!repararDisp && !chavesNivel.length && !reorgDisp && !pecasDisp) return null;
 
   const aplicado = Boolean(plano.aplicado_em);
   const aplicadas = plano.malhas_avancado_aplicadas || {};
@@ -2953,6 +3738,11 @@ function blocoMalhasAvancado(plano) {
         'Corrige faces degeneradas, orientação e furos simples. Só se aplica à cópia nova; o original fica intacto.'));
   } else if (rep.motivo && malha.disponivel) {
     caixas.append(h('p', { class: 'ajuda' }, `Reparação: ${String(rep.motivo)}`));
+  }
+
+  // v0.9.1 Fase 3: diagnóstico e reparação seletiva por peça em 3MF compostos.
+  if (pecasDisp) {
+    sec.append(blocoReparacaoPecas(plano, repPecas, aplicadas, aplicado));
   }
 
   if (chavesNivel.length) {
@@ -3009,6 +3799,13 @@ function blocoMalhasAvancado(plano) {
       }
       caixas.append(h('details', {}, h('summary', {}, 'Ver tabuleiros previstos'), lista,
         tabs.length > 12 ? h('p', { class: 'ajuda' }, `Mostrados 12 de ${tabs.length} tabuleiros.`) : null));
+    }
+    // v0.9.1 Fase 2: impacto determinístico e pré-visualização 2D local.
+    if (reorg.impacto && typeof reorg.impacto === 'object') {
+      caixas.append(blocoImpactoReorganizacao(reorg.impacto));
+    }
+    if (reorg.previa && typeof reorg.previa === 'object') {
+      caixas.append(blocoPreviaReorganizacao(reorg.previa));
     }
   } else if (reorg && reorg.motivo) {
     caixas.append(h('p', { class: 'ajuda' }, `Reorganização por cor: ${String(reorg.motivo)}`));
@@ -3389,6 +4186,13 @@ function dialogoValidacaoFalhou(validacao) {
   const errosEstruturais = Array.isArray(est.erros) ? est.erros.filter(Boolean) : [];
   const crash = Boolean(fat && (fat.crash === true || fat.codigo === 'slicer-crash'));
   const prevenido = Boolean(fat && (fat.prevenido === true || fat.codigo === 'slicer-crash-prevenido'));
+  // v0.9.1 Fase 2: quando a validação estrutural passou e só o fatiamento
+  // foi evitado pela guarda anti-crash, não há motivo para um modal de erro:
+  // o Resultado mostra um estado calmo e o botão «Abrir no slicer».
+  if (prevenido && validacaoAberturaEstrutural(validacao, estado.plano)) {
+    toast('O ficheiro preparado passou a validação estrutural; o fatiamento de teste foi evitado por segurança. O original ficou intacto e nada foi impresso.', 'aviso', 6000);
+    return;
+  }
   const detalhe = errosEstruturais.length
     ? `Erro estrutural: ${limparMensagem(errosEstruturais[0])}`
     : (fat && fat.mensagem ? limparMensagem(fat.mensagem) : 'O fatiamento de teste não passou.');
@@ -3463,6 +4267,36 @@ function tratarResultadoFluxo(resultado) {
   }
 }
 
+/* Retoma segura quando a reparação local falha de forma controlada: o motor
+   nunca alterou a malha original. Limpa só as peças/reparação em causa e
+   repete o mesmo pedido; o 3MF novo leva a malha original dessas peças,
+   intacta, e segue para validação e abertura no slicer (que pode tentar
+   repará-las). */
+async function continuarSemReparar(erro, opcoes) {
+  if (estado.fluxoAtivo) return;
+  const plano = estado.plano;
+  if (!plano) return;
+  const det = (erro && erro.detalhes && typeof erro.detalhes === 'object') ? erro.detalhes : {};
+  const pecas = Array.isArray(det.pecas) ? det.pecas : [];
+  const afetadas = [];
+  if (!plano.malhas_ui_pecas || typeof plano.malhas_ui_pecas !== 'object') plano.malhas_ui_pecas = {};
+  for (const p of pecas) {
+    const id = p && p.id ? String(p.id) : '';
+    if (!id) continue;
+    if (plano.malhas_ui_pecas[id]) delete plano.malhas_ui_pecas[id];
+    afetadas.push(String(p.nome || p.objeto || id));
+  }
+  if (det.operacao === 'reparar' || !pecas.length) {
+    plano.malhas_ui_reparar = false;
+    if (plano.malhas_ui_nivel) plano.malhas_ui_nivel = '';
+  }
+  if (estado.tela === 'revisao') renderRevisao();
+  toast(afetadas.length
+    ? `A continuar sem reparar: ${afetadas.join(', ')}. A malha original dessas peças fica intacta; o slicer pode tentar repará-las.`
+    : 'A continuar sem reparar a malha: fica a original intacta; o slicer pode tentar repará-la.', 'aviso', 6000);
+  await confirmarEAbrir();
+}
+
 async function confirmarEAbrir() {
   if (estado.fluxoAtivo) return;
   const plano = estado.plano;
@@ -3486,6 +4320,14 @@ async function confirmarEAbrir() {
     const malhasInfo = plano.malhas_avancado || {};
     const operacoes = {};
     if (malhasInfo.reparacao && malhasInfo.reparacao.disponivel && plano.malhas_ui_reparar) operacoes.reparar = true;
+    const repPecasInfo = malhasInfo.reparacao_pecas || {};
+    if (Array.isArray(repPecasInfo.pecas) && plano.malhas_ui_pecas && typeof plano.malhas_ui_pecas === 'object') {
+      const idsPecas = repPecasInfo.pecas
+        .filter((p) => p && p.elegivel && p.tem_problemas && plano.malhas_ui_pecas[p.id]
+          && !(p.problemas && Number(p.problemas.arestas_nao_manifold || 0) > 0))
+        .map((p) => p.id);
+      if (idsPecas.length) operacoes.reparar_pecas = idsPecas;
+    }
     const simpInfo = malhasInfo.simplificacao || {};
     const niveisDisp = simpInfo.niveis || {};
     const nivelEscolhido = String(plano.malhas_ui_nivel || '');
@@ -3563,7 +4405,8 @@ async function abrirResultado() {
   if (estado.fluxoAtivo) return;
   const plano = estado.plano;
   if (!plano || !plano.plano_id) return;
-  if (!plano.aplicado_em || !plano.validacao || plano.validacao.valido !== true) {
+  const aberturaEstrutural = Boolean(plano.aplicado_em && validacaoAberturaEstrutural(plano.validacao, plano));
+  if (!plano.aplicado_em || !plano.validacao || (plano.validacao.valido !== true && !aberturaEstrutural)) {
     if (plano.aplicado_em && plano.validacao && plano.validacao.valido !== true) dialogoValidacaoFalhou(plano.validacao);
     else mostrarErro(Object.assign(new Error('Só abro o slicer depois de uma validação válida do mesmo ficheiro.'), { codigo: 'validacao-em-falta' }), { contexto: 'abrir' });
     return;
@@ -3577,7 +4420,9 @@ async function abrirResultado() {
     estado.abertoAgora = true;
     estado.fluxoAtivo = false;
     renderResultado();
-    toast('slicer aberto com o ficheiro validado. Nada foi impresso.');
+    toast(aberturaEstrutural
+      ? 'slicer aberto com o ficheiro preparado. A validação estrutural passou e o fatiamento de teste foi evitado por segurança. Nada foi impresso.'
+      : 'slicer aberto com o ficheiro validado. Nada foi impresso.');
   } catch (e) {
     estado.fluxoAtivo = false;
     if (btn) { btn.disabled = false; btn.textContent = 'Abrir no slicer'; btn.removeAttribute('aria-busy'); }
@@ -3678,11 +4523,59 @@ function renderResultado() {
   }
   const validacao = plano.validacao || null;
   const valido = Boolean(validacao && validacao.valido === true);
+  const aberturaEstrutural = !valido && validacaoAberturaEstrutural(validacao, plano);
   const semSlicer = !valido && validacaoSemSlicer(validacao);
-  const aberto = Boolean(valido && (plano.aberto_em || estado.abertoAgora));
+  const aberto = Boolean((valido || aberturaEstrutural) && (plano.aberto_em || estado.abertoAgora));
   const wrapp = h('div', { class: 'resultado' });
 
-  if (valido) {
+  if (aberturaEstrutural) {
+    // v0.9.1 Fase 2: estado calmo quando a validação estrutural passou mas o
+    // fatiamento de teste foi evitado pela guarda anti-crash. O botão só
+    // aparece porque o backend volta a conferir SHA-256, original e membros.
+    wrapp.append(h('div', { class: 'resultado-cabeca' },
+      h('div', { class: 'resultado-icone', 'aria-hidden': 'true' }, '✓'),
+      h('p', { class: 'sobretitulo' }, 'Resultado'),
+      h('h2', { id: 'resultado-titulo' }, 'Fatiamento de teste evitado por segurança'),
+      h('p', { class: 'resultado-sub' }, 'O ficheiro novo passou a validação estrutural e o original ficou intacto. O slicer não foi aberto automaticamente.')));
+    if (aberto) {
+      wrapp.append(h('div', { class: 'estado-abertura ok', role: 'status' },
+        h('span', { class: 'estado-ponto', 'aria-hidden': 'true' }, '✓'),
+        h('div', {}, h('strong', {}, 'slicer aberto'),
+          h('p', {}, 'O slicer foi aberto com o ficheiro preparado. A ordem de impressão é tua.'))));
+    } else {
+      wrapp.append(h('div', { class: 'estado-abertura aviso', role: 'status' },
+        h('span', { class: 'estado-ponto', 'aria-hidden': 'true' }, '!'),
+        h('div', {}, h('strong', {}, 'slicer ainda não aberto'),
+          h('p', {}, 'O ficheiro preparado está pronto. Usa o botão «Abrir no slicer» para o abrires e confirmares no slicer; a validação estrutural já passou.'))));
+    }
+    const est = validacao.estrutural || {};
+    const fat = validacao.fatiamento || {};
+    const bloco = h('div', { class: 'bloco-falha' },
+      h('h3', {}, 'O que foi verificado'),
+      h('p', {}, 'A estrutura do 3MF preparado, as cores e os tabuleiros foram validados, o original ficou intacto e o ficheiro preparado corresponde ao mesmo SHA-256. O fatiamento de teste foi evitado para não arriscar um fecho inesperado do slicer.'),
+      h('p', {}, 'Nada foi impresso nem enviado para a impressora. Podes abrir o 3MF no slicer para o confirmares visualmente e fatiar aí.'));
+    if (Array.isArray(est.erros) && est.erros.length) {
+      bloco.append(h('ul', { class: 'lista-erros' }, est.erros.map((x) => h('li', {}, limparMensagem(x)))));
+    }
+    const bruto = (fat && fat.detalhes && (fat.detalhes.detalhe_tecnico || fat.detalhes.exit_code !== undefined))
+      ? `${fat.detalhes.exit_code !== undefined ? 'Código de saída: ' + fat.detalhes.exit_code + ' | ' : ''}${fat.detalhes.detalhe_tecnico || ''}`
+      : (fat.mensagem || '');
+    if (bruto) bloco.append(h('details', { class: 'valor-completo' }, h('summary', {}, 'Detalhe técnico (opcional)'), h('pre', { class: 'valor-bruto', 'data-i18n-ignore': '1' }, String(bruto).slice(0, 1500))));
+    wrapp.append(bloco);
+    wrapp.append(cartaoFicheiroResultado(plano));
+    const btnAbrir = h('button', { class: 'btn btn-primario btn-grande', type: 'button', id: 'btn-resultado-abrir' }, 'Abrir no slicer');
+    btnAbrir.addEventListener('click', abrirResultado);
+    const btnValidar = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-resultado-validar' }, 'Validar outra vez');
+    btnValidar.addEventListener('click', validarResultado);
+    const btnPasta = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-resultado-pasta' }, 'Abrir pasta');
+    btnPasta.addEventListener('click', abrirPastaSaida);
+    const btnOutro = h('button', { class: 'btn btn-fantasma', type: 'button', id: 'btn-resultado-outro' }, 'Preparar outro ficheiro');
+    btnOutro.addEventListener('click', prepararOutro);
+    // «Validar outra vez» fica em segundo plano para não competir com a ação
+    // principal, que é abrir o ficheiro já verificado estruturalmente.
+    wrapp.append(h('div', { class: 'resultado-acoes' }, btnAbrir, btnValidar, btnPasta, btnOutro));
+    wrapp.append(h('p', { class: 'resultado-nota' }, 'Nunca imprimi nem enviei nada para a impressora. O ficheiro novo está guardado. A abertura volta a conferir o SHA-256 e a validação estrutural antes de abrir o slicer.'));
+  } else if (valido) {
     wrapp.append(h('div', { class: 'resultado-cabeca' },
       h('div', { class: 'resultado-icone', 'aria-hidden': 'true' }, '✓'),
       h('p', { class: 'sobretitulo' }, 'Resultado'),
@@ -3753,7 +4646,13 @@ function renderResultado() {
         bloco.append(h('p', {}, fatCrash
           ? 'O Anycubic Slicer Next fechou inesperadamente durante o fatiamento de teste. O ficheiro novo está guardado, o original ficou intacto e nada foi impresso nem enviado para a impressora.'
           : 'O fatiamento de teste não foi executado para evitar um fecho inesperado do slicer (o 3MF tem vários tabuleiros/instâncias de outra marca). O ficheiro novo está guardado e o original ficou intacto.'));
-        bloco.append(h('p', {}, 'Costuma acontecer com 3MF de outra marca com vários tabuleiros/peças. Abre o ficheiro novo manualmente no slicer para confirmar; se voltar a fechar, reporta o erro ao projeto do slicer.'));
+        // v0.9.1 Fase 2: o botão «Abrir no slicer» abaixo só fica ativo no caso
+        // exato (estrutural OK + fatiamento evitado); caso contrário, diz-se
+        // claramente que o problema é estrutural e não se sugere abrir.
+        const estruturalOk = est && est.ok === true;
+        bloco.append(h('p', {}, estruturalOk
+          ? 'Costuma acontecer com 3MF de outra marca com vários tabuleiros/peças. Se a validação estrutural e o original estiverem em ordem, usa o botão «Abrir no slicer» no fim desta página; se voltar a fechar, reporta o erro ao projeto do slicer.'
+          : 'Costuma acontecer com 3MF de outra marca com vários tabuleiros/peças. Como a validação estrutural também não passou, o botão «Abrir no slicer» fica indisponível.'));
         const bruto = (fat && fat.detalhes && (fat.detalhes.detalhe_tecnico || fat.detalhes.exit_code !== undefined))
           ? `${fat.detalhes.exit_code !== undefined ? 'Código de saída: ' + fat.detalhes.exit_code + ' | ' : ''}${fat.detalhes.detalhe_tecnico || ''}`
           : (fat.mensagem || '');
@@ -4287,6 +5186,7 @@ async function guardarSlotsAvancado() {
     estado.avancado.precisaAtualizarCalib = true;
     estado.avancado.carregados.calibracoes = false;
     renderPainelSlots(painel);
+    if (estado.tela === 'inicio') renderLateralSlots();
     if (perdem.length) {
       mostrarMensagemSlots('aviso', 'Slots guardados, mas há calibrações inativas',
         `${plural(perdem.length, 'calibração deixou', 'calibrações deixaram')} de estar ligada à bobina atual: ${perdem.map(descricaoCalibCurta).join(' · ')}. Podes confirmar a bobina atual em Calibrações.`,
@@ -6232,9 +7132,14 @@ async function testarLigacao(id) {
 function podeAbrirPlano(plano) {
   if (!plano || !plano.aplicado_em) return false;
   const v = plano.validacao;
-  if (!v || v.valido !== true) return false;
-  if (v.plano_id && v.plano_id !== plano.plano_id) return false;
-  return true;
+  if (!v) return false;
+  if (v.valido === true) {
+    if (v.plano_id && v.plano_id !== plano.plano_id) return false;
+    return true;
+  }
+  // v0.9.1 Fase 2: validação estrutural OK + fatiamento evitado pela guarda
+  // anti-crash. O backend volta a conferir SHA-256/original/membros ao abrir.
+  return validacaoAberturaEstrutural(v, plano);
 }
 
 let temporizadorBuscaHistorico = null;
@@ -6850,7 +7755,9 @@ async function abrirPlanoHistorico(plano, painel) {
   }
   const novoPlano = (dados && dados.plano) || { ...plano, aberto_em: new Date().toISOString() };
   atualizarPlanoNoHistorico(novoPlano, painel);
-  toast('slicer aberto com o ficheiro validado. Nada foi impresso.');
+  toast((dados && dados.abertura_estrutural)
+    ? 'slicer aberto com o ficheiro preparado. A validação estrutural passou e o fatiamento de teste foi evitado por segurança. Nada foi impresso.'
+    : 'slicer aberto com o ficheiro validado. Nada foi impresso.');
 }
 
 /* ---------- Avançado: dados ---------- */
@@ -7086,7 +7993,7 @@ function renderPainelDados(painel) {
         resultadoAtualizacao.textContent = `Há uma versão nova: PrintPilot ${info.mais_recente}. ${info.resumo || ''}`;
         mostrarBarraAtualizacao(info);
       } else {
-        resultadoAtualizacao.textContent = `Já tens a versão mais recente (${info.versao_atual || '0.9.0'}).`;
+        resultadoAtualizacao.textContent = `Já tens a versão mais recente (${info.versao_atual || '0.9.1'}).`;
       }
     } catch (e) {
       resultadoAtualizacao.textContent = 'Não foi possível verificar atualizações agora. Tenta novamente mais tarde.';
@@ -7134,6 +8041,145 @@ function renderPainelDados(painel) {
     h('h4', {}, 'Diagnóstico para suporte'),
     h('p', { class: 'aba-ajuda' }, 'Gera um único ficheiro de texto pronto a enviar para reportar um bug. Antes de gravar, remove tokens e chaves e substitui o nome de utilizador por <utilizador> nos caminhos; nunca inclui ficheiros 3MF, modelos nem dados pessoais.'),
     h('div', { class: 'operacao-linha' }, btnDiag, resultadoDiag)));
+
+  /* Exportar/importar definições (v0.9.1 Fase 2): um único JSON portátil,
+     sem chaves de IA nem histórico. A importação valida tudo no servidor
+     (fail-closed), faz backup automático e só depois aplica. */
+  const resultadoDefs = h('p', { class: 'manifesto-nota', id: 'definicoes-resultado', role: 'status', 'aria-live': 'polite' }, '');
+  const inputImportar = h('input', {
+    type: 'file', id: 'input-importar-definicoes', accept: '.json,application/json',
+    class: 'oculto', tabindex: '-1', 'aria-hidden': 'true',
+  });
+  const btnExportarDefs = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-exportar-definicoes' }, 'Exportar definições');
+  const btnImportarDefs = h('button', { class: 'btn btn-secundario', type: 'button', id: 'btn-importar-definicoes' }, 'Importar definições');
+  btnExportarDefs.addEventListener('click', async () => {
+    if (btnExportarDefs.disabled) return;
+    btnExportarDefs.disabled = true;
+    btnExportarDefs.setAttribute('aria-busy', 'true');
+    resultadoDefs.textContent = 'A preparar o ficheiro de definições…';
+    try {
+      const r = await api('POST', '/api/definicoes/exportar', {}, undefined, { timeoutMs: 30000 });
+      if (r && r.ok) {
+        resultadoDefs.textContent = '';
+        resultadoDefs.append('Definições exportadas. O ficheiro não contém chaves nem histórico de 3MF. ', h('span', { class: 'caminho' }, String(r.ficheiro || '')));
+        if (r.pasta) {
+          const btnAbrir = h('button', { class: 'btn btn-secundario btn-pequeno', type: 'button' }, 'Abrir pasta');
+          btnAbrir.addEventListener('click', async () => {
+            try { await api('POST', '/api/abrir-pasta', { tipo: 'definicoes', pasta: r.pasta }); }
+            catch (e) { toast('Não consegui abrir a pasta.', 'aviso', 3500); }
+          });
+          resultadoDefs.append(' ', btnAbrir);
+        }
+      } else {
+        resultadoDefs.textContent = (r && r.mensagem) || 'Não foi possível exportar as definições.';
+      }
+    } catch (e) {
+      resultadoDefs.textContent = limparMensagem(e && e.message) || 'Não foi possível exportar as definições.';
+    } finally {
+      if (btnExportarDefs.isConnected) { btnExportarDefs.disabled = false; btnExportarDefs.removeAttribute('aria-busy'); }
+    }
+  });
+  btnImportarDefs.addEventListener('click', () => {
+    try { inputImportar.value = ''; inputImportar.click(); }
+    catch (e) { toast('Não consegui abrir o seletor de ficheiros.', 'aviso', 3500); }
+  });
+  inputImportar.addEventListener('change', async () => {
+    const ficheiro = inputImportar.files && inputImportar.files[0];
+    if (!ficheiro) return;
+    if (ficheiro.size > 2 * 1024 * 1024) {
+      resultadoDefs.textContent = 'O ficheiro é demasiado grande (máximo 2 MB). Nada foi alterado.';
+      inputImportar.value = '';
+      return;
+    }
+    let texto = '';
+    try {
+      texto = await ficheiro.text();
+    } catch (e) {
+      resultadoDefs.textContent = 'Não consegui ler o ficheiro escolhido. Nada foi alterado.';
+      inputImportar.value = '';
+      return;
+    }
+    let documento = null;
+    try {
+      documento = JSON.parse(texto);
+    } catch (e) {
+      resultadoDefs.textContent = 'O ficheiro não contém JSON válido. Nada foi alterado.';
+      inputImportar.value = '';
+      return;
+    }
+    if (!documento || typeof documento !== 'object' || Array.isArray(documento)) {
+      resultadoDefs.textContent = 'O ficheiro não tem o formato de um export de definições do PrintPilot. Nada foi alterado.';
+      inputImportar.value = '';
+      return;
+    }
+    const confirmado = await pedirConfirmacao({
+      titulo: 'Importar definições?',
+      paragrafos: [
+        'As definições do ficheiro vão substituir os slots, o assistente, as calibrações, os presets de trabalho e as regras que tens agora.',
+        'Antes de alterar, o PrintPilot grava um backup automático em dados > backups > definicoes. O histórico de 3MF, os planos e as chaves de IA não são tocados.',
+      ],
+      confirmar: 'Importar definições', cancelar: 'Cancelar', icone: 'aviso',
+    });
+    if (!confirmado) { inputImportar.value = ''; return; }
+    btnImportarDefs.disabled = true;
+    btnImportarDefs.setAttribute('aria-busy', 'true');
+    resultadoDefs.textContent = 'A validar e importar as definições…';
+    try {
+      const r = await api('POST', '/api/definicoes/importar', { documento }, undefined, { timeoutMs: 60000 });
+      if (r && r.ok) {
+        estado.aparencia = aplicarAparenciaLocal(r.aparencia || {});
+        for (const k of Object.keys(estado.avancado.carregados)) estado.avancado.carregados[k] = false;
+        estado.avancado.slotsDraft = null;
+        estado.lateralCoresSlicer = null;
+        toast('Definições importadas. A interface vai ser atualizada com as novas preferências.');
+        await carregarInicial();
+      } else {
+        resultadoDefs.textContent = (r && r.mensagem) || 'Não foi possível importar as definições. Nada foi alterado.';
+      }
+    } catch (e) {
+      resultadoDefs.textContent = limparMensagem(e && e.message) || 'Não foi possível importar as definições. Nada foi alterado.';
+      toast('A importação não foi concluída. Nada foi alterado.', 'erro', 4500);
+    } finally {
+      inputImportar.value = '';
+      if (btnImportarDefs.isConnected) { btnImportarDefs.disabled = false; btnImportarDefs.removeAttribute('aria-busy'); }
+    }
+  });
+  painel.append(h('section', { class: 'dados-secao dados-definicoes', id: 'dados-definicoes' },
+    h('h4', {}, 'Definições do utilizador'),
+    h('p', { class: 'aba-ajuda' }, 'Exporta ou importa num único ficheiro JSON os slots, o assistente, as calibrações, os presets de trabalho e as regras. O ficheiro nunca inclui chaves de IA, tokens, logs nem histórico de 3MF. A importação valida tudo antes de aplicar e grava primeiro um backup automático.'),
+    h('div', { class: 'operacao-linha' }, btnExportarDefs, btnImportarDefs, inputImportar, resultadoDefs)));
+
+  /* Aparência (v0.9.1 Fase 1): tema claro/escuro e cor de destaque. */
+  const apAtual = aparenciaNormalizada(estado.aparencia);
+  const selTema = h('select', { id: 'av-tema' },
+    h('option', { value: 'claro', selected: apAtual.tema === 'claro' }, 'Claro'),
+    h('option', { value: 'escuro', selected: apAtual.tema === 'escuro' }, 'Escuro'));
+  selTema.addEventListener('change', () => {
+    if (TEMAS_APARENCIA.includes(selTema.value)) guardarAparencia({ tema: selTema.value });
+  });
+  const coresAv = h('div', { class: 'lateral-acoes', role: 'group', 'aria-label': 'Cor de destaque' },
+    CORES_DESTAQUE.map((cor) => {
+      const b = h('button', {
+        class: 'btn btn-secundario btn-pequeno cor-opcao-av', type: 'button',
+        'data-cor-opcao': cor, 'aria-pressed': apAtual.cor_destaque === cor ? 'true' : 'false',
+      },
+        corChip(cor === 'verde' ? '#0e8a5f' : (cor === 'azul' ? '#1a6fc9' : '#d15c0f')),
+        NOMES_CORES_DESTAQUE[cor]);
+      b.addEventListener('click', () => {
+        if (CORES_DESTAQUE.includes(cor)) guardarAparencia({ cor_destaque: cor });
+      });
+      return b;
+    }));
+  painel.append(h('section', { class: 'dados-secao dados-aparencia', id: 'dados-aparencia' },
+    h('h4', {}, 'Aparência'),
+    h('p', { class: 'aba-ajuda' }, 'Escolhe o tema e a cor de destaque. A preferência fica guardada em assistente.json e é aplicada logo no arranque, sem piscar.'),
+    h('div', { class: 'form-grelha dois' },
+      h('div', { class: 'campo' },
+        h('label', { for: 'av-tema' }, 'Tema'),
+        selTema),
+      h('div', { class: 'campo' },
+        h('label', {}, 'Cor de destaque'),
+        coresAv))));
 }
 
 /* ---------- Pedidos de confirmação por MCP ---------- */

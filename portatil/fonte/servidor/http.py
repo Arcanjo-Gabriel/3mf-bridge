@@ -37,6 +37,11 @@ from .migracao import migrar_dados
 COOKIE = "p3mf_token"
 WEB_DIR = recursos_dir() / "web"
 _MAX_JSON = 2 * 1024 * 1024
+# v0.9.1 Fase 2: a importação de definições aceita um documento JSON dentro do
+# envelope do pedido; o limite de 2 MB continua a aplicar-se ao próprio
+# ficheiro de definições (validado em servidor/definicoes.py). Aqui dá-se só
+# margem para o envelope e para o formato alternativo em texto escapado.
+_MAX_JSON_DEFINICOES = 4 * 1024 * 1024 + 64 * 1024
 _ERROS_409 = {
     "confirmacao-em-falta", "confirmacao-desatualizada", "confirmacao-de-outro-plano", "plano-bloqueado",
     "confirmar-mudanca-bobina", "validacao-em-falta", "validacao-de-outro-plano", "validacao-estrutural-falhou",
@@ -189,7 +194,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(dados)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
 
     def _enviar_erro(self, status: int, codigo: str, mensagem: str, detalhes=None) -> None:
@@ -208,7 +213,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(dados)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
 
     def _erro_preparacao(self, e: ErroPreparacao) -> None:
@@ -222,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
             status = 400
         self._enviar_erro(status, e.codigo, e.mensagem, e.detalhes)
 
-    def _ler_json(self) -> dict:
+    def _ler_json(self, max_bytes: int | None = None) -> dict:
         if self.headers.get("Transfer-Encoding") is not None:
             self.close_connection = True
             raise ErroPreparacao(
@@ -238,7 +243,8 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             raise ErroPreparacao("content-length-invalido", "O cabeçalho Content-Length do pedido não é válido.")
         n = int(texto_cl)
-        if n > _MAX_JSON:
+        limite = _MAX_JSON if max_bytes is None else max_bytes
+        if n > limite:
             self.close_connection = True
             raise ErroPreparacao("pedido-grande", "O corpo JSON do pedido é demasiado grande.")
         if n == 0:
@@ -290,6 +296,11 @@ class Handler(BaseHTTPRequestHandler):
             self._enviar_erro(404, "nao-encontrado", "Ficheiro não encontrado.")
             return
         dados = p.read_bytes()
+        if nome == "index.html":
+            # v0.9.1: o tema e a cor de destaque guardados em assistente.json
+            # seguem já no HTML inicial (atributos data-tema/data-cor no <html>),
+            # para o primeiro pintar já usar a preferência sem piscar.
+            dados = self._html_com_aparencia(dados)
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(dados)))
@@ -298,8 +309,41 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(dados)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
+
+    def _html_com_aparencia(self, dados: bytes) -> bytes:
+        try:
+            from . import assistente as _assist
+            ap = _assist.preferencias_aparencia()
+        except Exception:
+            ap = {"tema": "claro", "cor_destaque": "verde"}
+        tema = str(ap.get("tema") or "claro")
+        cor = str(ap.get("cor_destaque") or "verde")
+        try:
+            texto = dados.decode("utf-8")
+        except UnicodeDecodeError:
+            return dados
+        # Só dois valores fechados chegam aqui (claro/escuro, verde/azul/laranja),
+        # mas normaliza-se outra vez para nunca sair do conjunto.
+        if tema not in ("claro", "escuro"):
+            tema = "claro"
+        if cor not in ("verde", "azul", "laranja"):
+            cor = "verde"
+        marca = "<html"
+        pos = texto.find(marca)
+        if pos < 0:
+            return dados
+        fim = texto.find(">", pos)
+        if fim < 0:
+            return dados
+        etiqueta = texto[pos:fim]
+        if "data-tema=" not in etiqueta:
+            etiqueta = etiqueta + f' data-tema="{tema}"'
+        if "data-cor=" not in etiqueta:
+            etiqueta = etiqueta + f' data-cor="{cor}"'
+        texto = texto[:pos] + etiqueta + texto[fim:]
+        return texto.encode("utf-8")
 
     def _ficheiro_saida(self, pid: str) -> None:
         try:
@@ -330,7 +374,7 @@ class Handler(BaseHTTPRequestHandler):
             with p.open("rb") as fh:
                 for bloco in iter(lambda: fh.read(1024 * 1024), b""):
                     self.wfile.write(bloco)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
 
     # ---- GET ------------------------------------------------------------
@@ -395,6 +439,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._enviar_json(200, {"ok": True, **servico.estado()}); return
             if rota == "/api/assistente":
                 self._enviar_json(200, {"ok": True, **servico.assistente_publico()}); return
+            if rota == "/api/aparencia":
+                self._enviar_json(200, {"ok": True, **servico.aparencia_publica()}); return
+            if rota == "/api/definicoes/exportar":
+                from . import definicoes as _defs
+                res = _defs.exportar_definicoes()
+                if not res.get("ok"):
+                    raise ErroPreparacao("definicoes-exportar-falhou", str(res.get("mensagem") or "Não foi possível exportar as definições."))
+                self._enviar_json(200, {"ok": True, **res}); return
             if rota == "/api/migracao":
                 self._enviar_json(200, {"ok": True, "migracao": servico.migracao_info()}); return
             if rota == "/api/atualizacoes":
@@ -497,7 +549,7 @@ class Handler(BaseHTTPRequestHandler):
             self._enviar_erro(404, "rota-desconhecida", "Rota desconhecida.")
         except ErroPreparacao as e:
             self._erro_preparacao(e)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         except Exception as e:  # nunca devolver pilha ao cliente
             _registar_erro("GET", urllib.parse.urlsplit(self.path).path, traceback.format_exc())
@@ -534,7 +586,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if rota == "/api/carregar":
                 self._carregar(u.query); return
-            dados = self._ler_json()
+            if rota == "/api/definicoes/importar":
+                dados = self._ler_json(max_bytes=_MAX_JSON_DEFINICOES)
+            else:
+                dados = self._ler_json()
             if rota == "/api/slots":
                 self._enviar_json(200, {"ok": True, "slots": servico.guardar_slots(dados)}); return
             if rota == "/api/regras":
@@ -549,6 +604,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._enviar_json(200, {"ok": True, "resultado": servico.testar_ia(dados)}); return
             if rota == "/api/assistente":
                 self._enviar_json(200, {"ok": True, **servico.guardar_assistente(dados)}); return
+            if rota == "/api/aparencia":
+                self._enviar_json(200, {"ok": True, **servico.guardar_aparencia(dados)}); return
+            if rota == "/api/definicoes/exportar":
+                self._enviar_json(200, {"ok": True, **servico.exportar_definicoes_api(dados)}); return
+            if rota == "/api/definicoes/importar":
+                self._enviar_json(200, {"ok": True, **servico.importar_definicoes_api(dados)}); return
             if rota == "/api/abrir-pasta":
                 self._enviar_json(200, {"ok": True, **servico.abrir_pasta_api(dados)}); return
             if rota == "/api/atualizacoes/descarregar":
@@ -662,7 +723,7 @@ class Handler(BaseHTTPRequestHandler):
             self._enviar_erro(404, "rota-desconhecida", "Rota desconhecida.")
         except ErroPreparacao as e:
             self._erro_preparacao(e)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         except Exception:
             _registar_erro("POST", urllib.parse.urlsplit(self.path).path, traceback.format_exc())

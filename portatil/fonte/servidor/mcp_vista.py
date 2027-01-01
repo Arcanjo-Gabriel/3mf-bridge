@@ -921,9 +921,27 @@ def vista_plano(plano: dict) -> dict:
     if isinstance(ma, dict):
         malha = _d(ma.get("malha"))
         rep = _d(ma.get("reparacao"))
+        rep_pecas = _d(ma.get("reparacao_pecas"))
         simp = _d(ma.get("simplificacao"))
         reorg = _d(ma.get("reorganizacao"))
         niveis = _d(simp.get("niveis"))
+        pecas_diag = rep_pecas.get("pecas") if isinstance(rep_pecas.get("pecas"), list) else []
+        pecas_resumo = []
+        for p in pecas_diag[:200]:
+            p = _d(p)
+            prob = _d(p.get("problemas"))
+            pecas_resumo.append({
+                "id": _texto(p.get("id"), 400),
+                "nome": _texto(p.get("nome"), 200),
+                "objeto": _texto(p.get("objeto"), 80),
+                "triangulos": p.get("triangulos") if isinstance(p.get("triangulos"), int) else None,
+                "tem_problemas": bool(p.get("tem_problemas")),
+                "elegivel": bool(p.get("elegivel")),
+                "degeneradas": prob.get("degeneradas") if isinstance(prob.get("degeneradas"), int) else 0,
+                "furos_simples": prob.get("furos_simples") if isinstance(prob.get("furos_simples"), int) else 0,
+                "orientacao_invertida": bool(prob.get("orientacao_invertida")),
+                "tem_pintura": bool(p.get("tem_pintura")),
+            })
         resumo: dict[str, Any] = {
             "disponivel": bool(ma.get("disponivel")),
             "malha": {
@@ -936,6 +954,15 @@ def vista_plano(plano: dict) -> dict:
             "reparacao": {
                 "disponivel": bool(rep.get("disponivel")),
                 "motivo": _texto(rep.get("motivo"), 300) if rep.get("motivo") else None,
+            },
+            "reparacao_pecas": {
+                "disponivel": bool(rep_pecas.get("disponivel")),
+                "total_pecas": rep_pecas.get("total_pecas") if isinstance(rep_pecas.get("total_pecas"), int) else len(pecas_resumo),
+                "com_problemas": rep_pecas.get("com_problemas") if isinstance(rep_pecas.get("com_problemas"), int) else None,
+                "pecas_com_problemas": [
+                    p for p in pecas_resumo if p.get("tem_problemas")
+                ][:40],
+                "motivo": _texto(rep_pecas.get("motivo"), 300) if rep_pecas.get("motivo") else None,
             },
             "simplificacao": {
                 "disponivel": bool(simp.get("disponivel")),

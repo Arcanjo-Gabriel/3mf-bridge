@@ -35,35 +35,42 @@ from motor import VERSAO, atualizacoes, diagnostico  # noqa: E402
 WEB = RAIZ / "recursos" / "web"
 
 
-def _release(tag="v0.9.1", *, prerelease=False, assets=None, body="# PrintPilot 0.9.1\n\n- Novidade de teste.\n"):
+def _release(tag="v0.9.2", *, prerelease=False, assets=None, body="# PrintPilot 0.9.2\n\n- Novidade de teste.\n"):
     return {
         "tag_name": tag, "name": f"PrintPilot {tag.lstrip('v')}", "draft": False,
-        "prerelease": prerelease, "html_url": f"https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/{tag}",
+        "prerelease": prerelease, "html_url": f"https://github.com/Arcanjo-Gabriel/PrintPilot/releases/tag/{tag}",
         "body": body, "assets": assets or [],
     }
 
 
 def _assets():
     return [
-        {"name": "PrintPilot-0.9.1-Windows-x64.zip", "browser_download_url": "mock://win.zip", "size": 10},
-        {"name": "PrintPilot-0.9.1-x86_64.AppImage", "browser_download_url": "mock://app.AppImage", "size": 9},
-        {"name": "PrintPilot-0.9.1-Linux-x64.tar.gz", "browser_download_url": "mock://lin.tar.gz", "size": 8},
+        {"name": "PrintPilot-0.9.2-Windows-x64.zip", "browser_download_url": "mock://win.zip", "size": 10},
+        {"name": "PrintPilot-0.9.2-x86_64.AppImage", "browser_download_url": "mock://app.AppImage", "size": 9},
+        {"name": "PrintPilot-0.9.2-Linux-x64.tar.gz", "browser_download_url": "mock://lin.tar.gz", "size": 8},
         {"name": "SHA256SUMS.txt", "browser_download_url": "mock://somas", "size": 300},
     ]
 
 
 class Atualizacoes(unittest.TestCase):
+    def test_repositorio_aponta_para_printpilot(self):
+        self.assertEqual(atualizacoes.REPOSITORIO, "Arcanjo-Gabriel/PrintPilot")
+        self.assertEqual(atualizacoes.API_RELEASES,
+                         "https://api.github.com/repos/Arcanjo-Gabriel/PrintPilot/releases")
+        self.assertEqual(atualizacoes.URL_PAGINA,
+                         "https://github.com/Arcanjo-Gabriel/PrintPilot/releases")
+
     def test_versao_mais_recente_detectada(self):
         # O asset escolhido depende do SO; o teste fixa Windows para ser igual
         # em Ubuntu e Windows (a escolha por sistema é testada à parte).
-        with patch.object(atualizacoes, "_obter_json", return_value=[_release("v0.9.1", assets=_assets())]):
+        with patch.object(atualizacoes, "_obter_json", return_value=[_release("v0.9.2", assets=_assets())]):
             r = atualizacoes.verificar_atualizacoes(sistema="windows")
         self.assertTrue(r["ok"])
         self.assertTrue(r["ha_atualizacao"])
-        self.assertEqual(r["mais_recente"], "0.9.1")
+        self.assertEqual(r["mais_recente"], "0.9.2")
         self.assertEqual(r["versao_atual"], VERSAO)
         self.assertIn("Novidade de teste", r["resumo"])
-        self.assertEqual(r["asset"]["name"], "PrintPilot-0.9.1-Windows-x64.zip")
+        self.assertEqual(r["asset"]["name"], "PrintPilot-0.9.2-Windows-x64.zip")
 
     def test_versao_ja_atualizada_nao_oferece(self):
         with patch.object(atualizacoes, "_obter_json", return_value=[_release("v0.9.0", assets=_assets())]):
@@ -86,16 +93,16 @@ class Atualizacoes(unittest.TestCase):
         self.assertIn("offline", r["mensagem"].lower())
 
     def test_pre_lancamentos_ignorados_por_omissao(self):
-        lista = [_release("v0.9.2", prerelease=True, assets=_assets()), _release("v0.9.1", assets=_assets())]
+        lista = [_release("v0.9.3", prerelease=True, assets=_assets()), _release("v0.9.2", assets=_assets())]
         with patch.object(atualizacoes, "_obter_json", return_value=lista):
             r = atualizacoes.verificar_atualizacoes()
-        self.assertEqual(r["mais_recente"], "0.9.1")
+        self.assertEqual(r["mais_recente"], "0.9.2")
 
     def test_escolha_pacote_linux(self):
         a = atualizacoes._assets_para_teste = _assets()
-        with patch.object(atualizacoes, "_obter_json", return_value=[_release("v0.9.1", assets=a)]):
+        with patch.object(atualizacoes, "_obter_json", return_value=[_release("v0.9.2", assets=a)]):
             r = atualizacoes.verificar_atualizacoes(sistema="linux")
-        self.assertEqual(r["asset"]["name"], "PrintPilot-0.9.1-x86_64.AppImage")
+        self.assertEqual(r["asset"]["name"], "PrintPilot-0.9.2-x86_64.AppImage")
 
     def test_comparacao_versoes(self):
         self.assertTrue(atualizacoes.versao_mais_recente("0.10.0", "0.9.0"))
@@ -110,13 +117,13 @@ class DownloadSha256(unittest.TestCase):
         sha = hashlib.sha256(dados).hexdigest()
         if not sha_valido:
             sha = "0" * 64
-        somas = f"{sha}  PrintPilot-0.9.1-Windows-x64.zip\n"
+        somas = f"{sha}  PrintPilot-0.9.2-Windows-x64.zip\n"
 
         def obter(url, timeout=15):
             if url.endswith("/releases?per_page=10"):
-                return [_release("v0.9.1", assets=_assets())]
+                return [_release("v0.9.2", assets=_assets())]
             if "/releases/tags/" in url:
-                return _release("v0.9.1", assets=_assets())
+                return _release("v0.9.2", assets=_assets())
             return None
 
         return dados, somas, sha, obter
@@ -163,9 +170,9 @@ class DownloadSha256(unittest.TestCase):
         self.assertTrue(r.get("offline"))
 
     def test_parser_somas(self):
-        texto = "abc" * 0 + ("a" * 64) + "  PrintPilot-0.9.1-Windows-x64.zip\n" + ("B" * 64) + " *outro.bin\n"
+        texto = "abc" * 0 + ("a" * 64) + "  PrintPilot-0.9.2-Windows-x64.zip\n" + ("B" * 64) + " *outro.bin\n"
         m = atualizacoes._oleo_somas(texto)
-        self.assertEqual(m["PrintPilot-0.9.1-Windows-x64.zip"], "a" * 64)
+        self.assertEqual(m["PrintPilot-0.9.2-Windows-x64.zip"], "a" * 64)
         self.assertEqual(m["outro.bin"], "b" * 64)
 
 

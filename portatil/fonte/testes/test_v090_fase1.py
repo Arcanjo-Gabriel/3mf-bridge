@@ -84,7 +84,8 @@ def _criar_dados_antigos(raiz: Path) -> Path:
 
 class RebrandPrintPilot(unittest.TestCase):
     def test_versao_e_nome_visivel(self):
-        self.assertEqual(VERSAO, "0.9.0")
+        # A partir da v0.9.1 a versão interna avança; o nome visível mantém-se.
+        self.assertEqual(VERSAO, "0.9.1")
         from motor import __doc__ as motor_doc
         self.assertIn("PrintPilot", motor_doc or "")
 
@@ -100,14 +101,17 @@ class RebrandPrintPilot(unittest.TestCase):
     def test_leia_me_e_empacotador(self):
         for nome in ("LEIA-ME.txt", "LEIA-ME-Linux.txt"):
             s = (RAIZ / nome).read_text(encoding="utf-8")
-            self.assertIn("PrintPilot 0.9.0", s)
+            # Na v0.9.1 os LEIA-ME acompanham os pacotes finais da fase 3,
+            # mantendo o histórico das novidades da 0.9.0.
+            self.assertIn("PrintPilot 0.9.1", s)
+            self.assertIn("NOVIDADES DA 0.9.0", s)
             self.assertNotIn("Preparar 3MF", s)
         emp = (RAIZ / "ferramentas" / "empacotar.py").read_text(encoding="utf-8")
         self.assertIn('NOME = "PrintPilot"', emp)
         self.assertIn('MCP = "PrintPilot-MCP"', emp)
-        self.assertIn("PrintPilot-0.9.0-Windows-x64.zip", emp)
-        self.assertIn("PrintPilot-0.9.0-x86_64.AppImage", emp)
-        self.assertIn("PrintPilot-0.9.0-Linux-x64.tar.gz", emp)
+        self.assertIn("PrintPilot-0.9.1-Windows-x64.zip", emp)
+        self.assertIn("PrintPilot-0.9.1-x86_64.AppImage", emp)
+        self.assertIn("PrintPilot-0.9.1-Linux-x64.tar.gz", emp)
         self.assertNotIn('NOME = "Preparar3MF"', emp)
 
     def test_identificadores_tecnicos_preservados(self):

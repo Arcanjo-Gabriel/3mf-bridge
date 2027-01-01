@@ -28,7 +28,7 @@ from pathlib import Path
 
 from motor import VERSAO
 
-REPOSITORIO = "Arcanjo-Gabriel/3mf-bridge"
+REPOSITORIO = "Arcanjo-Gabriel/PrintPilot"
 API_RELEASES = f"https://api.github.com/repos/{REPOSITORIO}/releases"
 URL_PAGINA = f"https://github.com/{REPOSITORIO}/releases"
 USER_AGENT = "PrintPilot-UpdateChecker"

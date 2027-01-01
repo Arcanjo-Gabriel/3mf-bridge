@@ -1,4 +1,4 @@
-"""Entrada do PrintPilot 0.9.0 (janela + servidor local).
+"""Entrada do PrintPilot 0.9.1 (janela + servidor local).
 
 Duplo clique: garante os dados ao lado do programa, migra os dados antigos na
 primeira abertura, arranca o servidor em 127.0.0.1 e abre a janela no browser
@@ -306,8 +306,12 @@ def _esperar_com_janela(srv, janela: dict, navegador_mod, url: str = "") -> None
     """Mantém o servidor enquanto a janela do browser existir.
 
     Se a janela for fechada (ou o browser desaparecer), encerra o servidor
-    local para não deixar um processo órfão no Gestor de Tarefas. Quando o
-    browser não devolve PID (ex.: fallback do sistema), mantém o comportamento
+    local para não deixar um processo órfão no Gestor de Tarefas. Em Linux,
+    quando o browser dedicado foi lançado com perfil isolado, a janela é
+    acompanhada pelo processo/browser desse perfil (à semelhança do Windows);
+    se o browser se tiver destacado ou delegado a uma instância existente,
+    o fallback é o PID devolvido pelo lançamento. Quando o browser não
+    devolve PID nem perfil (ex.: fallback do sistema), mantém o comportamento
     antigo de esperar apenas pelo servidor.
     """
     try:
@@ -347,7 +351,13 @@ def _esperar_com_janela(srv, janela: dict, navegador_mod, url: str = "") -> None
             pass
         try:
             if not usar_perfil and pid > 0:
-                navegador_mod.encerrar_browser(pid, espera=1.5)
+                navegador_mod.encerrar_browser(pid, espera=1.5, perfil=perfil or None)
+        except TypeError:
+            try:
+                if not usar_perfil and pid > 0:
+                    navegador_mod.encerrar_browser(pid, espera=1.5)
+            except Exception:
+                pass
         except Exception:
             pass
 

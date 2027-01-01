@@ -455,6 +455,43 @@ def guardar_assistente(dados: dict) -> dict:
     return assistente.guardar(dados)
 
 
+def aparencia_publica() -> dict:
+    """Preferências de aparência (tema/cor de destaque) já normalizadas."""
+    ap = assistente.preferencias_aparencia()
+    return {"aparencia": ap, "tema": ap["tema"], "cor_destaque": ap["cor_destaque"]}
+
+
+def guardar_aparencia(dados: dict) -> dict:
+    """Guarda tema/cor_destaque com validação estrita (rota dedicada)."""
+    return assistente.guardar_aparencia(dados)
+
+
+def exportar_definicoes_api(dados: dict | None = None) -> dict:
+    """Exporta as definições portáteis para um único JSON (sem segredos).
+
+    O destino é sempre escolhido pelo servidor (Transferências/Documentos do
+    utilizador); nunca aceita um caminho arbitrário vindo do cliente.
+    """
+    from . import definicoes
+    if dados is not None and not isinstance(dados, dict):
+        raise ErroPreparacao("pedido-invalido", "Pedido de exportação inválido.")
+    return definicoes.exportar_definicoes()
+
+
+def importar_definicoes_api(dados: dict) -> dict:
+    """Importa definições a partir do conteúdo JSON enviado (validação fail-closed)."""
+    from . import definicoes
+    if not isinstance(dados, dict):
+        raise ErroPreparacao("pedido-invalido", "Pedido de importação inválido.")
+    conteudo = dados.get("definicoes")
+    if isinstance(conteudo, (str, bytes)):
+        return definicoes.importar_definicoes(conteudo)
+    objeto = dados.get("documento") if isinstance(dados.get("documento"), dict) else None
+    if objeto is None:
+        raise ErroPreparacao("definicoes-invalidas", "Não recebi o conteúdo das definições a importar.")
+    return definicoes.importar_definicoes(objeto)
+
+
 def migracao_info() -> dict:
     p = dados_dir() / "migracao.json"
     obj = ler_json_ficheiro(p, AUSENTE, codigo="migracao-corrompida",
@@ -502,6 +539,23 @@ def abrir_pasta_api(dados: dict) -> dict:
     if tipo == "backups":
         p = backups_dir()
         p.mkdir(parents=True, exist_ok=True)
+        return escritas.abrir_no_explorador(p)
+    if tipo == "definicoes":
+        # v0.9.1 Fase 2: abre a pasta onde o export de definições foi gravado
+        # (pasta indicada pelo servidor, nunca um caminho arbitrário). Só
+        # aceita a pasta de Transferências/Documentos do utilizador ou uma
+        # pasta que contenha um export PrintPilot de definições.
+        pasta = str(dados.get("pasta") or "").strip()
+        if not pasta:
+            raise ErroPreparacao("pasta-invalida", "Indica a pasta das definições.")
+        p = Path(pasta).expanduser().resolve()
+        if not p.is_dir():
+            raise ErroPreparacao("pasta-inexistente", "Não encontrei a pasta das definições.")
+        casa = Path.home().resolve()
+        permitidas = {(casa / "Downloads").resolve(), (casa / "Documents").resolve()}
+        tem_export = any(p.glob("PrintPilot-definicoes-*.json"))
+        if p not in permitidas and not tem_export:
+            raise ErroPreparacao("pasta-invalida", "A pasta indicada não é uma pasta de definições PrintPilot.")
         return escritas.abrir_no_explorador(p)
     if tipo == "diagnostico":
         # 0.9.0 Fase 2: abre a pasta onde o diagnóstico foi gravado (a pasta
@@ -1239,6 +1293,28 @@ def _anotar_malhas_no_diff(plano: dict, operacoes: dict, reorganizar: bool, info
                     "compromisso": "O ficheiro original nunca é alterado; confirma a peça no slicer antes de imprimir.",
                 },
             })
+    if operacoes.get("reparar_pecas"):
+        if "malha_reparacao" not in existentes:
+            rp = info.get("reparacao_pecas") if isinstance(info.get("reparacao_pecas"), dict) else {}
+            pecas = rp.get("pecas_reparadas") if isinstance(rp.get("pecas_reparadas"), list) else []
+            nomes = ", ".join(str(p.get("nome") or p.get("objeto") or "?") for p in pecas[:8])
+            if len(pecas) > 8:
+                nomes += f" (+{len(pecas) - 8})"
+            antes = rp.get("antes") or {}
+            depois = rp.get("depois") or {}
+            alt.append({
+                "chave": "malha_reparacao", "rotulo": "Reparação geométrica seletiva por peça",
+                "de": f"{antes.get('triangulos', '?')} triângulos no 3MF",
+                "para": f"{depois.get('triangulos', '?')} triângulos; peças reparadas: {nomes or '—'}",
+                "unidade": "",
+                "motivo": "Reparação seletiva pedida na revisão: só as peças escolhidas com defeitos reais foram reparadas na cópia nova; as restantes peças, pintura, transformações e metadados ficam intactos.",
+                "origem": "correcao_opcional",
+                "explicacao": {
+                    "o_que": "A malha de cada peça escolhida foi limpa (faces degeneradas removidas, orientação corrigida e furos simples fechados) e as restantes peças ficaram byte a byte iguais.",
+                    "porque": "Num 3MF com várias peças, reparar só as que têm defeitos evita mexer na pintura e nos atributos das outras.",
+                    "compromisso": "O ficheiro original nunca é alterado; confirma as peças reparadas no slicer antes de imprimir.",
+                },
+            })
     if operacoes.get("simplificar"):
         if "malha_simplificacao" not in existentes:
             antes = malha.get("antes") or {}
@@ -1307,7 +1383,7 @@ def _aplicar_plano_sem_lock(pid: str, confirmado: bool, sha256_plano: str, corre
         confirmacao["correcoes"] = dict(correcoes_norm)
     if any(remocoes_norm.values()):
         confirmacao["remocoes"] = dict(remocoes_norm)
-    if any(operacoes_norm.get(k) for k in ("reparar", "simplificar")):
+    if any(operacoes_norm.get(k) for k in ("reparar", "simplificar", "reparar_pecas")):
         confirmacao["operacoes"] = dict(operacoes_norm)
     if reorganizar_norm:
         confirmacao["reorganizar"] = True
@@ -1350,8 +1426,10 @@ def _aplicar_plano_sem_lock(pid: str, confirmado: bool, sha256_plano: str, corre
             if isinstance(res.get("membros_protegidos"), list):
                 plano.setdefault("_interno", {})["membros_protegidos"] = res["membros_protegidos"]
             _anotar_remocao_gcode_no_diff(plano, remocoes_norm, res.get("remocoes_gcode"))
-        if any(operacoes_norm.get(k) for k in ("reparar", "simplificar")) or reorganizar_norm:
+        if any(operacoes_norm.get(k) for k in ("reparar", "simplificar", "reparar_pecas")) or reorganizar_norm:
             info_m = res.get("malhas_avancado") if isinstance(res.get("malhas_avancado"), dict) else {}
+            if isinstance(info_m.get("reparacao_pecas"), dict):
+                info_m["reparacao_pecas"]["ok"] = bool(info_m["reparacao_pecas"].get("pecas_reparadas"))
             plano["malhas_avancado_aplicadas"] = {
                 "operacoes": dict(operacoes_norm), "reorganizar": reorganizar_norm,
                 "resultado": info_m,

@@ -29,6 +29,18 @@ from ponte_slicer.marcas import marca_de_impressora, normalizar_marca, obter_mar
 
 BICOS = BICOS_SUPORTADOS
 IMPRESSORA = IMPRESSORA_PADRAO_ROTULO
+# Preferências de aparência (v0.9.1 Fase 1). Listas fechadas: qualquer valor
+# fora delas é recusado no guardar (fail-closed) e cai no valor por omissão na
+# leitura, sem inventar tons nem aceitar valores arbitrários do cliente.
+TEMAS = ("claro", "escuro")
+TEMA_PADRAO = "claro"
+CORES_DESTAQUE = ("verde", "azul", "laranja")
+COR_DESTAQUE_PADRAO = "verde"
+NOMES_CORES_DESTAQUE = {
+    "verde": "Verde Esmeralda",
+    "azul": "Azul Técnico",
+    "laranja": "Laranja 3D",
+}
 _ENV_BRAND = {
     "anycubic": "PREPARAR3MF_SLICER_EXE",
     "bambu": "PREPARAR3MF_BAMBU_EXE",
@@ -64,6 +76,8 @@ def _padrao() -> dict:
         "slicer_exe": "",
         "slicers_exe": {mid: "" for mid in _ENV_BRAND},
         "verificar_atualizacoes": True,
+        "tema": TEMA_PADRAO,
+        "cor_destaque": COR_DESTAQUE_PADRAO,
         "criado_em": None,
         "atualizado_em": None,
     }
@@ -106,7 +120,8 @@ def ler() -> dict:
         )
     if isinstance(obj, dict):
         for k in ("concluido", "impressora", "impressora_id", "marca", "marca_id", "backend", "slicer",
-                  "perfil_id", "bico_mm", "slicer_exe", "verificar_atualizacoes", "criado_em", "atualizado_em"):
+                  "perfil_id", "bico_mm", "slicer_exe", "verificar_atualizacoes", "tema", "cor_destaque",
+                  "criado_em", "atualizado_em"):
             if k in obj:
                 cfg[k] = obj[k]
     base = base_slicer(cfg.get("impressora")) or base_slicer(cfg.get("impressora_id")) or IMPRESSORA_PADRAO
@@ -124,6 +139,12 @@ def ler() -> dict:
     cfg["slicer_exe"] = cfg["slicers_exe"].get("anycubic", "")
     if str(cfg.get("bico_mm")) not in BICOS:
         cfg["bico_mm"] = "0.4"
+    # Aparência: valores desconhecidos ou de tipo errado voltam à omissão
+    # (leitura tolerante, nunca rebenta por uma preferência estética).
+    if str(cfg.get("tema")) not in TEMAS:
+        cfg["tema"] = TEMA_PADRAO
+    if str(cfg.get("cor_destaque")) not in CORES_DESTAQUE:
+        cfg["cor_destaque"] = COR_DESTAQUE_PADRAO
     cfg["concluido"] = bool(cfg.get("concluido"))
     return cfg
 
@@ -182,6 +203,7 @@ def detetar() -> dict:
     if bico not in bicos:
         bico = "0.4" if "0.4" in bicos else bicos[0]
     return {
+        "mesa": _mesa_da_impressora(base, bico),
         "slicer": st_atual,
         "slicers": slicers,
         "marca": m.nome,
@@ -198,6 +220,81 @@ def detetar() -> dict:
         "slicer_exe": str(cfg.get("slicers_exe", {}).get(m.id) or ""),
         "nota": f"A impressão só é iniciada por ti no {m.slicer_nome}. O PrintPilot só abre a janela com o ficheiro validado.",
     }
+
+
+def _mesa_da_impressora(impressora_id: str, bico: str) -> dict:
+    """Tamanho real da mesa lido do perfil oficial (só leitura, nunca inventado).
+
+    Usa ``motor.suportes.volume_impressao`` (printable_area/printable_height
+    do perfil da máquina). Se o perfil não declarar as dimensões, devolve
+    ``disponivel=False`` com o motivo, sem preencher valores por aproximação.
+    """
+    try:
+        from motor.suportes import volume_impressao
+        v = volume_impressao(impressora_id, str(bico or "0.4"))
+    except Exception as e:  # deteção nunca rebenta a rota
+        return {"disponivel": False, "motivo": f"Não consegui ler a mesa do perfil ({type(e).__name__})."}
+    if not isinstance(v, dict):
+        return {"disponivel": False, "motivo": "O perfil da máquina não declarou a mesa."}
+    if not v.get("disponivel"):
+        return {"disponivel": False, "motivo": str(v.get("motivo") or "O perfil da máquina não declarou a mesa.")}
+    try:
+        x = float(v.get("x_mm"))
+        y = float(v.get("y_mm"))
+        z = float(v.get("z_mm"))
+    except (TypeError, ValueError):
+        return {"disponivel": False, "motivo": "O perfil da máquina não declarou a mesa."}
+    if not (x > 0 and y > 0 and z > 0):
+        return {"disponivel": False, "motivo": "O perfil da máquina não declarou a mesa."}
+    return {
+        "disponivel": True, "x_mm": x, "y_mm": y, "z_mm": z,
+        "fonte": str(v.get("fonte") or "perfil oficial da máquina"),
+        "perfil": str(v.get("perfil") or ""),
+    }
+
+
+def preferencias_aparencia(cfg: dict | None = None) -> dict:
+    """Devolve só as preferências de aparência (valores já normalizados)."""
+    cfg = cfg if isinstance(cfg, dict) else ler()
+    return {
+        "tema": cfg.get("tema") if cfg.get("tema") in TEMAS else TEMA_PADRAO,
+        "cor_destaque": cfg.get("cor_destaque") if cfg.get("cor_destaque") in CORES_DESTAQUE else COR_DESTAQUE_PADRAO,
+    }
+
+
+def guardar_aparencia(dados: dict) -> dict:
+    """Guarda tema/cor_destaque com validação estrita e sem tocar no resto.
+
+    Falha fechado: campo presente com valor fora da lista ou tipo errado devolve
+    ErroPreparacao (HTTP 400) e não grava nada; pelo menos um dos dois campos é
+    obrigatório. Nunca aceita HTML, nomes de cores arbitrários nem valores hex
+    (os acentos são a paleta fechada definida em CSS).
+    """
+    if not isinstance(dados, dict):
+        raise ErroPreparacao("aparencia-invalida", "Preferências de aparência inválidas.")
+    tem_tema = "tema" in dados
+    tem_cor = "cor_destaque" in dados
+    tema = dados.get("tema", None)
+    cor = dados.get("cor_destaque", None)
+    if not tem_tema and not tem_cor:
+        raise ErroPreparacao("aparencia-vazia", "Indica o tema ou a cor de destaque.")
+    if tem_tema and (not isinstance(tema, str) or tema not in TEMAS):
+        raise ErroPreparacao("tema-invalido", "O tema tem de ser «claro» ou «escuro».")
+    if tem_cor and (not isinstance(cor, str) or cor not in CORES_DESTAQUE):
+        raise ErroPreparacao(
+            "cor-destaque-invalida",
+            "A cor de destaque tem de ser «verde», «azul» ou «laranja».",
+        )
+    cfg = ler()
+    if tem_tema:
+        cfg["tema"] = tema
+    if tem_cor:
+        cfg["cor_destaque"] = cor
+    agora = _agora()
+    cfg["atualizado_em"] = agora
+    cfg["criado_em"] = cfg.get("criado_em") or agora
+    _escrever_atomico(caminho(), json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+    return {"ok": True, "aparencia": preferencias_aparencia(cfg), "assistente": cfg}
 
 
 def publico() -> dict:
@@ -280,6 +377,17 @@ def guardar(dados: dict) -> dict:
         cfg["concluido"] = bool(dados.get("concluido"))
     if "verificar_atualizacoes" in dados:
         cfg["verificar_atualizacoes"] = bool(dados.get("verificar_atualizacoes"))
+    if "tema" in dados:
+        if dados.get("tema") not in TEMAS:
+            raise ErroPreparacao("tema-invalido", "O tema tem de ser «claro» ou «escuro».")
+        cfg["tema"] = dados.get("tema")
+    if "cor_destaque" in dados:
+        if dados.get("cor_destaque") not in CORES_DESTAQUE:
+            raise ErroPreparacao(
+                "cor-destaque-invalida",
+                "A cor de destaque tem de ser «verde», «azul» ou «laranja».",
+            )
+        cfg["cor_destaque"] = dados.get("cor_destaque")
     agora = _agora()
     cfg["atualizado_em"] = agora
     cfg["criado_em"] = cfg.get("criado_em") or agora

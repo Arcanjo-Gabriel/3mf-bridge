@@ -2,7 +2,7 @@
 
 [English](README.md) | **Português**
 
-O PrintPilot **0.9.0** (antes Preparar 3MF) é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
+O PrintPilot **0.9.1** (antes Preparar 3MF) é uma ferramenta local para preparar ficheiros `.3mf` e `.stl`
 para impressoras 3D. Suporta **Anycubic** através dos perfis oficiais do Anycubic Slicer Next (as
 cópias incluídas são usadas como alternativa; por omissão, a Kobra S1 Max Combo com ACE 2 Pro) e
 **Bambu Lab** através dos perfis oficiais de uma instalação local do Bambu Studio. Também suporta
@@ -27,11 +27,11 @@ ações que tomas no slicer.
 
 ## Download
 
-Os pacotes pré-compilados mais recentes são os da v0.9.0, disponíveis na
-[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.9.0):
+Os pacotes pré-compilados mais recentes são os da v0.9.1, disponíveis na
+[página de releases do GitHub](https://github.com/Arcanjo-Gabriel/PrintPilot/releases/tag/v0.9.1):
 um ZIP para Windows x64, um AppImage e um tar para Linux x64, e `SHA256SUMS.txt`. As notas da release
-listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.8.1,
-v0.8.0, v0.7.5, v0.7.4, v0.7.3, v0.7.2 (revisão 9), v0.7.1 (revisão 8), v0.7.0 (revisão 7), v0.6.0
+listam os hashes SHA-256. Os pacotes não incluem dados do utilizador. As releases anteriores v0.9.0,
+v0.8.1, v0.8.0, v0.7.5, v0.7.4, v0.7.3, v0.7.2 (revisão 9), v0.7.1 (revisão 8), v0.7.0 (revisão 7), v0.6.0
 (revisão 6) e v0.5.0 (revisão 5) continuam disponíveis nas suas próprias páginas de release.
 
 ## Idiomas da documentação
@@ -42,6 +42,33 @@ do [código de conduta](CODE_OF_CONDUCT.pt.md), dos [avisos de terceiros](THIRD_
 e do [README do plugin](plugin/README.pt.md). A interface da aplicação está disponível em português,
 inglês e francês. Os guias de utilizador empacotados (`LEIA-ME.txt` e `LEIA-ME-Linux.txt`) estão
 completos em português, inglês e francês (secções 1. PT, 2. EN, 3. FR).
+
+## Novidades da 0.9.1
+
+- **Visual técnico moderno, 100% offline (0.9.1).** Modo Claro/Escuro sem flash no arranque, três
+  cores de destaque (Verde Esmeralda, Azul Técnico, Laranja 3D) e ecrã inicial em 2 colunas com
+  painel lateral de estado (impressora ativa e mesa real, bobinas/slots, últimos ficheiros
+  preparados). Sem fontes externas, CDNs nem scripts.
+- **Pré-visualização 2D em SVG local e abertura segura (0.9.1).** A revisão mostra um esquema
+  Antes/Depois dos tabuleiros (até 12 visíveis), com aviso de calibrações inativas, e a aplicação
+  abre o ficheiro validado diretamente no slicer. As definições podem ser exportadas/importadas num
+  único JSON sem segredos.
+- **Diagnóstico e reparação seletiva por peça em 3MF compostos (0.9.1).** Cada malha é diagnosticada
+  individualmente e só as peças com defeito escolhidas são reparadas na cópia nova; peças pintadas
+  nunca são reparadas. Peças com arestas não manifold (partilhadas por mais de dois triângulos)
+  continuam visíveis mas não são elegíveis para reparação local, com opção direta para continuar sem
+  as reparar e abrir no slicer. Se a reparação local falhar, a malha original fica intacta e o 3MF
+  novo é criado com ela.
+- **Correções reais da reorganização multicor (0.9.1).** A pegada real da torre de preparo (medida
+  em G-code real) só é reservada em tabuleiros multicor; os tabuleiros separam-se por altura de
+  camada quando há torre; `paint_supports` deixou de ser confundido com `paint_color`; margens
+  estritas de 10 mm, limites da mesa e colisão com a torre são validados; e o nome do tabuleiro fica
+  vazio (`plater_name`), evitando o fecho do slicer.
+- **Arranque a frio reforçado no Windows e fecho limpo no Linux (0.9.1).** Resíduos do perfil do
+  browser são fechados, as `Preferences` são normalizadas atomicamente e a primeira ligação tenta de
+  novo com calma; no Linux o servidor fecha de forma limpa quando a janela fecha.
+- **Repositório renomeado para Arcanjo-Gabriel/PrintPilot (0.9.1).** O updater e a documentação
+  apontam para o novo nome.
 
 ## Novidades da 0.9.0
 
@@ -469,10 +496,10 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-A suite completa tem **851 testes** em 47 módulos. Sem slicer, **43 módulos passam (797 testes, 0
+A suite completa tem **977 testes** em 52 módulos. Sem slicer, **48 módulos passam (922 testes, 0
 falhas, 0 erros, 15 skips esperados)** com `PREPARAR3MF_IGNORAR_SLICER=1`; os quatro módulos
 restantes (`test_http.py`, `test_novos.py`, `test_preparar.py` e `test_regras_calibracoes.py`) precisam
-do slicer e passam com Anycubic Slicer Next 2.0.0.8 (**54 testes, 0 falhas, 0 skips**). Tudo passou
+do slicer e passam com Anycubic Slicer Next 2.0.0.8 (**55 testes, 0 falhas, 0 skips**). Tudo passou
 no Windows com Python 3.12.10. Os testes de integração sem interface exigem o CLI e os perfis oficiais do slicer
 correspondente; `test_marcas.py` e `test_orca.py` saltam os testes reais quando a instalação
 correspondente não está presente e usam fixtures sintéticas para a lógica dos adaptadores na
@@ -484,10 +511,10 @@ Para uma execução rápida, sem slicer:
 make test-noslicer
 ```
 
-Este alvo corre os **43 módulos sem slicer** também listados em `.github/workflows/ci.yml`:
-**43 módulos, 797 testes, 0 falhas, 0 erros, 15 skips esperados** sem slicer; os quatro módulos
+Este alvo corre os **48 módulos sem slicer** também listados em `.github/workflows/ci.yml`:
+**48 módulos, 922 testes, 0 falhas, 0 erros, 15 skips esperados** sem slicer; os quatro módulos
 `test_http.py`, `test_novos.py`, `test_preparar.py` e `test_regras_calibracoes.py` ainda têm
-asserções de fatiamento real e correm localmente com um slicer instalado (54 testes, 54/54 com o
+asserções de fatiamento real e correm localmente com um slicer instalado (55 testes, 55/55 com o
 Anycubic Slicer Next 2.0.0.8). O GitHub Actions corre as verificações estáticas e o subconjunto sem
 slicer em Ubuntu e Windows através de uma matriz. Os testes de integração de fatiamento não fazem
 parte da CI porque os runners alojados no GitHub não têm o Anycubic Slicer Next, o Bambu Studio nem o
@@ -524,11 +551,9 @@ Next, o Bambu Studio, os respetivos perfis e nomes relacionados são propriedade
 A integração com IA foi exercitada com respostas HTTP simuladas, credenciais deliberadamente
 inválidas e um servidor local mock compatível com OpenAI; ainda não foi testada com uma chave real
 na nuvem nem com um modelo local real como Ollama, LM Studio ou llama.cpp. Os testes manuais das
-novidades da 0.8.0 e da 0.8.1 feitos pelo utilizador correram bem, e o teste manual final da 0.9.0
-também passou: o executável Windows extraído do ZIP abriu à primeira, sem administrador e sem erro de
-ligação, os dados migraram para `%LOCALAPPDATA%\PrintPilot\dados`, os 3MF foram para `<exe>\saidas`,
-o LEIA-ME estava completo em PT/EN/FR, o diagnóstico ficou preenchido e os 5 tabuleiros reorganizados
-por cor do tanque abriram bem centrados no Anycubic Slicer Next.
+novidades da 0.8.0, 0.8.1 e 0.9.0 feitos pelo utilizador correram bem, e o teste manual da v0.9.1
+também passou (incluindo o novo visual, a pré-visualização 2D, a abertura segura, a reparação
+seletiva e a reorganização multicor).
 A aceitação visual no browser e a
 confirmação do botão «Ver perfis do slicer» com diferentes perfis instalados continuam a ser
 verificações humanas. Para a experimentar a

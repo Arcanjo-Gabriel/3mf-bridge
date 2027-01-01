@@ -1,4 +1,4 @@
-"""Entrada do executável de consola MCP do PrintPilot 0.9.0.
+"""Entrada do executável de consola MCP do PrintPilot 0.9.1.
 
 Uso normal (pelo harness, por stdio)::
 

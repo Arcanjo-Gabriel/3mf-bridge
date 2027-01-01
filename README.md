@@ -2,7 +2,7 @@
 
 **English** | [Português](README.pt.md)
 
-PrintPilot **0.9.0** (formerly Preparar 3MF) is a local tool for getting `.3mf` and `.stl` files ready for 3D
+PrintPilot **0.9.1** (formerly Preparar 3MF) is a local tool for getting `.3mf` and `.stl` files ready for 3D
 printers. It supports **Anycubic** through official profiles from Anycubic Slicer Next (bundled copies
 are used as a fallback; the default is the Kobra S1 Max Combo with ACE 2 Pro) and **Bambu Lab**
 through official profiles from a local Bambu Studio installation. It also supports **Creality**,
@@ -25,10 +25,10 @@ project. Slicing the final job and printing are actions you take in the slicer.
 
 ## Download
 
-The latest prebuilt packages are v0.9.0, available on the
-[GitHub releases page](https://github.com/Arcanjo-Gabriel/3mf-bridge/releases/tag/v0.9.0): a Windows
+The latest prebuilt packages are v0.9.1, available on the
+[GitHub releases page](https://github.com/Arcanjo-Gabriel/PrintPilot/releases/tag/v0.9.1): a Windows
 x64 ZIP, a Linux x64 AppImage and tar, and `SHA256SUMS.txt`. The release notes list the SHA-256
-hashes. The packages do not include user data. Earlier v0.8.1, v0.8.0, v0.7.5, v0.7.4, v0.7.3,
+hashes. The packages do not include user data. Earlier v0.9.0, v0.8.1, v0.8.0, v0.7.5, v0.7.4, v0.7.3,
 v0.7.2 (revision 9), v0.7.1 (revision 8), v0.7.0 (revision 7), v0.6.0 (revision 6) and v0.5.0
 (revision 5) releases remain available on their own release pages.
 
@@ -40,6 +40,33 @@ available for the [README](README.pt.md), [contributing guide](CONTRIBUTING.pt.m
 [plugin README](plugin/README.pt.md). The application interface is available in Portuguese, English
 and French. The packaged user guides (`LEIA-ME.txt` and `LEIA-ME-Linux.txt`) are complete in
 Portuguese, English and French (sections 1. PT, 2. EN, 3. FR).
+
+## What's new in 0.9.1
+
+- **Modern technical look, 100% offline (0.9.1).** Light and Dark mode with no flash on startup, three
+  accent colours (Emerald Green, Technical Blue, 3D Orange) and a two-column home screen with a status
+  side panel (active printer and real bed, spools/slots, latest prepared files). No external fonts,
+  CDNs or scripts.
+- **Local 2D SVG preview and safer opening (0.9.1).** The review shows a Before/After SVG diagram of
+  the plates (up to 12 visible) with a warning for inactive calibrations, and the app can open the
+  validated file directly in the slicer. Settings can be exported/imported as a single JSON file
+  without secrets.
+- **Per-piece diagnosis and selective repair in compound 3MF files (0.9.1).** Each mesh is diagnosed
+  individually and only the chosen defective pieces are repaired in the new copy; painted pieces are
+  never repaired. Pieces with non-manifold edges (shared by more than two triangles) are shown but are
+  not eligible for local repair, with a direct option to continue without repairing them and open the
+  file in the slicer. If a local repair fails, the original mesh stays intact and the new 3MF is
+  created with it.
+- **Real fixes for multicolour reorganisation (0.9.1).** The prime tower footprint (measured from
+  real G-code) is reserved only on multicolour plates; plates are split by layer height when a tower
+  requires it; `paint_supports` is no longer confused with `paint_color`; strict 10 mm margins, bed
+  bounds and tower collision are validated; and plate names stay empty (`plater_name`), which avoids
+  the slicer crash.
+- **Stronger cold start on Windows and clean Linux shutdown (0.9.1).** Residues of the browser
+  profile are closed, `Preferences` are normalised atomically and the first connection retries calmly;
+  on Linux the server shuts down cleanly when the window closes.
+- **Repository renamed to Arcanjo-Gabriel/PrintPilot (0.9.1).** The updater and documentation point to
+  the new name.
 
 ## What's new in 0.9.0
 
@@ -449,10 +476,10 @@ cd portatil/fonte
 python -m unittest discover -s testes
 ```
 
-The full suite has **851 tests** in 47 modules. Without a slicer, **43 modules pass (797 tests, 0
+The full suite has **977 tests** in 52 modules. Without a slicer, **48 modules pass (922 tests, 0
 failures, 0 errors, 15 expected skips)** when `PREPARAR3MF_IGNORAR_SLICER=1`; the four remaining
 modules (`test_http.py`, `test_novos.py`, `test_preparar.py` and `test_regras_calibracoes.py`) need
-the slicer and pass with Anycubic Slicer Next 2.0.0.8 (**54 tests, 0 failures, 0 skips**). Everything
+the slicer and pass with Anycubic Slicer Next 2.0.0.8 (**55 tests, 0 failures, 0 skips**). Everything
 passed on Windows with Python 3.12.10. Its headless integration tests require the matching slicer CLI
 and official profiles; `test_marcas.py` and `test_orca.py` skip their real slicer tests when the
 corresponding installation is absent and use synthetic fixtures for the adapter logic in the
@@ -464,10 +491,10 @@ For a fast, Slicer-free run:
 make test-noslicer
 ```
 
-This target runs the **43 Slicer-free modules** also listed in `.github/workflows/ci.yml`:
-**43 modules, 797 tests, 0 failures, 0 errors, 15 expected skips** without a slicer; the four modules
+This target runs the **48 Slicer-free modules** also listed in `.github/workflows/ci.yml`:
+**48 modules, 922 tests, 0 failures, 0 errors, 15 expected skips** without a slicer; the four modules
 `test_http.py`, `test_novos.py`, `test_preparar.py` and `test_regras_calibracoes.py` still contain
-real slicing assertions and run locally with a slicer installed (54 tests, 54/54 with Anycubic
+real slicing assertions and run locally with a slicer installed (55 tests, 55/55 with Anycubic
 Slicer Next 2.0.0.8). GitHub Actions runs the static checks and the Slicer-free subset on Ubuntu and
 Windows using a matrix. The slicing integration tests are not part of CI because GitHub-hosted
 runners do not have Anycubic Slicer Next, Bambu Studio or OrcaSlicer installed.
@@ -503,11 +530,9 @@ Bambu Studio, their profiles and related names are the property of their respect
 The AI integration has been exercised against simulated HTTP responses, deliberately invalid
 credentials and a local mock OpenAI-compatible server; it has not yet been tested against a live
 cloud key or a real local model such as Ollama, LM Studio or llama.cpp. The manual tests of the
-0.8.0 and 0.8.1 features carried out by the user ran well, and the final 0.9.0 manual test also
-passed: the Windows executable extracted from the ZIP opened without administrator rights on the
-first attempt with no connection error, migrated data to `%LOCALAPPDATA%\PrintPilot\dados`, wrote
-3MF files to `<exe>\saidas`, the LEIA-ME was complete in PT/EN/FR, the diagnostic was filled, and
-the colour-reorganised 5-plate tank opened well centred in Anycubic Slicer Next.
+0.8.0, 0.8.1 and 0.9.0 features carried out by the user ran well, and the v0.9.1 manual test also
+passed (including the new look, the 2D preview, safe opening, selective repair and multicolour
+reorganisation).
 Visual acceptance in a browser and the check of the "View slicer profiles" button with different
 installed profiles are still human checks. To try it for real, add your
 own provider key (or point **LLM local** at your server) in **Advanced > AI** and review the result

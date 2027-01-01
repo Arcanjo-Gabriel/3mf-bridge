@@ -1109,7 +1109,8 @@ def propor(caminho: str, slots: list | None = None, bico: str = "0.4", objetivo:
         _w, _h, _origem_mesa = _mesa_de_config(cfg_final if isinstance(cfg_final, dict) else {})
         if _w and _h:
             mesa_mm = (_w, _h)
-        plano["malhas_avancado"] = prever_operacoes(p, mesa_mm=mesa_mm)
+        plano["malhas_avancado"] = prever_operacoes(
+            p, mesa_mm=mesa_mm, config_final=cfg_final if isinstance(cfg_final, dict) else None)
     except Exception as e:  # informativo; nunca impede um plano já válido
         mensagem = e.mensagem if isinstance(e, ErroPreparacao) else f"erro interno ({type(e).__name__})"
         plano["malhas_avancado"] = {
@@ -1253,7 +1254,8 @@ def aplicar(plano_path: str, saida_dir: str, perfil_dir: str | None = None, conf
     previa_malha = plano.get("malhas_avancado") if isinstance(plano.get("malhas_avancado"), dict) else {}
     operacoes_malha = normalizar_operacoes(confirmacao.get("operacoes"), previa_malha)
     reorganizar = normalizar_reorganizacao(confirmacao.get("reorganizar"), previa_malha).get("reorganizar") is True
-    fazer_malha = bool(operacoes_malha.get("reparar") or operacoes_malha.get("simplificar"))
+    fazer_malha = bool(operacoes_malha.get("reparar") or operacoes_malha.get("simplificar")
+                       or operacoes_malha.get("reparar_pecas"))
     if reorganizar and plano.get("tipo") != "3mf":
         raise ErroPreparacao("reorganizacao-nao-disponivel", "A reorganização de tabuleiros por cor só está disponível em ficheiros 3MF. Nada foi alterado.")
     entrada = Path(plano["caminho_entrada"])
@@ -1314,7 +1316,8 @@ def aplicar(plano_path: str, saida_dir: str, perfil_dir: str | None = None, conf
                         if reorganizar:
                             raise ErroPreparacao("reorganizacao-sem-mesa", "Não foi possível obter a mesa da impressora para reorganizar os tabuleiros. Nada foi alterado.")
                     membros_novos, info_m = aplicar_operacoes_membros(
-                        membros_novos, operacoes=operacoes_malha, reorganizar=reorganizar, mesa_mm=mesa_mm)
+                        membros_novos, operacoes=operacoes_malha, reorganizar=reorganizar, mesa_mm=mesa_mm,
+                        config_final=_cfg_m if isinstance(_cfg_m, dict) else None)
                     resultado_extra["malhas_avancado"] = info_m
                     if info_m.get("reorganizacao") and info_m["reorganizacao"].get("ok"):
                         resultado_extra["malhas_avancado"]["reorganizacao"]["mesa"] = {
@@ -1516,7 +1519,7 @@ def validar(plano_path: str, arquivo_saida: str, validacao_dir: str, perfil_dir:
         reg_malhas = (plano.get("_interno") or {}).get("malhas_avancado_aplicadas")
     com_malhas_avancado = isinstance(reg_malhas, dict) and bool(reg_malhas)
     _ops_m = (reg_malhas.get("operacoes") or {}) if isinstance(reg_malhas, dict) else {}
-    ops_malha = bool(_ops_m.get("reparar") or _ops_m.get("simplificar"))
+    ops_malha = bool(_ops_m.get("reparar") or _ops_m.get("simplificar") or _ops_m.get("reparar_pecas"))
     opcoes = plano.get("opcoes") or {}
     marca_id = opcoes.get("marca_id") or _impressoras.marca_id(opcoes.get("impressora"))
     marca_info = _impressoras.marca_info(marca_id)

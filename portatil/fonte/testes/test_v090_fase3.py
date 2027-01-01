@@ -272,8 +272,12 @@ class ReorganizacaoPorCor(unittest.TestCase):
             self.assertIsNone(z.testzip())
             ms = z.read("Metadata/model_settings.config").decode("utf-8")
             self.assertEqual(ms.count("<plate>"), 2)
-            self.assertIn("Cor #FF0000", ms)
-            self.assertIn("Cor #00FF00", ms)
+            # O nome do tabuleiro fica vazio (um plater_name não vazio faz o
+            # Anycubic Slicer Next fechar com falha); a cor é a do extrusor.
+            self.assertIn('key="plater_name" value=""', ms)
+            self.assertNotIn("Cor #FF0000", ms)
+            cores = sorted(str(t.get("cor")) for t in res.get("tabuleiros") or [])
+            self.assertEqual(cores, ["#00FF00", "#FF0000"])
         aud = ma.auditar_reorganizacao(dest, res)
         self.assertTrue(aud.get("ok"), aud.get("erros"))
 

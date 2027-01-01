@@ -1,19 +1,19 @@
-PrintPilot 0.9.0 — Windows portátil — PT / EN / FR
+PrintPilot 0.9.1 — Windows portátil — PT / EN / FR
 ===================================================
 
 Este ficheiro está completo em três idiomas: Português (PT), English (EN) e
 Français (FR). Cada secção de idioma tem a descrição, como abrir, onde ficam os
-3MF gerados e as definições, o modo portátil e as novidades da 0.9.0.
+3MF gerados e as definições, o modo portátil e as novidades da 0.9.1.
 
 This file is complete in three languages: Portuguese (PT), English (EN) and
 French (FR). Each language section covers the description, how to open, where
 the generated 3MF files and settings are stored, portable mode and what is new
-in 0.9.0.
+in 0.9.1.
 
 Ce fichier est complet en trois langues : portugais (PT), anglais (EN) et
 français (FR). Chaque section de langue couvre la description, comment ouvrir,
 où sont enregistrés les 3MF générés et les réglages, le mode portable et les
-nouveautés de la 0.9.0.
+nouveautés de la 0.9.1.
 
 Sumário / Contents / Sommaire:
   1. Português (PT)
@@ -26,7 +26,7 @@ Sumário / Contents / Sommaire:
 1. PORTUGUÊS (PT)
 ================================================================================
 
-PrintPilot 0.9.0 — Windows portátil
+PrintPilot 0.9.1 — Windows portátil
 -----------------------------------
 
 Prepara ficheiros 3MF e STL para impressoras Anycubic, Bambu Lab, Creality,
@@ -37,6 +37,38 @@ da marca só acontece depois de validar o mesmo ficheiro.
 
 Podes mudar o idioma da interface no seletor do cabeçalho: Português, English
 ou Français. A escolha fica guardada para as próximas aberturas.
+
+NOVIDADES DA 0.9.1
+------------------
+- Novo visual moderno: interface em duas colunas, modo claro e escuro e três
+  cores de destaque (Verde Esmeralda, Azul Técnico e Laranja 3D), com a
+  preferência guardada em assistente.json e aplicada logo no arranque.
+- Painel lateral de estado no Início: impressora ativa com o tamanho real da
+  mesa, bobinas e slots atuais (as cores lidas do slicer só são guardadas nos
+  slots depois de confirmares) e os últimos ficheiros preparados.
+- Pré-visualização 2D dos tabuleiros na reorganização por cor (antes/depois),
+  com as caixas das peças, a mesa real e os tabuleiros mistos, trocas de cor
+  eliminadas e peças ajustadas — só para rever; o original não muda.
+- Abertura segura depois de o fatiamento de teste ser evitado por segurança
+  («slicer-crash-prevenido»): quando a validação estrutural passou, o original
+  está intacto e o 3MF validado é o mesmo, o botão «Abrir no slicer» fica
+  disponível com um estado calmo e explica o que foi verificado.
+- Exportar/importar definições do utilizador num único ficheiro JSON: slots,
+  assistente, calibrações, presets e regras, com backup automático antes de
+  importar e sem nunca incluir chaves, tokens, logs, histórico ou planos.
+  A importação substitui slots/calibrações/presets/regras e faz merge no
+  assistente.
+- Reparação seletiva em 3MF compostos: a secção «Geometria e tabuleiros» mostra
+  quais as peças com problemas reais de malha (faces degeneradas, furos simples
+  ou normais invertidas) e permite reparar só as peças elegíveis na cópia nova.
+  As restantes peças, a pintura, as transformações e os metadados ficam
+  intactos; peças pintadas/atribuídas não são alteradas e, se a reparação
+  degradar o volume ou a topologia, nada é aplicado.
+- Linux: a janela do browser dedicado passa a ser acompanhada pelo processo do
+  perfil isolado, como no Windows; ao fechar a janela, o servidor local é
+  encerrado e sessao.json é limpa, mantendo um fallback seguro se o browser se
+  destacar ou delegar para uma instância existente.
+- Paridade PT/EN/FR total nas novas strings da interface e dos LEIA-ME.
 
 NOVIDADES DA 0.9.0
 ------------------
@@ -365,14 +397,14 @@ TESTES E LIMITAÇÕES CONHECIDAS
   área útil de cada tabuleiro relativamente à grelha real do OrcaSlicer/Bambu
   (passo mesa × 1,2) e no 3MF real do tanque.
 
-Versão 0.9.0 — ver HANDOFF.md e estado.md para o registo de testes e escritas.
+Versão 0.9.1 — ver HANDOFF.md e estado.md para o registo de testes e escritas.
 
 
 ================================================================================
 2. ENGLISH (EN)
 ================================================================================
 
-PrintPilot 0.9.0 — portable Windows
+PrintPilot 0.9.1 — portable Windows
 -----------------------------------
 
 Prepares 3MF and STL files for compatible Anycubic, Bambu Lab, Creality, Prusa,
@@ -383,6 +415,37 @@ after that same file has been validated.
 
 You can change the interface language in the header selector: Português,
 English or Français. The choice is saved for the next runs.
+
+WHAT'S NEW IN 0.9.1
+-------------------
+- Fresh modern look: two-column layout, light/dark themes and three accent
+  colours (Emerald Green, Technical Blue and 3D Orange), with the preference
+  stored in assistente.json and applied right at startup.
+- Status side panel on Home: active printer with the real bed size, current
+  spools and slots (colours read from the slicer are only saved to the slots
+  after you confirm) and the latest prepared files.
+- 2D bed preview for colour-based plate reorganisation (before/after), with
+  part boxes, the real bed and mixed plates, saved colour changes and adjusted
+  parts — for review only; the original is untouched.
+- Safe opening after test slicing is prevented for safety
+  («slicer-crash-prevenido»): when structural validation passed, the original
+  is intact and the validated 3MF is the same, the «Open in slicer» button is
+  available with a calm status and explains what was verified.
+- Export/import user settings in a single JSON file: slots, assistant,
+  calibrations, work presets and rules, with an automatic backup before
+  importing and never including keys, tokens, logs, history or plans. Import
+  replaces slots/calibrations/presets/rules and merges the assistant.
+- Selective repair in compound 3MF files: the «Geometry and plates» section
+  shows which parts have real mesh problems (degenerate faces, simple holes or
+  inverted normals) and lets you repair only eligible parts in the new copy.
+  Remaining parts, paint, transforms and metadata stay intact; painted/attributed
+  parts are not changed and, if repair degrades volume or topology, nothing is
+  applied.
+- Linux: the dedicated browser window is now tracked through the isolated
+  profile process, as on Windows; when the window closes, the local server is
+  stopped and sessao.json is cleaned, keeping a safe fallback if the browser
+  detaches or delegates to an existing instance.
+- Full PT/EN/FR parity for the new interface and LEIA-ME strings.
 
 WHAT'S NEW IN 0.9.0
 -------------------
@@ -710,14 +773,14 @@ TESTS AND KNOWN LIMITATIONS
   area was validated against the real OrcaSlicer/Bambu grid (stride bed × 1.2)
   and on the real tank 3MF.
 
-Version 0.9.0 — see HANDOFF.md and estado.md for the test and write log.
+Version 0.9.1 — see HANDOFF.md and estado.md for the test and write log.
 
 
 ================================================================================
 3. FRANÇAIS (FR)
 ================================================================================
 
-PrintPilot 0.9.0 — Windows portable
+PrintPilot 0.9.1 — Windows portable
 -----------------------------------
 
 Prépare des fichiers 3MF et STL pour les imprimantes compatibles Anycubic,
@@ -730,6 +793,44 @@ de ce même fichier.
 Vous pouvez changer la langue de l'interface dans le sélecteur d'en-tête :
 Português, English ou Français. Le choix est enregistré pour les prochaines
 ouvertures.
+
+NOUVEAUTÉS DE LA 0.9.1
+----------------------
+- Nouvelle apparence moderne : mise en page en deux colonnes, thèmes clair et
+  sombre et trois couleurs d'accent (Vert Émeraude, Bleu Technique et Orange
+  3D), la préférence étant enregistrée dans assistente.json et appliquée dès
+  le démarrage.
+- Panneau latéral d'état sur l'accueil : imprimante active avec la taille réelle
+  du plateau, bobines et emplacements actuels (les couleurs lues dans le slicer
+  ne sont enregistrées qu'après votre confirmation) et les derniers fichiers
+  préparés.
+- Aperçu 2D des plateaux lors de la réorganisation par couleur (avant/après),
+  avec les boîtes des pièces, le plateau réel, les plateaux mixtes, les
+  changements de couleur supprimés et les pièces ajustées — pour vérification
+  uniquement ; l'original n'est pas modifié.
+- Ouverture sûre après un tranchage de test évité par sécurité
+  (« slicer-crash-prevenido ») : lorsque la validation structurelle a réussi,
+  que l'original est intact et que le 3MF validé est le même, le bouton
+  « Ouvrir dans slicer » est disponible avec un état serein et explique ce qui
+  a été vérifié.
+- Exporter/importer les réglages utilisateur dans un seul fichier JSON :
+  emplacements, assistant, calibrations, préréglages de travail et règles, avec
+  une sauvegarde automatique avant l'importation et sans jamais inclure de clés,
+  jetons, journaux, historique ni plans. L'importation remplace
+  emplacements/calibrations/préréglages/règles et fusionne l'assistant.
+- Réparation sélective dans les 3MF composites : la section « Géométrie et
+  plateaux » indique les pièces ayant de vrais problèmes de maillage (faces
+  dégénérées, trous simples ou normales inversées) et permet de réparer
+  uniquement les pièces éligibles dans la nouvelle copie. Les autres pièces, la
+  peinture, les transformations et les métadonnées restent intacts ; les pièces
+  peintes/attribuées ne sont pas modifiées et, si la réparation dégrade le
+  volume ou la topologie, rien n'est appliqué.
+- Linux : la fenêtre du navigateur dédié est désormais suivie par le processus
+  du profil isolé, comme sous Windows ; à la fermeture de la fenêtre, le serveur
+  local est arrêté et sessao.json est nettoyé, avec un repli sûr si le navigateur
+  se détache ou délègue à une instance existante.
+- Parité PT/EN/FR complète pour les nouvelles chaînes de l'interface et des
+  LEIA-ME.
 
 NOUVEAUTÉS DE LA 0.9.0
 ---------------------
@@ -1087,7 +1188,7 @@ TESTS ET LIMITES CONNUES
   zone utile de chaque plateau a été validé par rapport à la vraie grille
   OrcaSlicer/Bambu (pas plateau × 1,2) et sur le vrai 3MF du char.
 
-Version 0.9.0 — voir HANDOFF.md et estado.md pour le journal des tests et
+Version 0.9.1 — voir HANDOFF.md et estado.md pour le journal des tests et
 écritures.
 
 
@@ -1101,7 +1202,7 @@ Version 0.9.0 — voir HANDOFF.md et estado.md pour le journal des tests et
 - Ficheiros do pacote Windows: PrintPilot.exe (janela), PrintPilot-MCP.exe
   (consola MCP), _internal\ (runtime), _internal_mcp\ (runtime MCP),
   plugin-dsh\ (plugin DSH), LEIA-ME.txt.
-- Ficheiros do pacote Linux: PrintPilot-0.9.0-x86_64.AppImage,
+- Ficheiros do pacote Linux: PrintPilot-0.9.1-x86_64.AppImage,
   PrintPilot-MCP, _internal_mcp\, plugin-dsh\, LEIA-ME-Linux.txt.
 - Nenhum pacote inclui dados do utilizador, chaves, logs, perfis Orca/Bambu nem
   ficheiros .opc.

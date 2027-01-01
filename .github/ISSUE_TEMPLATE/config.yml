@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability privately
-    url: https://github.com/Arcanjo-Gabriel/3mf-bridge/security/advisories/new
+    url: https://github.com/Arcanjo-Gabriel/PrintPilot/security/advisories/new
     about: Report vulnerabilities privately through GitHub's security advisory flow.
   - name: Community conduct concerns
     url: https://github.com/Arcanjo-Gabriel
